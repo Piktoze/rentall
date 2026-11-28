@@ -2280,7 +2280,21 @@ async function processTransactionalEmailOutbox(){
   let processed=0,sent=0,failed=0;
   try{
     const items=claimTransactionalEmails({limit:batchSize,maxAttempts,listingIntakeOnly});
-    for(const item of items){processed++;try{const receipt=await deliverTransactionalEmail(item);completeTransactionalEmail(item.id,receipt);sent++;}catch(err){failTransactionalEmail(item.id,err?.message||'Delivery failed',{maxAttempts});failed++;console.warn(JSON.stringify({type:'email.delivery_failed',id:item.id,template:item.templateKey,error:String(err?.message||err).slice(0,300)}));}}
+    for (const item of items) {
+      processed++;
+      try {
+        const receipt = await deliverTransactionalEmail(item);
+        completeTransactionalEmail(item.id,receipt);
+        sent++;
+        if (listingIntakeOnly) {
+          console.log(JSON.stringify({type:'listing_intake_email_accepted',template:item.templateKey,provider:receipt.provider}));
+        }
+      } catch (err) {
+        failTransactionalEmail(item.id,err?.message||'Delivery failed',{maxAttempts});
+        failed++;
+        console.warn(JSON.stringify({type:'email.delivery_failed',id:item.id,template:item.templateKey,error:String(err?.message||err).slice(0,300)}));
+      }
+    }
     return {processed,sent,failed};
   }finally{emailWorkerBusy=false}
 }
