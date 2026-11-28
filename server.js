@@ -1,4 +1,5 @@
 import EvidencePDFDocument from 'pdfkit';
+import {listingIntakeGuard} from './modules/listing-intake-guard.js';
 import {installIssuedCommissionDocuments,issuedDeliveryEnabled} from './modules/issued-commission-documents.js';
 import {installSupplierCommissionDocuments} from './modules/supplier-commission-documents.js';
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
@@ -354,6 +355,10 @@ function sameOriginWriteGuard(req,res,next){
 }
 
 const catalogOnly=process.env.RENTINORBIT_CATALOG_ONLY==='true';
+const listingIntakeOnly=process.env.RENTINORBIT_LISTING_INTAKE_ONLY==='true';
+// Until the dedicated persistent storage and access gate are implemented, activation fails closed.
+if(listingIntakeOnly)throw Error('LISTING_INTAKE_STORAGE_AND_ACCESS_NOT_READY');
+app.use('/api',listingIntakeGuard(listingIntakeOnly));
 const catalogNotice='Skelbimų katalogas. Rezervacijos ir mokėjimai dar neaktyvūs.';
 
 if(catalogOnly){
@@ -387,7 +392,7 @@ const appUrl = runtimeConfig.appUrl;
 const PUBLIC_BASE_URL = new URL(process.env.PUBLIC_BASE_URL||appUrl).origin;
 function onboardingOnlyRequested(){return process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true';}
 const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-const stripe = !onboardingOnlyRequested() && !catalogOnly && stripeKey ? new Stripe(stripeKey,{apiVersion:'2026-08-26.dahlia',appInfo:{name:'RentInOrbit',version:runtimeConfig.appVersion}}) : null;
+const stripe = !listingIntakeOnly && !onboardingOnlyRequested() && !catalogOnly && stripeKey ? new Stripe(stripeKey,{apiVersion:'2026-08-26.dahlia',appInfo:{name:'RentInOrbit',version:runtimeConfig.appVersion}}) : null;
 const commercialRuntime=process.env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'
  ? await createCommercialSctRuntime({db,stripe:createCommercialStripeClient(stripeKey),env:process.env,...commercialSctNotifications({db,enqueue:enqueueTransactionalEmail})}):null;
 const sctRuntime=commercialRuntime||(!onboardingOnlyRequested()&&process.env.RENTINORBIT_SCT_TEST_RUNTIME==='true'
@@ -408,7 +413,7 @@ function getSctOnboarding(){
 app.use('/api',onboardingOnlyWriteGuard(onboardingOnlyEnabled));
 installPrivateTestRecipientOnboarding(app,{getStripe:()=>createIsolatedStripeTestClient(stripeKey)});
 const stripeMode = stripeModeFor(stripeKey);
-const demoPaymentsEnabled=!catalogOnly && String(process.env.RENTINORBIT_DEMO_PAYMENTS ?? (process.env.RENTINORBIT_STAGING==='true'?'true':'false')).trim()==='true' && process.env.RENTINORBIT_STAGING==='true';
+const demoPaymentsEnabled=!listingIntakeOnly && !catalogOnly && String(process.env.RENTINORBIT_DEMO_PAYMENTS ?? (process.env.RENTINORBIT_STAGING==='true'?'true':'false')).trim()==='true' && process.env.RENTINORBIT_STAGING==='true';
 const paymentProvider=demoPaymentsEnabled?'demo':(stripe?'stripe':'none');
 // Authorization/capture experiment is isolated to staging and a Stripe TEST secret.
 // Product rule: supplier confirms the request BEFORE any payment/authorization.
@@ -420,7 +425,7 @@ const __dirname = path.dirname(__filename);
 
 
 
-if(!privateTestRequested()&&!commercialRuntime&&!onboardingOnlyEnabled)seedDefaultUsers();
+if(!listingIntakeOnly&&!privateTestRequested()&&!commercialRuntime&&!onboardingOnlyEnabled)seedDefaultUsers();
 
 function parseCookies(req){
   const out={};
