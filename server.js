@@ -1,5 +1,6 @@
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
+import {bootstrapListingIntakeAdmin} from './modules/listing-intake-admin.js';
 import {listingIntakeAccess} from './modules/listing-intake-access.js';
 import {installIssuedCommissionDocuments,issuedDeliveryEnabled} from './modules/issued-commission-documents.js';
 import {installSupplierCommissionDocuments} from './modules/supplier-commission-documents.js';
@@ -395,9 +396,9 @@ const PUBLIC_BASE_URL = new URL(process.env.PUBLIC_BASE_URL||appUrl).origin;
 function onboardingOnlyRequested(){return process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true';}
 const stripeKey = process.env.STRIPE_SECRET_KEY || '';
 const stripe = !listingIntakeOnly && !onboardingOnlyRequested() && !catalogOnly && stripeKey ? new Stripe(stripeKey,{apiVersion:'2026-08-26.dahlia',appInfo:{name:'RentInOrbit',version:runtimeConfig.appVersion}}) : null;
-const commercialRuntime=process.env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'
+const commercialRuntime=!listingIntakeOnly&&process.env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'
  ? await createCommercialSctRuntime({db,stripe:createCommercialStripeClient(stripeKey),env:process.env,...commercialSctNotifications({db,enqueue:enqueueTransactionalEmail})}):null;
-const sctRuntime=commercialRuntime||(!onboardingOnlyRequested()&&process.env.RENTINORBIT_SCT_TEST_RUNTIME==='true'
+const sctRuntime=commercialRuntime||(!listingIntakeOnly&&!onboardingOnlyRequested()&&process.env.RENTINORBIT_SCT_TEST_RUNTIME==='true'
  ? (process.env.PRIVATE_TEST_STORAGE_MODE==='persistent'?createPersistentSctTestRuntime:createSctTestRuntime)({db,stripe:createIsolatedStripeTestClient(stripeKey),env:process.env}):null);
 const onboardingOnlyEnabled=process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true';
 if(onboardingOnlyEnabled&&(commercialRuntime||privateTestRequested()))throw Error('CONNECT_ONBOARDING_ONLY_REQUIRES_SEPARATE_STORE');
@@ -427,6 +428,7 @@ const __dirname = path.dirname(__filename);
 
 
 
+if(listingIntakeOnly&&process.env.LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED==='true')bootstrapListingIntakeAdmin({db,createAppUser,env:process.env});
 if(!listingIntakeOnly&&!privateTestRequested()&&!commercialRuntime&&!onboardingOnlyEnabled)seedDefaultUsers();
 
 function parseCookies(req){
@@ -1593,7 +1595,7 @@ app.get('/api/admin/email-outbox', requireRole('admin'), (req,res)=>{
 installTestCommissionExamples(app,{enabled:()=>privateTestRequested()&&stripeMode==='test',requireRole});
 const ownedCommissionDocuments=installSupplierCommissionDocuments(app,{enabled:()=>privateTestRequested()&&stripeMode==='test',requireRole,db});
 process.once('exit',()=>ownedCommissionDocuments.cleanup());
-installIssuedCommissionDocuments(app,{enabled:()=>issuedDeliveryEnabled(process.env),requireRole,getDb:()=>db});
+installIssuedCommissionDocuments(app,{enabled:()=>!listingIntakeOnly&&issuedDeliveryEnabled(process.env),requireRole,getDb:()=>db});
 app.get('/api/supplier/accounting/documents',requireRole('supplier'),(req,res)=>{
  if(process.env.RENTINORBIT_STAGING!=='true')return res.status(404).end();
  res.setHeader('Cache-Control','no-store, private');
