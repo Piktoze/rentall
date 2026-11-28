@@ -359,8 +359,6 @@ function sameOriginWriteGuard(req,res,next){
 
 const catalogOnly=process.env.RENTINORBIT_CATALOG_ONLY==='true';
 const listingIntakeOnly=process.env.RENTINORBIT_LISTING_INTAKE_ONLY==='true';
-// Until the dedicated persistent storage and access gate are implemented, activation fails closed.
-if(listingIntakeOnly)throw Error('LISTING_INTAKE_STORAGE_AND_ACCESS_NOT_READY');
 app.use('/api',listingIntakeGuard(listingIntakeOnly));
 const catalogNotice='Skelbimų katalogas. Rezervacijos ir mokėjimai dar neaktyvūs.';
 
@@ -428,7 +426,10 @@ const __dirname = path.dirname(__filename);
 
 
 
-if(listingIntakeOnly&&process.env.LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED==='true')bootstrapListingIntakeAdmin({db,createAppUser,env:process.env});
+if (listingIntakeOnly && process.env.LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED === 'true') {
+  const result = bootstrapListingIntakeAdmin({db,createAppUser,env:process.env});
+  console.log(JSON.stringify({type:'listing_intake_admin_bootstrap', ...result, migrationVersion:checkDatabase().migrationVersion}));
+}
 if(!listingIntakeOnly&&!privateTestRequested()&&!commercialRuntime&&!onboardingOnlyEnabled)seedDefaultUsers();
 
 function parseCookies(req){

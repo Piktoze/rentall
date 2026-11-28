@@ -1,3 +1,6 @@
+import {inspectListingIntakeStorage} from './modules/listing-intake-storage.js';
+import {listingIntakeAccess} from './modules/listing-intake-access.js';
+import {listingIntakeInitialPassword} from './modules/listing-intake-admin.js';
 import {backupWrites} from './modules/backup-write-coordinator.js';
 import crypto from 'crypto';
 import Database from 'better-sqlite3';
@@ -20,9 +23,45 @@ const __dirname = path.dirname(__filename);
 assertProductionConfig();
 assertProductionStorage();
 const dbPath = runtimeConfig.database.path || process.env.DB_PATH || path.join(__dirname, 'rentinorbit.sqlite');
-if(dbPath!==':memory:')fs.mkdirSync(path.dirname(dbPath),{recursive:true});
-export const db = backupWrites.guardDatabase(new Database(dbPath));
 export const REQUIRED_SCHEMA_VERSION=184;
+
+const listingIntakeOnly = process.env.RENTINORBIT_LISTING_INTAKE_ONLY === 'true';
+if (listingIntakeOnly) {
+  const fail = code => { throw Object.assign(new Error(code), {code}); };
+  const env = process.env;
+  listingIntakeAccess(env);
+  const storage = inspectListingIntakeStorage(env);
+  if (env.RENTINORBIT_CATALOG_ONLY !== 'false' ||
+      env.EMAIL_PROVIDER !== 'resend' || env.EMAIL_WORKER_ENABLED !== 'true' ||
+      !/^re_[A-Za-z0-9_-]{8,}$/.test(env.RESEND_API_KEY || '') ||
+      dbPath !== storage.db || runtimeConfig.uploadsDir !== storage.uploads) {
+    fail('LISTING_INTAKE_RUNTIME_CONFIG_INVALID');
+  }
+  if (!fs.readFileSync('/proc/self/mountinfo', 'utf8').split('\n').some(line => line.split(' ')[4] === '/data')) {
+    fail('LISTING_INTAKE_VOLUME_NOT_MOUNTED');
+  }
+  if (fs.statSync(storage.db).size === 0) {
+    if (env.LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED !== 'true' ||
+        fs.existsSync(storage.db + '-wal') || fs.existsSync(storage.db + '-shm')) {
+      fail('LISTING_INTAKE_DB_BOOTSTRAP_NOT_APPROVED');
+    }
+    listingIntakeInitialPassword(env);
+  } else {
+    const current = new Database(storage.db, {readonly:true, fileMustExist:true});
+    try {
+      const migration = current.prepare('SELECT MAX(version) AS version FROM schema_migrations').get();
+      const admin = current.prepare('SELECT role FROM app_users WHERE email=? COLLATE NOCASE').get('info@rentinorbit.com');
+      if (migration.version !== REQUIRED_SCHEMA_VERSION || admin?.role !== 'admin') {
+        fail('LISTING_INTAKE_EXISTING_DATABASE_REQUIRES_REVIEW');
+      }
+    } finally {
+      current.close();
+    }
+  }
+} else if (dbPath !== ':memory:') {
+  fs.mkdirSync(path.dirname(dbPath), {recursive:true});
+}
+export const db = backupWrites.guardDatabase(new Database(dbPath, {fileMustExist:listingIntakeOnly}));
 
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
