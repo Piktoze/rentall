@@ -2236,8 +2236,10 @@ function renderTransactionalEmail(item){
   if(key.startsWith('booking_')) return renderBookingStatusEmail(payload);
   throw new Error(`Unsupported email template: ${key}`);
 }
-async function deliverTransactionalEmail(item){
-  if(privateTestRequested()&&!privateTestSettings().emails.includes(String(item.recipient||'').toLowerCase()))throw new Error('PRIVATE_TEST_RECIPIENT_NOT_ALLOWED');
+async function deliverTransactionalEmail(item,{isolatedRecovery=false}={}){
+  const recoveryRun=process.env.RECOVERY_PROBE_RUN_ID||'';
+  const permittedProbe=isolatedRecovery===true&&privateTestRequested()&&privateTestSettings().valid&&process.env.PRIVATE_TEST_STORAGE_MODE!=='persistent'&&process.env.RENTINORBIT_ISOLATED_RECOVERY_PROBE==='true'&&/^[a-f0-9]{32}$/.test(recoveryRun)&&process.env.RECOVERY_PROBE_RECIPIENT==='info@rentinorbit.com'&&item.recipient==='info@rentinorbit.com'&&item.templateKey==='password_reset'&&item.id==='isolated-recovery-'+recoveryRun&&item.deliveryIdempotencyKey==='recovery-probe-'+recoveryRun&&item.subject.startsWith('[TEST] ');
+  if(privateTestRequested()&&!permittedProbe&&!privateTestSettings().emails.includes(String(item.recipient||'').toLowerCase()))throw new Error('PRIVATE_TEST_RECIPIENT_NOT_ALLOWED');
   const provider=String(process.env.EMAIL_PROVIDER||'console').toLowerCase();
   const from=String(process.env.EMAIL_FROM||'').trim();
   if(provider==='console'){
@@ -4889,7 +4891,7 @@ if(!catalogOnly){
   setInterval(maintain,5*60*1000).unref?.();
 }
 
-const recoveryProbe=installIsolatedRecoveryProbe({app,env:process.env,deliver:deliverTransactionalEmail,
+const recoveryProbe=installIsolatedRecoveryProbe({app,env:process.env,deliver:item=>deliverTransactionalEmail(item,{isolatedRecovery:true}),
  limit:simpleRateLimit({windowMs:900000,max:10,keyPrefix:'isolated-recovery-consume'})});
 const server=app.listen(port,runtimeConfig.host, () => {
   if(recoveryProbe)void recoveryProbe.send();
