@@ -52,3 +52,32 @@ test('server gate protects every asset/API; allowlist OTP one-use, expiry, limit
   assert.equal((await post('/__test-access/request',{email:'stranger@example.test'})).status,429);
  }finally{await new Promise(r=>server.close(r));}
 });
+
+
+test('isolated recovery exception does not grant a private TEST session or other routes',async()=>{
+ const run='aabbccddeeff00112233445566778899',prefix='/__recovery_probe/'+run;
+ const e={...env,PRIVATE_TEST_RUN_ID:crypto.randomBytes(16).toString('hex'),RENTINORBIT_ISOLATED_RECOVERY_PROBE:'true',RECOVERY_PROBE_RUN_ID:run,RECOVERY_PROBE_RECIPIENT:'info@rentinorbit.com'};
+ preparePrivateTestEnvironment(e);
+ assert.equal(e.RENTINORBIT_ISOLATED_RECOVERY_PROBE,'true');
+ const app=express();installPrivateTestAccess(app,{env:e,send:async()=>{throw Error('Unexpected send');}});
+ app.get(prefix,(q,s)=>s.json({authenticated:!!q.privateTestIdentity}));
+ app.get(prefix+'/client.js',(q,s)=>s.send('probe script'));
+ app.get(prefix+'/status',(q,s)=>s.json({synthetic:true}));
+ app.post(prefix+'/consume',(q,s)=>s.sendStatus(400));
+ app.get(prefix+'/other',(q,s)=>s.sendStatus(200));
+ app.get('/api/listings',(q,s)=>s.sendStatus(200));
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ const base='http://127.0.0.1:'+server.address().port;
+ const req=(p,method='GET')=>fetch(base+p,{method,headers:{Accept:'application/json'},redirect:'manual'});
+ try{
+  const page=await req(prefix);assert.equal(page.status,200);assert.deepEqual(await page.json(),{authenticated:false});
+  assert.equal(page.headers.get('set-cookie'),null);
+  for(const p of [prefix+'/client.js',prefix+'/status'])assert.equal((await req(p)).status,200);
+  assert.equal((await req(prefix+'/consume','POST')).status,400);
+  for(const p of [prefix+'/other','/api/listings','/__recovery_probe/00000000000000000000000000000000','/app.js'])assert.equal((await req(p)).status,401,p);
+  assert.equal((await req(prefix+'/status','POST')).status,401);
+  e.RENTINORBIT_ISOLATED_RECOVERY_PROBE='false';assert.equal((await req(prefix)).status,401);
+  const wrong={...e,RENTINORBIT_ISOLATED_RECOVERY_PROBE:'true',RECOVERY_PROBE_RECIPIENT:'other@example.test'};
+  preparePrivateTestEnvironment(wrong);assert.equal(wrong.RENTINORBIT_ISOLATED_RECOVERY_PROBE,'false');
+ }finally{await new Promise(r=>server.close(r));fs.rmSync(privateTestSettings(e).root,{recursive:true,force:true});}
+});
