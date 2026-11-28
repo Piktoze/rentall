@@ -1,7 +1,15 @@
+import {inspectListingIntakeStorage} from '../modules/listing-intake-storage.js';
+import {listingIntakeAccess} from '../modules/listing-intake-access.js';
 import {preparePrivateTestEnvironment} from '../modules/private-test-mode.js';
 import {assertProductionConfig,assertProductionStorage,productionConfigReport} from '../config.js';
 
 try{
+  if(process.env.RENTINORBIT_LISTING_INTAKE_ONLY==='true'){
+    listingIntakeAccess(process.env);
+    inspectListingIntakeStorage(process.env);
+    // Do not open the database until full intake integration has passed its release gate.
+    throw Object.assign(new Error('LISTING_INTAKE_INTEGRATION_PENDING'),{code:'LISTING_INTAKE_INTEGRATION_PENDING'});
+  }
   preparePrivateTestEnvironment();
   const config=assertProductionConfig();
   const storage=assertProductionStorage();
