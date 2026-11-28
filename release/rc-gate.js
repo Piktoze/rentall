@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 
+// Railway provides runtime variables to builds. Keep intake activation and its
+// bootstrap credential out of every build-time test and provider probe.
+process.env.RENTINORBIT_LISTING_INTAKE_ONLY='false';
+delete process.env.LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED;
+delete process.env.LISTING_INTAKE_ADMIN_INITIAL_PASSWORD;
+delete process.env.LISTING_INTAKE_ACCESS_SHA256;
+
 if(process.env.RENTINORBIT_SCT_ONBOARDING_PROBE_RUN_ID)execFileSync(process.execPath,['ops/isolated-sct-onboarding-probe.mjs'],{stdio:'inherit',timeout:120000,env:{...process.env,NODE_OPTIONS:''}});
 if(process.env.RENTINORBIT_ENCRYPTED_BACKUP_PROBE_RUN_ID||process.env.RENTINORBIT_R2_PROBE_RUN_ID)execFileSync(process.execPath,['ops/isolated-encrypted-backup-probe.mjs'],{stdio:'inherit',timeout:180000,env:{...process.env,NODE_OPTIONS:''}});
 
