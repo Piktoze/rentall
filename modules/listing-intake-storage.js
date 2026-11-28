@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
-export function inspectListingIntakeStorage(env=process.env){
+function listingIntakePaths(env){
  if(env.RENTINORBIT_LISTING_INTAKE_ONLY!=='true'||env.RENTINORBIT_STAGING!=='true'||
  env.RAILWAY_PROJECT_ID!=='a9cc79be-565a-4b5b-a237-09d91977f68b'||
  env.RAILWAY_ENVIRONMENT_ID!=='ca5aa000-83a9-40b9-b9b6-74b3602f3dde'||
@@ -16,6 +16,10 @@ export function inspectListingIntakeStorage(env=process.env){
  if(env.COMMERCIAL_SCT_STORAGE_ROOT!==root||env.DB_PATH!==db||env.UPLOADS_DIR!==uploads||
  (env.RENTINORBIT_DB_PATH&&env.RENTINORBIT_DB_PATH!==db)||env.DATABASE_URL||
  env.RAILWAY_VOLUME_MOUNT_PATH!=='/data')fail('LISTING_INTAKE_STORAGE_CONFIG_INVALID');
+ return {root,db,uploads,markerFile};
+}
+export function inspectListingIntakeStorage(env=process.env){
+ const {root,db,uploads,markerFile}=listingIntakePaths(env);
  for(const p of ['/data',root,db,uploads,markerFile]){
   if(fs.lstatSync(p).isSymbolicLink()||fs.realpathSync(p)!==p)fail('LISTING_INTAKE_STORAGE_SYMLINK');
  }
@@ -23,4 +27,20 @@ export function inspectListingIntakeStorage(env=process.env){
  const marker=JSON.parse(fs.readFileSync(markerFile,'utf8'));
  if(marker.version!==1||marker.purpose!=='fresh-commercial-live'||marker.platformAccount!=='acct_1UT4J2LlutaSFdau'||marker.policy!=='sct-a-15-85-v1')fail('LISTING_INTAKE_MARKER_INVALID');
  return {root,db,uploads};
+}
+
+// Explicit one-time initialization; never automatically invoked by startup.
+// Existing or partially created roots fail closed and require manual review.
+export function initializeListingIntakeStorage(env=process.env){
+ const {root,db,uploads,markerFile}=listingIntakePaths(env);
+ if(env.LISTING_INTAKE_INITIALIZE_APPROVED!=='true')fail('LISTING_INTAKE_INIT_NOT_APPROVED');
+ if(fs.lstatSync('/data').isSymbolicLink()||fs.realpathSync('/data')!=='/data'||!fs.statSync('/data').isDirectory())fail('LISTING_INTAKE_STORAGE_SYMLINK');
+ const stats=fs.statfsSync('/data');
+ if(Number(stats.bavail)*Number(stats.bsize)<100000000)fail('LISTING_INTAKE_CAPACITY_LOW');
+ // mkdir without recursive guarantees an existing root is never reused or overwritten.
+ fs.mkdirSync(root,{mode:0o700});
+ fs.mkdirSync(uploads,{mode:0o700});
+ fs.closeSync(fs.openSync(db,'wx',0o600));
+ fs.writeFileSync(markerFile,JSON.stringify({version:1,purpose:'fresh-commercial-live',platformAccount:'acct_1UT4J2LlutaSFdau',policy:'sct-a-15-85-v1'})+'\n',{flag:'wx',mode:0o600});
+ return inspectListingIntakeStorage(env);
 }
