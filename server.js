@@ -2019,6 +2019,7 @@ app.post('/api/auth/register', simpleRateLimit({windowMs:15*60*1000,max:12,keyPr
     let user=db.transaction(()=>{const created=createAppUser({email,password,role:safeRole,displayName,businessName,country,city});if(safeRole==='supplier')recordSupplierAccountRisk(created,'registration');return created;})();
     user=await privateTestOwnerSetup(req,user);
     if(safeRole==='supplier') ensureSupplierOnboarding(user.email,{active:true});
+    if(listingIntakeOnly&&safeRole==='supplier'){try{enqueueTransactionalEmail({recipient:user.email,templateKey:'listing_intake_welcome',subject:'Sveiki prisijungę prie RentInOrbit',dedupeKey:'listing-intake-welcome:'+user.userId});}catch{console.warn(JSON.stringify({type:'listing_intake_welcome_queue_failed'}));}}
     const session=createAppSession(user.userId);
     setSessionCookie(res,session.token);
     res.json({user});
@@ -2234,6 +2235,7 @@ function renderTransactionalEmail(item){
       <p>Nuoroda nėra prisijungimo ar prieigos suteikimo būdas – reikalinga administratoriaus paskyra.</p>
       <p>Neatsakinėkite į šį pranešimą pateikdami asmens duomenis.</p></body></html>`;
   }
+  if(key==='listing_intake_welcome')return '<!doctype html><html lang="lt"><h1>Sveiki prisijungę prie RentInOrbit</h1><p>Jūsų nuomotojo paskyra sukurta. Prisijungę galite pateikti daiktų skelbimus administratoriaus peržiūrai. Rezervacijos ir mokėjimai dar neaktyvūs.</p></html>';
   if(key==='password_reset'){
     const mail=decodeResetMail(payload,process.env.SESSION_SECRET);
     return '<!doctype html><html lang="lt"><h1>RentInOrbit – slaptažodžio atkūrimas</h1><p>Nuoroda galioja 30 minučių ir gali būti panaudota vieną kartą.</p><p><a href="'+escapeEmailHtml(mail.url)+'">Pakeisti slaptažodį</a></p><p>Jei atkūrimo neprašėte, šį laišką ignoruokite.</p></html>';
@@ -2247,6 +2249,7 @@ function renderTransactionalEmail(item){
   throw new Error(`Unsupported email template: ${key}`);
 }
 async function deliverTransactionalEmail(item,{isolatedRecovery=false}={}){
+  if(listingIntakeOnly&&!['password_reset','listing_intake_welcome'].includes(item.templateKey))throw new Error('LISTING_INTAKE_EMAIL_TEMPLATE_BLOCKED');
   const recoveryRun=process.env.RECOVERY_PROBE_RUN_ID||'';
   const permittedProbe=isolatedRecovery===true&&privateTestRequested()&&privateTestSettings().valid&&process.env.PRIVATE_TEST_STORAGE_MODE!=='persistent'&&process.env.RENTINORBIT_ISOLATED_RECOVERY_PROBE==='true'&&/^[a-f0-9]{32}$/.test(recoveryRun)&&process.env.RECOVERY_PROBE_RECIPIENT==='info@rentinorbit.com'&&item.recipient==='info@rentinorbit.com'&&item.templateKey==='password_reset'&&item.id==='isolated-recovery-'+recoveryRun&&item.deliveryIdempotencyKey==='recovery-probe-'+recoveryRun&&item.subject.startsWith('[TEST] ');
   if(privateTestRequested()&&!permittedProbe&&!privateTestSettings().emails.includes(String(item.recipient||'').toLowerCase()))throw new Error('PRIVATE_TEST_RECIPIENT_NOT_ALLOWED');
@@ -2275,7 +2278,7 @@ async function processTransactionalEmailOutbox(){
   const maxAttempts=Math.max(1,Math.min(20,Number(process.env.EMAIL_MAX_ATTEMPTS)||5)),batchSize=Math.max(1,Math.min(50,Number(process.env.EMAIL_WORKER_BATCH_SIZE)||10));
   let processed=0,sent=0,failed=0;
   try{
-    const items=claimTransactionalEmails({limit:batchSize,maxAttempts});
+    const items=claimTransactionalEmails({limit:batchSize,maxAttempts,listingIntakeOnly});
     for(const item of items){processed++;try{const receipt=await deliverTransactionalEmail(item);completeTransactionalEmail(item.id,receipt);sent++;}catch(err){failTransactionalEmail(item.id,err?.message||'Delivery failed',{maxAttempts});failed++;console.warn(JSON.stringify({type:'email.delivery_failed',id:item.id,template:item.templateKey,error:String(err?.message||err).slice(0,300)}));}}
     return {processed,sent,failed};
   }finally{emailWorkerBusy=false}
@@ -4933,7 +4936,7 @@ function runEmailWorker(){
   emailWorkerPromise=backupWrites.writer(()=>processTransactionalEmailOutbox()).finally(()=>{emailWorkerPromise=null});
   return emailWorkerPromise;
 }
-if(!catalogOnly&&!listingIntakeOnly&&process.env.EMAIL_WORKER_ENABLED==='true'){
+if((listingIntakeOnly||!catalogOnly)&&process.env.EMAIL_WORKER_ENABLED==='true'&&(!listingIntakeOnly||String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend')){
   const recovered=recoverInterruptedTransactionalEmails();
   const interval=Math.max(5000,Math.min(300000,Number(process.env.EMAIL_WORKER_INTERVAL_MS)||15000));
   emailWorkerTimer=setInterval(()=>runEmailWorker().catch(err=>console.error(JSON.stringify({type:'email_worker_error',error:safeOperationalError(err)}))),interval);
