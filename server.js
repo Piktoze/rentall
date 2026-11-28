@@ -1,5 +1,6 @@
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
+import {listingIntakeAccess} from './modules/listing-intake-access.js';
 import {installIssuedCommissionDocuments,issuedDeliveryEnabled} from './modules/issued-commission-documents.js';
 import {installSupplierCommissionDocuments} from './modules/supplier-commission-documents.js';
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
@@ -224,6 +225,7 @@ assertProductionConfig();
 installSctPaymentReconciliationInbox(db);
 
 const app = express();
+app.use(listingIntakeAccess());
 app.use(onboardingPilotAccess());
 app.use(backupWrites.http());
 backupWrites.guardRoutes(app);
@@ -1935,7 +1937,8 @@ app.get('/api/admin/diagnostics', requireRole('admin'), (req,res)=>{
 app.get('/api/config', (req,res)=>{
   res.json({
     catalogOnly,
-    stripePublishableKey:catalogOnly?'':(process.env.STRIPE_PUBLISHABLE_KEY || ''),
+    listingIntakeOnly,
+    stripePublishableKey:(catalogOnly||listingIntakeOnly)?'':(process.env.STRIPE_PUBLISHABLE_KEY || ''),
     stripeConfigured:!!stripe,
     demoPaymentsEnabled,
     rentalPreauthEnabled,
@@ -2916,7 +2919,7 @@ async function processExpiredBookings(){
   return expiredIds;
 }
 const BOOKING_EXPIRY_SWEEP_MS=Math.max(60000,Number(process.env.BOOKING_EXPIRY_SWEEP_MS||60000));
-const bookingExpiryTimer=catalogOnly?null:setInterval(()=>backupWrites.writer(()=>processExpiredBookings()).catch(err=>console.warn('Booking expiry sweep failed',err.message)),BOOKING_EXPIRY_SWEEP_MS);
+const bookingExpiryTimer=(catalogOnly||listingIntakeOnly)?null:setInterval(()=>backupWrites.writer(()=>processExpiredBookings()).catch(err=>console.warn('Booking expiry sweep failed',err.message)),BOOKING_EXPIRY_SWEEP_MS);
 bookingExpiryTimer?.unref?.();
 
 app.post('/api/payments/create-intent', simpleRateLimit({windowMs:60000,max:20,keyPrefix:'payment'}), async (req,res)=>{
@@ -4890,7 +4893,7 @@ async function runSupplierReliabilityMaintenance(){
     }
   }finally{supplierMaintenanceRunning=false;}
 }
-if(!catalogOnly){
+if(!catalogOnly&&!listingIntakeOnly){
   const maintain=()=>backupWrites.writer(()=>runSupplierReliabilityMaintenance()).catch(err=>console.warn('Supplier maintenance failed',err.message));
   setTimeout(maintain,1500).unref?.();
   setInterval(maintain,5*60*1000).unref?.();
@@ -4908,7 +4911,7 @@ const server=app.listen(port,runtimeConfig.host, () => {
 const encryptedBackupScheduler=startCoordinatedBackupScheduler({coordinator:backupWrites,db,uploads:uploadsDir,env:process.env});
 let emailWorkerTimer=null;
 let sctWorkerTimer=null;
-if(sctRuntime&&!catalogOnly){
+if(sctRuntime&&!catalogOnly&&!listingIntakeOnly){
   const sweep=()=>backupWrites.writer(()=>sctRuntime.sweep()).then(result=>console.log(JSON.stringify({type:commercialRuntime?'sct_commercial_sweep':'sct_test_sweep',...result})))
     .catch(error=>console.warn(JSON.stringify({type:'sct_test_sweep_failed',error:safeOperationalError(error)})));
   sctWorkerTimer=setInterval(sweep,30000);sctWorkerTimer.unref?.();
@@ -4920,7 +4923,7 @@ function runEmailWorker(){
   emailWorkerPromise=backupWrites.writer(()=>processTransactionalEmailOutbox()).finally(()=>{emailWorkerPromise=null});
   return emailWorkerPromise;
 }
-if(!catalogOnly&&process.env.EMAIL_WORKER_ENABLED==='true'){
+if(!catalogOnly&&!listingIntakeOnly&&process.env.EMAIL_WORKER_ENABLED==='true'){
   const recovered=recoverInterruptedTransactionalEmails();
   const interval=Math.max(5000,Math.min(300000,Number(process.env.EMAIL_WORKER_INTERVAL_MS)||15000));
   emailWorkerTimer=setInterval(()=>runEmailWorker().catch(err=>console.error(JSON.stringify({type:'email_worker_error',error:safeOperationalError(err)}))),interval);
