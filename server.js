@@ -4843,6 +4843,14 @@ if(privateTestRequested()){
     res.type('html').send(html.replace('<main id="home">',action+'<main id="home">'));
   });
 }
+if(listingIntakeOnly){
+  const intakeHtml=fs.readFileSync(path.join(__dirname,'index.html'),'utf8')
+    .replace('</head>', '<style>body.listing-intake-only #myBookingsBtn,body.listing-intake-only #messagesBtn,body.listing-intake-only #moreNotificationsBtn,body.listing-intake-only #v102NotificationBtn,body.listing-intake-only #supplierPaymentsBtn,body.listing-intake-only #supplierPaymentsPanel,body.listing-intake-only #supplierFinanceOverview,body.listing-intake-only #v128SupplierCockpit,body.listing-intake-only #v143SupplierCommand,body.listing-intake-only .kpi-grid,body.listing-intake-only .v104-revenue-panel,body.listing-intake-only #cartbar,body.listing-intake-only #checkoutModal,body.listing-intake-only #availabilityModal,body.listing-intake-only #customerBookingsSection,body.listing-intake-only #messagesModal,body.listing-intake-only #supplierNotificationSection,body.listing-intake-only #supplierAvailabilitySection{display:none!important}#listing-intake-notice{margin:0;padding:12px;text-align:center;background:#eef4f0;color:#173b32}</style></head>')
+    .replace('<body class="theme-aurora">','<body class="theme-aurora listing-intake-only"><p id="listing-intake-notice" role="status" lang="lt">RentInOrbit ruošiasi startui. Jau dabar galite susikurti nuomotojo paskyrą ir pateikti daiktų skelbimus. Rezervacijos ir mokėjimai dar neaktyvūs.</p>');
+  app.get(['/','/index.html'],(req,res)=>{
+    res.set('Cache-Control','private, no-store').type('html').send(intakeHtml);
+  });
+}
 if(catalogOnly){
   const catalogHtml=fs.readFileSync(path.join(__dirname,'index.html'),'utf8')
     .replace(/<link\b[^>]*https:\/\/fonts\.(?:googleapis|gstatic)\.com[^>]*>/g,'')
