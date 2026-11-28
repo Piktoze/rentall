@@ -2338,10 +2338,10 @@ export function bindTransactionalEmailPayload(id,key,digest,now=Date.now()){
  })();
 }
 
-export function claimTransactionalEmails({limit=20,maxAttempts=5,now=Date.now()}={}){
+export function claimTransactionalEmails({limit=20,maxAttempts=5,now=Date.now(),listingIntakeOnly=false}={}){
   const safeLimit=Math.max(1,Math.min(100,Number(limit)||20));
   const safeAttempts=Math.max(1,Math.min(20,Number(maxAttempts)||5));
-  const candidates=claimPendingEmailStmt.all(safeAttempts,safeLimit);
+  const candidates=listingIntakeOnly?db.prepare(`SELECT id,recipient,template_key AS templateKey,subject,payload_json AS payloadJson,status,attempts,created_at AS createdAt FROM email_outbox WHERE status='pending' AND attempts < ? AND template_key IN ('password_reset','listing_intake_welcome') ORDER BY id ASC LIMIT ?`).all(safeAttempts,safeLimit):claimPendingEmailStmt.all(safeAttempts,safeLimit);
   const claimed=[];
   const claim=db.transaction(()=>{
     for(const row of candidates){
