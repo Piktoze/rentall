@@ -37,6 +37,8 @@ export function preparePrivateTestEnvironment(env=process.env){
  if(env.PRIVATE_TEST_STORAGE_MODE!=='persistent')for(const p of [s.root,s.db,s.uploads])assertPrivatePath(p);
  fs.mkdirSync(s.root,{recursive:true,mode:0o700});fs.mkdirSync(s.uploads,{recursive:true,mode:0o700});
  // No copying, migrating, opening or checkpointing the existing mounted database.
- for(const k of ['DB_BACKUP_ENABLED','BACKUP_SCHEDULER_ENABLED','BACKUP_S3_ENABLED','RENTINORBIT_ISOLATED_RECOVERY_PROBE'])env[k]='false';
+ for(const k of ['DB_BACKUP_ENABLED','BACKUP_SCHEDULER_ENABLED','BACKUP_S3_ENABLED'])env[k]='false';
+ // Only the explicitly requested, isolated memory recovery probe may survive private TEST preflight.
+ if(!(env.RENTINORBIT_ISOLATED_RECOVERY_PROBE==='true'&&env.RECOVERY_PROBE_RECIPIENT==='info@rentinorbit.com'&&/^[a-f0-9]{32}$/.test(env.RECOVERY_PROBE_RUN_ID||'')&&env.PRIVATE_TEST_STORAGE_MODE!=='persistent'))env.RENTINORBIT_ISOLATED_RECOVERY_PROBE='false';
  env.BACKUP_DIR=path.join(s.root,'backups');env.DB_BACKUP_EVIDENCE_PATH=path.join(s.root,'backup-evidence.json');
 }
