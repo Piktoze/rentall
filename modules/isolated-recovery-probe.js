@@ -10,7 +10,8 @@ export function installIsolatedRecoveryProbe({app,env,deliver,limit}){
  const recipient=env.RECOVERY_PROBE_RECIPIENT;
  if(typeof recipient!=='string'||! /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(recipient))throw new Error('RECOVERY_PROBE_RECIPIENT_REQUIRED');
  const prefix='/__recovery_probe/'+runId;
- const origin='https://rentall-staging.up.railway.app';
+ const origin=env.PRIVATE_TEST_ENABLED==='true'?'https://rentinorbit.com':'https://rentall-staging.up.railway.app';
+ const allowedOrigins=new Set([origin]);
  const db=new Database(':memory:');
  db.exec(`CREATE TABLE app_users(user_id TEXT PRIMARY KEY,email TEXT,role TEXT,password_salt TEXT,password_hash TEXT,updated_at TEXT);
  CREATE TABLE app_sessions(user_id TEXT);`);
@@ -25,7 +26,7 @@ export function installIsolatedRecoveryProbe({app,env,deliver,limit}){
  app.get(prefix,headers,(req,res)=>res.type('html').send('<!doctype html><html lang="lt"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TEST atkūrimo patikra | RentInOrbit</title><h1>Sintetinės TEST paskyros atkūrimas</h1><p>Ši patikra nekeičia veikiančios paskyros slaptažodžio.</p><form><label>Naujas TEST slaptažodis <input type="password" minlength="8" maxlength="256" autocomplete="new-password" required></label><button>Patvirtinti TEST atkūrimą</button></form><p role="status"></p><script src="'+prefix+'/client.js" defer></script></html>'));
  app.get(prefix+'/client.js',headers,(req,res)=>res.type('js').send(`const t=new URLSearchParams(location.hash.slice(1)).get('token');history.replaceState(null,'',location.pathname);const f=document.querySelector('form');f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;try{const r=await fetch(location.pathname+'/consume',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:t,password:f.querySelector('input').value})});document.querySelector('[role=status]').textContent=r.ok?'TEST slaptažodis pakeistas. Nuoroda panaudota.':'Nuoroda nebegalioja arba slaptažodis netinkamas.';if(r.ok){f.reset();f.hidden=true;}}catch{document.querySelector('[role=status]').textContent='Ryšio klaida.';}finally{b.disabled=false;}};`));
  app.post(prefix+'/consume',headers,limit,(req,res)=>{
-  if(req.headers.origin&&req.headers.origin!==origin)return res.status(403).json({ok:false});
+  if(req.headers.origin&&!allowedOrigins.has(req.headers.origin))return res.status(403).json({ok:false});
   const ok=recovery.consume(req.body?.token,req.body?.password);if(ok)consumed=true;
   res.status(ok?200:400).json({ok});
  });
