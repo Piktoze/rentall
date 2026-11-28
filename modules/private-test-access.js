@@ -21,6 +21,11 @@ export function installPrivateTestAccess(app,{env=process.env,send,now=Date.now}
   sweep();res.set('Cache-Control','private, no-store');
   const originalWriteHead=res.writeHead;res.writeHead=function(...args){this.setHeader('Cache-Control','private, no-store');return originalWriteHead.apply(this,args);};
   if(req.path==='/healthz'&&req.method==='GET')return next();
+  // Only the isolated synthetic recovery routes, never the application or login API.
+  if(env.RENTINORBIT_ISOLATED_RECOVERY_PROBE==='true'&&env.RECOVERY_PROBE_RECIPIENT==='info@rentinorbit.com'&&env.PRIVATE_TEST_STORAGE_MODE!=='persistent'&&/^[a-f0-9]{32}$/.test(env.RECOVERY_PROBE_RUN_ID||'')){
+   const probe='/__recovery_probe/'+env.RECOVERY_PROBE_RUN_ID;
+   if((req.method==='GET'&&[probe,probe+'/client.js',probe+'/status'].includes(req.path))||(req.method==='POST'&&req.path===probe+'/consume'))return next();
+  }
   if(req.path==='/api/stripe/webhook'&&req.method==='POST')return next(); // Signature and TEST livemode checks remain mandatory downstream.
   const token=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('__Host-rio_test='))?.slice(16);
   const session=token&&sessions.get(hash(token));
