@@ -33,8 +33,8 @@ export function installIsolatedRecoveryProbe({app,env,deliver,limit}){
  let sending=false;
  const send=async()=>{
   if(sending)return;sending=true;
-  try{await deliver(queued);deliveryStatus='provider_accepted';}
-  catch{deliveryStatus='failed';console.warn(JSON.stringify({type:'isolated_recovery_probe_delivery_failed'}));}
+  try{const receipt=await deliver(queued);deliveryStatus='provider_accepted';console.log(JSON.stringify({type:'isolated_recovery_probe_delivery_accepted',provider:receipt?.provider==='resend'?'resend':'unknown',receiptPresent:!!receipt?.id}));}
+  catch(error){deliveryStatus='failed';const message=String(error?.message||'');const status=/^Email provider rejected request \((\d{3})\):/.exec(message);const reason=status?'provider_rejected':message==='PRIVATE_TEST_RECIPIENT_NOT_ALLOWED'?'recipient_not_allowed':message==='RESEND_API_KEY and EMAIL_FROM are required'?'configuration_missing':message==='fetch failed'?'network_failure':'internal_error';console.warn(JSON.stringify({type:'isolated_recovery_probe_delivery_failed',reason,httpStatus:status?Number(status[1]):null}));}
  };
  return {send,close:()=>db.close(),status:()=>({deliveryStatus,consumed})};
 }
