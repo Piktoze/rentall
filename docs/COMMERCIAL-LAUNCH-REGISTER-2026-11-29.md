@@ -47,7 +47,7 @@ Darbo aplinka – `Piktoze/rentall` / `staging/v203` ir `nurturing-strength / st
 
 | Teikėjas | Patvirtintas naudojimas ir viešos sutartinės sąlygos | Paskyroje likęs patvirtinimas |
 | --- | --- | --- |
-| Zoho Corporation B.V. | RentInOrbit ES pašto dėžutė, pasirašytas DPA. Annex II apima paslaugas pagal pagrindinę sutartį. Viešos [Zoho sąlygos](https://www.zoho.com/terms.html) taikomos kartu su atitinkamomis konkrečios paslaugos sąlygomis. DPA 5 skyrius apima EEE saugojimą ir perdavimus. | Patvirtinti, kad pagrindinėje paskyros sutartyje arba administravimo įraše Ieva Piktožė identifikuota kaip klientė ir su ta organizacija susietas Zoho Mail domenas. |
+| Zoho Corporation B.V. | RentInOrbit ES pašto dėžutė, pasirašytas DPA. Zoho Mail ES administravimo konsolėje matyti organizacija „RentInOrbit“, vardas „Ieva“, adresas info@rentinorbit.com ir užbaigtas rentinorbit.com domeno prijungimas. Annex II apima paslaugas pagal pagrindinę sutartį. Viešos [Zoho sąlygos](https://www.zoho.com/terms.html) taikomos kartu su atitinkamomis konkrečios paslaugos sąlygomis. DPA 5 skyrius apima EEE saugojimą ir perdavimus. | Domeno ir organizacijos ryšys patvirtintas. Konsolės peržiūroje atskiras įrašas, kuriame visa fizinio asmens tapatybė būtų nurodyta kaip sutarties klientė, nerastas. |
 | Railway Corporation | Patvirtintas JAV iad vykdymo regionas ir veikiančios šifruotos kopijos Railway saugykloje. [Railway DPA](https://railway.com/legal/dpa) papildo paslaugų sąlygas ir numato taikytinas ES standartines sutarčių sąlygas. | Patikrinti paskyros sutarties klientą ir taikomas sutarties sąlygas. |
 | Plus Five Five, Inc. (Resend) | Patvirtintas registracijos laiško pristatymas. [Resend DPA](https://resend.com/legal/dpa) įtraukiamas priimant paslaugų sąlygas ir apima taikytinas standartines sutarčių sąlygas. | Patikrinti paskyros sutarties klientą ir vykdymo duomenų regioną. |
 | Stripe | Patvirtintas TEST naudojimas ir LIVE platformos paskyra; LIVE mokėjimai neaktyvuoti. [Stripe DPA](https://stripe.com/legal/dpa) taikomas sutartyje nurodytoms šalims, apima skirtingus valdytojo ir tvarkytojo vaidmenis; [perdavimo paaiškinimai](https://stripe.com/legal/dpa/faqs) aptaria tinkamumo pagrindą ir standartines sutarčių sąlygas. | Patikrinti konkrečią LIVE paskyros sutarties šalį ir Connect naudojimui taikomą apimtį. |
@@ -62,6 +62,6 @@ nepatvirtintas.
 
 Registracijos lange ir poraštėje yra nuorodos į privatumo bei slapukų dokumentus.
 Iš pagrindinio puslapio pašalintos trys Google Fonts nuorodos, kurių nebeleido
-serverio CSP. Pirmojo asmens kode tikrintos sesijos, naršyklės saugyklų, Leaflet
-ir mokėjimų nuorodos. Komercinio Stripe / Connect naršyklės slapukų patikra ir
+serverio CSP. Svetainės šaltinio kode tikrintos sesijos, naršyklės saugyklų, Leaflet
+ir mokėjimų nuorodos. Vietinis HTTP bandymas patvirtino, kad /privacy ir /cookies grąžina 200 ir rodo atnaujintą LT tekstą. Komercinio Stripe / Connect naršyklės slapukų patikra ir
 nebūtinų saugyklų valdymas lieka atviri pagal [VDAI gaires](https://vdai.lrv.lt/public/canonical/1765784968/1188/2025-04-02_Slapuku%25CC%25A8%2520naudojimo%2520praktikos%2520apibendrinimas_new_galutinis.pdf).
