@@ -50,6 +50,12 @@ export function listingIntakeAccess(env=process.env){
   }
   // A mailbox token can complete recovery, but it never grants site access.
   if(isPasswordRecoveryCompletion(req))return next();
+  // Challenge only an intentional top-level visit. A background 401 with
+  // WWW-Authenticate can raise the browser login dialog over any page.
+  const navigation=(req.method==='GET'||req.method==='HEAD')&&!req.path.startsWith('/api/')&&
+   (req.get('Sec-Fetch-Mode')==='navigate'&&req.get('Sec-Fetch-Dest')==='document'||
+    !req.get('Sec-Fetch-Mode')&&/text\/html/i.test(req.get('Accept')||''));
+  if(!navigation)return res.status(403).json({code:'PRIVATE_LISTING_ACCESS_REQUIRED',error:'Šiam veiksmui reikia privačios RentInOrbit prieigos.'});
   res.set('WWW-Authenticate','Basic realm="RentInOrbit private listing intake", charset="UTF-8"');
   return res.status(401).send('Privati RentInOrbit peržiūra. Reikalinga suteikta prieiga.');
  };
