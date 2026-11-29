@@ -1,7 +1,7 @@
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
 import {bootstrapListingIntakeAdmin} from './modules/listing-intake-admin.js';
-import {listingIntakeAccess} from './modules/listing-intake-access.js';
+import {listingIntakeAccess,listingIntakeSupplierEmailAllowed,listingIntakeSessionAllowed} from './modules/listing-intake-access.js';
 import {installIssuedCommissionDocuments,issuedDeliveryEnabled} from './modules/issued-commission-documents.js';
 import {installSupplierCommissionDocuments} from './modules/supplier-commission-documents.js';
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
@@ -448,7 +448,8 @@ function parseCookies(req){
 const legacySessionCookie=['rent','all_','session'].join('');
 function sessionUser(req){
   const cookies=parseCookies(req);
-  return getAppUserBySessionToken(cookies.rentinorbit_session||cookies[legacySessionCookie]);
+  const user=getAppUserBySessionToken(cookies.rentinorbit_session||cookies[legacySessionCookie]);
+  return listingIntakeSessionAllowed(req,user)?user:null;
 }
 
 function requireAuth(req,res,next){
@@ -1512,7 +1513,7 @@ app.get('/api/launch-readiness',(req,res)=>{
 });
 
 app.get('/api/runtime-config',(req,res)=>{
-  res.setHeader('Cache-Control','public, max-age=300');
+  res.setHeader('Cache-Control',listingIntakeOnly?'private, no-store':'public, max-age=300');
   res.json({
     version:APP_VERSION,
     paymentsConfigured:Boolean(stripe),
@@ -2015,7 +2016,8 @@ app.post('/api/auth/register', simpleRateLimit({windowMs:15*60*1000,max:12,keyPr
     if(String(password||'').length<8){
       return res.status(400).json({error:'Password must contain at least 8 characters'});
     }
-    const safeRole=role==='customer'?'customer':'supplier';
+    const safeRole=req.listingIntakeSupplierEmail?'supplier':role==='customer'?'customer':'supplier';
+    if(!listingIntakeSupplierEmailAllowed(req,email))return res.status(403).json({error:'Naudokite kvietime nurodytą el. pašto adresą.'});
     if(safeRole==='supplier'&&!validSupplierAccountRisk(req.body?.supplierAccountRisk))return res.status(409).json({code:'SUPPLIER_ACCOUNT_RISK_REQUIRED',error:'Patvirtinkite nuomotojo atsakomybės sąlygas.'});
     let user=db.transaction(()=>{const created=createAppUser({email,password,role:safeRole,displayName,businessName,country,city});if(safeRole==='supplier')recordSupplierAccountRisk(created,'registration');return created;})();
     user=await privateTestOwnerSetup(req,user);
@@ -2031,8 +2033,9 @@ app.post('/api/auth/register', simpleRateLimit({windowMs:15*60*1000,max:12,keyPr
 
 app.post('/api/auth/login', simpleRateLimit({windowMs:15*60*1000,max:12,keyPrefix:'auth-login'}), async (req,res)=>{
   const {email,password}=req.body||{};
+  if(!listingIntakeSupplierEmailAllowed(req,email))return res.status(401).json({error:'Invalid email or password'});
   let user=authenticateAppUser(email,password);
-  if(!user) return res.status(401).json({error:'Invalid email or password'});
+  if(!user||!listingIntakeSessionAllowed(req,user)) return res.status(401).json({error:'Invalid email or password'});
   try{user=await privateTestOwnerSetup(req,user);}catch{return res.status(503).json({error:'TEST account setup unavailable'});}
   const session=createAppSession(user.userId);
   setSessionCookie(res,session.token);
@@ -2060,7 +2063,7 @@ const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
 app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyPrefix:'password-reset-request'}),(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!passwordRecovery)return res.status(503).json({error:'Slaptažodžio atkūrimas šiuo metu nepasiekiamas.'});
- try{passwordRecovery.request(req.body?.email);}catch{console.warn(JSON.stringify({type:'password_recovery_queue_failed'}));}
+ try{if(listingIntakeSupplierEmailAllowed(req,req.body?.email))passwordRecovery.request(req.body?.email);}catch{console.warn(JSON.stringify({type:'password_recovery_queue_failed'}));}
  return res.status(202).json(RESET_REPLY);
 });
 app.post('/api/auth/reset-password',simpleRateLimit({windowMs:900000,max:10,keyPrefix:'password-reset-consume'}),(req,res)=>{
