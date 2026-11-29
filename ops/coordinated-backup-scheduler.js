@@ -14,11 +14,25 @@ export function encryptedBackupPrefix(db,env,key){
  }
  return commercial?commercialPrefix:encryptedBackupReviewSettings.prefix;
 }
-export function selectExpiredBundles(objects,now=Date.now(),prefix='bundles-v1/'){
- const sorted=objects.filter(x=>typeof x.Key==='string'&&x.Key.startsWith(prefix)&&/^\d{4}-\d{2}-\d{2}T[0-9-]+Z-[0-9a-f]+\.enc$/.test(x.Key.slice(prefix.length))&&Number.isFinite(new Date(x.LastModified).getTime())).sort((a,b)=>new Date(b.LastModified)-new Date(a.LastModified)||b.Key.localeCompare(a.Key));
- return sorted.filter((x,i)=>i>=28||now-new Date(x.LastModified).getTime()>7*86400000).map(x=>({Key:x.Key}));
+function orderedBackupObjects(objects,prefix){
+ return objects.filter(x=>typeof x.Key==='string'&&x.Key.startsWith(prefix)&&/^\d{4}-\d{2}-\d{2}T[0-9-]+Z-[0-9a-f]+\.enc$/.test(x.Key.slice(prefix.length))&&Number.isFinite(new Date(x.LastModified).getTime())).sort((a,b)=>new Date(b.LastModified)-new Date(a.LastModified)||b.Key.localeCompare(a.Key));
 }
-async function prune(client,bucket,prefix){let token;const objects=[];do{const p=await client.send(new ListObjectsV2Command({Bucket:bucket,Prefix:prefix,...(token?{ContinuationToken:token}:{})}));objects.push(...p.Contents||[]);if(p.IsTruncated&&!p.NextContinuationToken)throw Error('ENCRYPTED_RETENTION_LIST_INCOMPLETE');token=p.IsTruncated?p.NextContinuationToken:null;}while(token);
+export function selectExpiredBundles(objects,now=Date.now(),prefix='bundles-v1/'){
+ const {maxCopies,maxAgeDays}=encryptedBackupReviewSettings;
+ return orderedBackupObjects(objects,prefix).filter((x,i)=>i>=maxCopies||now-new Date(x.LastModified).getTime()>maxAgeDays*86400000).map(x=>({Key:x.Key}));
+}
+async function listBackupObjects(client,bucket,prefix){
+ let token;const objects=[];
+ do{
+  const page=await client.send(new ListObjectsV2Command({Bucket:bucket,Prefix:prefix,...(token?{ContinuationToken:token}:{})}));
+  objects.push(...page.Contents||[]);
+  if(page.IsTruncated&&!page.NextContinuationToken)throw Error('ENCRYPTED_BACKUP_LIST_INCOMPLETE');
+  token=page.IsTruncated?page.NextContinuationToken:null;
+ }while(token);
+ return objects;
+}
+async function prune(client,bucket,prefix){
+ const objects=await listBackupObjects(client,bucket,prefix);
  const stale=selectExpiredBundles(objects,Date.now(),prefix);for(let i=0;i<stale.length;i+=1000){const r=await client.send(new DeleteObjectsCommand({Bucket:bucket,Delete:{Objects:stale.slice(i,i+1000)}}));if(r.Errors?.length)throw Error('ENCRYPTED_RETENTION_DELETE_FAILED');}return stale.length;
 }
 export function r2BackupConfig(env=process.env){
@@ -35,7 +49,11 @@ export async function verifyEncryptedReplica({client,bucket,objectKey,output,dow
  if(fs.statSync(downloaded).size!==proof.bytes||await sha256File(downloaded)!==proof.sha256)throw Error('ENCRYPTED_BACKUP_DOWNLOAD_HASH_MISMATCH');
 }
 export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=process.env}){
- if(env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED!=='true')return null;
+ const commercial=db.name==='/data/commercial-v1/commercial.sqlite';
+ if(env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED!=='true'){
+  if(commercial)console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:false}));
+  return null;
+ }
  if(env.ENCRYPTED_BACKUP_SINGLE_WRITER_CONFIRMED!=='true'||env.BACKUP_SCHEDULER_ENABLED==='true'||env.PRIVATE_TEST_ENABLED==='true')throw Error('ENCRYPTED_BACKUP_SINGLE_WRITER_REQUIRED');
  const publicKey=env.ENCRYPTED_BACKUP_PUBLIC_KEY_PEM;if(!publicKey||/PRIVATE KEY/.test(publicKey))throw Error('ENCRYPTED_BACKUP_PUBLIC_KEY_ONLY');
  const key=crypto.createPublicKey(publicKey);if(key.asymmetricKeyType!=='rsa'||key.asymmetricKeyDetails.modulusLength<3072)throw Error('ENCRYPTED_BACKUP_RSA_3072_REQUIRED');
@@ -55,6 +73,22 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=proc
   }finally{try{if(root)fs.rmSync(root,{recursive:true,force:true});}finally{running=false;if(stopped)close();}}
  };
  const tick=()=>run().then(r=>console.log(JSON.stringify({type:'coordinated_encrypted_backup',...r,output:undefined}))).catch(e=>console.error(JSON.stringify({type:'coordinated_encrypted_backup',ok:false,code:e.code||'BACKUP_FAILED'})));
- if(db.name==='/data/commercial-v1/commercial.sqlite'&&env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick);
+ if(commercial){
+  const {intervalHours,maxCopies,maxAgeDays}=encryptedBackupReviewSettings;
+  console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:true,intervalHours,maxCopies,maxAgeDays,prefix}));
+  const reportInventory=async (destination,storage)=>{
+   try{
+    const objects=orderedBackupObjects(await listBackupObjects(storage.client,storage.bucket,prefix),prefix);
+    const latest=objects[0];
+    console.log(JSON.stringify({type:'commercial_backup_inventory',destination,count:objects.length,
+      latest:latest?{key:latest.Key,bytes:latest.Size,modifiedAt:latest.LastModified}:null}));
+   }catch{
+    console.warn(JSON.stringify({type:'commercial_backup_inventory',destination,error:'BACKUP_LIST_FAILED'}));
+   }
+  };
+  reportInventory('railway',{client,bucket});
+  if(mirror)reportInventory('r2',mirror);
+  if(env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick);
+ }
  const timer=setInterval(tick,encryptedBackupReviewSettings.intervalHours*3600000);timer.unref?.();return {run,stop(){stopped=true;clearInterval(timer);if(!running)close();}};
 }
