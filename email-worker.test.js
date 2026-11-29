@@ -11,3 +11,16 @@ assert(server.includes("app.post('/api/internal/email-outbox/:id/sent', requireE
 assert(server.includes("app.post('/api/internal/email-outbox/:id/failed', requireEmailWorker"),'Protected failure endpoint missing');
 assert(env.includes('EMAIL_WORKER_TOKEN='),'Worker token config missing');
 console.log('PASS: V55 transactional email worker/retry security checks passed.');
+
+const welcomeStart=server.indexOf("if(key==='commercial_registration_welcome'){");
+const welcomeEnd=server.indexOf("if(key==='password_reset')",welcomeStart);
+assert(welcomeStart>=0&&welcomeEnd>welcomeStart,'Commercial welcome renderer missing');
+const welcome=server.slice(welcomeStart,welcomeEnd);
+assert(welcome.includes("payload.role==='supplier'"),'Commercial welcome must distinguish supplier and renter');
+assert(welcome.includes('Jūsų nuomotojo paskyra sukurta')&&welcome.includes('Jūsų nuomininko paskyra sukurta'),'Both registration roles must have correct copy');
+assert(!welcome.includes('dar neaktyvūs'),'Commercial welcome must not advertise inactive reservations');
+assert(welcome.includes('https://rentinorbit.com/')&&welcome.includes('info@rentinorbit.com'),'Commercial welcome links missing');
+assert(server.includes("if(commercialRuntime&&!listingIntakeOnly){try{enqueueTransactionalEmail({recipient:user.email,templateKey:'commercial_registration_welcome'"),'Commercial registration must enqueue welcome only in commercial mode');
+assert(server.includes("dedupeKey:'commercial-registration-welcome:'+user.userId,payload:{role:safeRole}"),'Commercial welcome must carry role and stable dedupe key');
+assert(db.includes("template_key IN ('password_reset','listing_intake_welcome')"),'Intake worker must not deliver commercial welcome');
+console.log('PASS: Commercial registration welcome source-level regression checks.');
