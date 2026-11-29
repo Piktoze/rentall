@@ -625,6 +625,11 @@ async function cancelBookingWithPaymentHandling(bookingId,reason,{forceFullRefun
   if(!booking) return null;
   if(!['pending','confirmed'].includes(String(booking.status||'')))throw Object.assign(new Error('Cancellation unavailable after handover or completion. Open a dispute instead.'),{code:'INVALID_TRANSITION'});
   if(sctRuntime?.owned(bookingId)){
+    // Customer cancellations must respect the saved rental start in SCT too.
+    const startInstant=new Date(booking.rentalStartAt||String(booking.startDate||'')+'T00:00:00Z');
+    if(!forceFullRefund&&(!Number.isFinite(startInstant.getTime())||Date.now()>=startInstant.getTime())){
+      throw Object.assign(new Error('Rental start date has passed or is invalid; automatic cancellation is unavailable. Open a dispute instead.'),{code:'INVALID_TRANSITION'});
+    }
     if(['unpaid','requires_payment_method'].includes(booking.paymentStatus)){
       await sctRuntime.cancelUnpaid(bookingId);
       return {booking:getRentalBookingById(bookingId),refundAmount:0};
