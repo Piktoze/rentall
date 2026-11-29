@@ -1,7 +1,8 @@
 # Sutarčių ir ginčų duomenys: tikslai, apimtis ir terminų projektas
 
-**PROPOSED, NOT APPROVED.** Jokia valymo užduotis neįjungta ir esami duomenys
-nepakeisti. Šis projektas pakeičia ankstesnį bendrą „sutartys ir ginčai 10 metų“
+**Operatorė patvirtino 2026-11-29.** Taikomi duomenų kiekio mažinimo,
+privalomų teisinių terminų ir dokumentuotų ginčų išimčių principai.
+Automatinė realių duomenų valymo užduotis neįjungta. Šis projektas pakeičia ankstesnį bendrą „sutartys ir ginčai 10 metų“
 pasiūlymą. Tik apskaitai privalomi dokumentai nėra pasirenkami sutrumpinti.
 
 ## Pagrindas ir ribos
@@ -49,8 +50,8 @@ fizinio ištrynimo termino neprilyginti sutarties ar apskaitos terminui.
 
 ## Paskyros, skelbimai ir prašymai
 
-Papildomi operatorės sprendimui pateikti terminai. Juos taikyti tik patvirtinus
-tvarką ir patikrinus, kur duomenys saugomi.
+Papildomi operatorės patvirtinti terminai. Prieš taikant konkrečiam įrašui
+patikrinti faktines saugojimo vietas ir teisines išimtis.
 
 | Kategorija | Siūloma tvarka | Tikslas |
 |---|---|---|
@@ -58,6 +59,25 @@ tvarką ir patikrinus, kur duomenys saugomi.
 | Neaktyvi paskyra | Po 24 mėn. be prisijungimo ir aktyvių rezervacijų peržiūrėti, pranešti, duoti 30 d. atsakyti. | Nelikti neribotai saugomų nenaudojamų paskyrų. |
 | Pašalintas arba atmestas skelbimas | Skelbimo kopiją ir nesusietas nuotraukas peržiūrėti ir pašalinti per 90 d., jei neliko aktyvios rezervacijos, apeliacijos ar pagrįstos išimties. | Palikti laiką klaidoms ir skundams išspręsti. |
 | Privatumo prašymas | Minimalų įvykdymo įrodymą saugoti iki 3 metų po uždarymo. Tapatybės dokumento kopiją, jei jos išimtinai prireikė, pašalinti po tapatybės patikros, jeigu nėra teisinės prievolės. | Atskaityti už prašymo įvykdymą ir mažinti jautrių duomenų apimtį. |
+
+## Rankinė peržiūra
+
+Paleisti `node ops/review-data-retention.mjs /privatus/kelias/inventorius.json`.
+Įvestis yra objektas su `asOf` (YYYY-MM-DD) ir `records` (masyvas). Kiekvienam
+įrašui pateikti vidinį `id`, `category` ir patvirtintą `triggerDate`.
+Neįtraukti el. pašto adresų, dokumentų, žetonų ar žinučių. Kategorijų vardai
+nurodyti įrankio taisyklėse. Pradžios data atitinka lentelėje nurodytą įvykį.
+Neaktyvios paskyros terminas skaičiuojamas nuo veiklos pabaigos, o faktinio
+pranešimo data pateikiama kaip `notifiedOn`. Aktyviems įrašams naudoti
+`active: true`. Dokumentuotam sulaikymui naudoti `legalHold` arba
+`disputeHold` ir `holdReviewedOn`. Sutartiniam įrodymui būtinas dokumentuotas
+būtinumo vertinimas prieš nustatant `necessityReviewed: true`.
+
+Rezultatas nurodo, ką peržiūrėti rankiniu būdu. Apskaitos įrašus įrankis visada
+palieka atskirai įstatymų terminų peržiūrai. Prieš vykdydama konkretų
+šalinimą operatorė sutikrina susijusius įrašus, sulaikymus ir teisės aktuose
+nustatytus terminus, fiksuoja sprendimą ir žymi jį atkūrimo registre.
+Įrankis neskaito veikiančios duomenų bazės ir negali keisti duomenų.
 
 ## Oficialūs šaltiniai (2026-11-21)
 
