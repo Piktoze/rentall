@@ -24,3 +24,37 @@ aplinkybes. Žr. Direktyvos 2011/83/ES 6, 9, 14 ir 16 straipsnius:
 https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02011L0083-20260927.
 Komercinio aktyvavimo sąlyga – operatorės sprendimas dėl 15/85 paskirstymo,
 atšaukimo sumos apskaitos kvalifikavimas ir dokumentų datos peržiūra.
+
+## Privalomos vartotojų teisės ir apskaitos patikra
+
+| Situacija | Komercinio taikymo sąlyga |
+| --- | --- |
+| Vartotojas sudaro nuotolinę paslaugų sutartį su verslininku | Pagal Direktyvos 2011/83/ES 9 straipsnį įprastas atsisakymo terminas yra 14 dienų nuo paslaugų sutarties sudarymo. Teisės ir informavimo pareigos vertinamos atskirai nuomos bei platformos paslaugai. |
+| Rezervacija konkrečioms datoms | Sutarta data savaime nesukuria išimties. 16 straipsnio l punkte išvardytos konkrečios kategorijos, pvz., automobilių nuoma ir su laisvalaikiu susijusios paslaugos. Įprastai daiktų ar įrankių nuomai nenumatyti bendros datos išimties. |
+| Paslauga pradėta per atsisakymo terminą | Proporcingas atlygis svarstomas tik turint aiškų vartotojo prašymą pradėti paslaugą ir įrodymą, kad jis tinkamai informuotas. Suma priklauso nuo faktiškai suteiktos paslaugos. Visiškai atliktai paslaugai teisės praradimas turi atitikti 16 straipsnio a punkto sąlygas. |
+| Nuomotojas privatus asmuo | Vartotojo teisės taikymas priklauso nuo faktinio šalių statuso. Atskirai vertinti pačios RentInOrbit paslaugą ir prieš rezervaciją informuoti apie nuomotojo statusą. |
+
+Jei privaloma atsisakymo teisė taikoma arba statusas, informavimas, sutikimas ar
+išimtis neįrodyti, netaikyti automatinio 75/50/0 % sutartinio refund ir
+likučio paskirstymo. Teisinį atsisakymą tvarkyti atskirai nuo sutartinio
+atšaukimo. Išsaugoti verslininko statusą, sutarties ir informavimo redakcijas,
+sudarymo datą ir taikytiną prašymo bei sutikimo įrodymą.
+
+Negrąžinamą sumą kvalifikuoti pagal jos ekonominę paskirtį. ESTT byloje
+C-277/05 aptarti dėl viešbučio rezervacijos atšaukimo pasilikti rankpinigiai
+buvo kompensacija. C-295/17 ir C-43/19 ankstyvo sutarties nutraukimo mokėjimai
+konkrečiomis aplinkybėmis laikyti atlygiu už paslaugą. Vien laukelio pavadinimas,
+procentas ar mokėjimo sulaikymas kvalifikacijos nenulemia.
+
+Apskaitos priėmimui patvirtinti nuomos likučio ir atskiro platformos komisinio
+kvalifikaciją, apmokestinimą, pajamų pripažinimo momentą, dokumento rūšį ir
+kas jį išrašo. Platforma dokumentuoja tik savo komisinį, nuomotojo dalis
+apskaitoma atskirai. VMI nurodo, kad 30 % sąnaudų būdas leidžia nepildyti
+žurnalo išlaidų skilčių. Tai neišsprendžia negrąžintos sumos kvalifikacijos.
+
+Šaltiniai:
+- https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02011L0083-20260927
+- https://curia.europa.eu/juris/showPdf.jsf?docid=62752&doclang=EN
+- https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:62017CJ0295
+- https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:62019CJ0043
+- https://www.vmi.lt/evmi/lt/buhalterin%C4%97s-apskaitos-tvarkymas3
