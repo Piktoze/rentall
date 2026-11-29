@@ -3879,33 +3879,7 @@ function mountAdminEvidenceArchive(){
   });
   panel.append(heading,label,input,actions,status,retention);host.before(panel);
 }
-async function loadAdminDashboard(){
-  const data=await apiJson('/api/admin/dashboard');
-  mountAdminEvidenceArchive();
-  document.getElementById('adminKpiListings').textContent=data.kpis.listings;
-  document.getElementById('adminKpiActiveListings').textContent=data.kpis.activeListings;
-  document.getElementById('adminKpiBookings').textContent=data.kpis.bookings;
-  document.getElementById('adminKpiDisputes').textContent=data.kpis.openDisputes;
-  document.getElementById('adminKpiGmv').textContent=money(data.kpis.gmv);
-
-  const supplierBody=document.getElementById('adminSuppliersBody');
-  if(supplierBody) supplierBody.innerHTML=(data.suppliers||[]).map(s=>`<tr><td><b>${escapeHtml(s.businessName||s.displayName||s.email)}</b><small>${escapeHtml(s.email)}</small></td><td><span class="status ${escapeHtml(s.status)}">${escapeHtml(s.status)}</span></td><td>${Number(s.listingCount||0)} / ${Number(s.activeListingCount||0)} active</td><td>${s.lastConfirmedAt?escapeHtml(new Date(s.lastConfirmedAt).toLocaleDateString()):'—'}</td><td><button class="mini-action admin-invite-supplier" data-email="${escapeHtml(s.email)}">${s.status==='invited'?'Resend invite':'Send invite'}</button></td></tr>`).join('')||'<tr><td colspan="5">No pre-launch suppliers.</td></tr>';
-  document.querySelectorAll('.admin-invite-supplier').forEach(btn=>btn.addEventListener('click',async()=>{await apiJson(`/api/admin/suppliers/${encodeURIComponent(btn.dataset.email)}/invite`,{method:'POST',body:'{}'});showToast('Activation invitation queued','success');await loadAdminDashboard();}));
-
-  document.getElementById('adminListingsBody').innerHTML=data.listings.map(l=>`
-    <tr>
-      <td><b>${escapeHtml(l.title)}</b><small>${escapeHtml(l.listingId)}</small></td>
-      <td>${escapeHtml(l.ownerEmail||'—')}</td>
-      <td><span class="status ${escapeHtml(l.moderationStatus)}">${escapeHtml(l.moderationStatus)}</span><small>${escapeHtml(l.lifecycleStatus||'active')} · ${escapeHtml(l.bookingMode||'request')}</small></td>
-      <td>
-        <div class="moderation-actions">
-          <button class="mini-action admin-listing-status" data-id="${escapeHtml(l.listingId)}" data-status="active">Activate</button>
-          <button class="mini-action admin-listing-status" data-id="${escapeHtml(l.listingId)}" data-status="paused">Pause</button>
-          <button class="mini-action decline admin-listing-status" data-id="${escapeHtml(l.listingId)}" data-status="blocked">Block</button>
-        </div>
-      </td>
-    </tr>`).join('') || '<tr><td colspan="4">No listings.</td></tr>';
-
+async function loadAdminListingReviewQueue(){
   const reviewQueue=document.getElementById('adminListingReviewQueue');
   if(reviewQueue){
     const {listings}=await apiJson('/api/admin/listing-reviews');
@@ -3950,6 +3924,38 @@ async function loadAdminDashboard(){
       reviewQueue.append(item);
     }
   }
+
+}
+
+async function loadAdminDashboard(){
+  if(document.body.classList.contains('listing-intake-only')) return loadAdminListingReviewQueue();
+  const data=await apiJson('/api/admin/dashboard');
+  mountAdminEvidenceArchive();
+  document.getElementById('adminKpiListings').textContent=data.kpis.listings;
+  document.getElementById('adminKpiActiveListings').textContent=data.kpis.activeListings;
+  document.getElementById('adminKpiBookings').textContent=data.kpis.bookings;
+  document.getElementById('adminKpiDisputes').textContent=data.kpis.openDisputes;
+  document.getElementById('adminKpiGmv').textContent=money(data.kpis.gmv);
+
+  const supplierBody=document.getElementById('adminSuppliersBody');
+  if(supplierBody) supplierBody.innerHTML=(data.suppliers||[]).map(s=>`<tr><td><b>${escapeHtml(s.businessName||s.displayName||s.email)}</b><small>${escapeHtml(s.email)}</small></td><td><span class="status ${escapeHtml(s.status)}">${escapeHtml(s.status)}</span></td><td>${Number(s.listingCount||0)} / ${Number(s.activeListingCount||0)} active</td><td>${s.lastConfirmedAt?escapeHtml(new Date(s.lastConfirmedAt).toLocaleDateString()):'—'}</td><td><button class="mini-action admin-invite-supplier" data-email="${escapeHtml(s.email)}">${s.status==='invited'?'Resend invite':'Send invite'}</button></td></tr>`).join('')||'<tr><td colspan="5">No pre-launch suppliers.</td></tr>';
+  document.querySelectorAll('.admin-invite-supplier').forEach(btn=>btn.addEventListener('click',async()=>{await apiJson(`/api/admin/suppliers/${encodeURIComponent(btn.dataset.email)}/invite`,{method:'POST',body:'{}'});showToast('Activation invitation queued','success');await loadAdminDashboard();}));
+
+  document.getElementById('adminListingsBody').innerHTML=data.listings.map(l=>`
+    <tr>
+      <td><b>${escapeHtml(l.title)}</b><small>${escapeHtml(l.listingId)}</small></td>
+      <td>${escapeHtml(l.ownerEmail||'—')}</td>
+      <td><span class="status ${escapeHtml(l.moderationStatus)}">${escapeHtml(l.moderationStatus)}</span><small>${escapeHtml(l.lifecycleStatus||'active')} · ${escapeHtml(l.bookingMode||'request')}</small></td>
+      <td>
+        <div class="moderation-actions">
+          <button class="mini-action admin-listing-status" data-id="${escapeHtml(l.listingId)}" data-status="active">Activate</button>
+          <button class="mini-action admin-listing-status" data-id="${escapeHtml(l.listingId)}" data-status="paused">Pause</button>
+          <button class="mini-action decline admin-listing-status" data-id="${escapeHtml(l.listingId)}" data-status="blocked">Block</button>
+        </div>
+      </td>
+    </tr>`).join('') || '<tr><td colspan="4">No listings.</td></tr>';
+
+  await loadAdminListingReviewQueue();
 
   document.getElementById('adminDisputesBody').innerHTML=data.disputes.map(d=>`
     <tr>
