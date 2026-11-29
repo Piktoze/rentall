@@ -1399,7 +1399,7 @@ function renderPolicyPage(lang,key){
     de:['Staging-Entwurf','Dieser Text ist ein Informationsentwurf und muss vor dem kommerziellen Start rechtlich und steuerlich geprüft werden.'],
     ru:['Черновик staging','Это информационный черновик, который до коммерческого запуска должен пройти юридическую и бухгалтерскую проверку.']
   }[lang]||['Staging draft','Professional legal review required before public launch.'];
-  const stageNote=catalogOnly?`<aside class="staging-note"><b>Rengiama viešam katalogui</b><p>Operatoriaus rekvizitai ir saugojimo tvarka patvirtinti. Viešas paleidimas laukia Zoho duomenų tvarkymo priedo užbaigimo. Kontaktas: info@rentinorbit.com.</p></aside>`:process.env.RENTINORBIT_STAGING==='true'?`<aside class="staging-note"><b>${escapeEmailHtml(stagingSource[0])}</b><p>${escapeEmailHtml(stagingSource[1])}</p></aside>`:'';
+  const stageNote=catalogOnly?`<aside class="staging-note"><b>Rengiama viešam katalogui</b><p>Operatoriaus rekvizitai ir saugojimo tvarka patvirtinti. Zoho duomenų tvarkymo priedas pasirašytas. Viešas paleidimas laukia galutinės privatumo dokumentų peržiūros. Kontaktas: info@rentinorbit.com.</p></aside>`:process.env.RENTINORBIT_STAGING==='true'?`<aside class="staging-note"><b>${escapeEmailHtml(stagingSource[0])}</b><p>${escapeEmailHtml(stagingSource[1])}</p></aside>`:'';
   return `<article class="legal-page policy-page"><div class="eyebrow">RENTINORBIT</div><h1>${escapeEmailHtml(page.title)}</h1><p class="legal-lead">${escapeEmailHtml(page.intro)}</p>${sections}${stageNote}<p><a class="secondary" href="/">← RentInOrbit</a></p></article>`;
 }
 

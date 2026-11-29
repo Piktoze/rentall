@@ -40,10 +40,24 @@ senaties taikymą ginčui operatorė dokumentuoja su teisine pagalba, jei reikia
 ne vien skaičių. Minimizavimo ir teisėto intereso išvada sutarties branduoliui
 fiksuojama atskirai. Nepatvirtintų terminų nelaikyti jau veikiančiomis taisyklėmis.
 
-Kopijos: po patvirtinto šalinimo operacinėje bazėje atkuriant kopiją taikyti
-vėlesnį šalinimo registrą. Naujam kopijų prefiksui anksčiau siūlytas 7 d. / 28
-rinkinių režimas neįjungtas ir nekeičia istorinių kopijų. Infrastruktūros žurnalų
+Kopijos: atkuriant kopiją taikyti po jos sukūrimo įvykdytų šalinimų registrą.
+2026-11-29 komercinės saugyklos grafikas patvirtintas kas 6 val., iki 28
+naujausių kopijų ir 7 dienų riba toje pačioje kopijų grupėje po sėkmingo
+suplanuoto kopijavimo. Prastovos ir nepavykęs kopijavimas atideda valymą.
+Vienkartinis atkūrimo bandymas senų kopijų nešalino. Infrastruktūros žurnalų
 fizinio ištrynimo termino neprilyginti sutarties ar apskaitos terminui.
+
+## Paskyros, skelbimai ir prašymai
+
+Papildomi operatorės sprendimui pateikti terminai. Juos taikyti tik patvirtinus
+tvarką ir patikrinus, kur duomenys saugomi.
+
+| Kategorija | Siūloma tvarka | Tikslas |
+|---|---|---|
+| Paskyra | Aktyvią saugoti, kol teikiama paslauga. Uždarius pašalinti arba nuasmeninti neprivalomus profilio duomenis per 30 dienų, išskyrus dokumentuotą sulaikymą. | Suteikti prieigą ir užbaigti uždarymą. |
+| Neaktyvi paskyra | Po 24 mėn. be prisijungimo ir aktyvių rezervacijų peržiūrėti, pranešti, duoti 30 d. atsakyti. | Nelikti neribotai saugomų nenaudojamų paskyrų. |
+| Pašalintas arba atmestas skelbimas | Skelbimo kopiją ir nesusietas nuotraukas peržiūrėti ir pašalinti per 90 d., jei neliko aktyvios rezervacijos, apeliacijos ar pagrįstos išimties. | Palikti laiką klaidoms ir skundams išspręsti. |
+| Privatumo prašymas | Minimalų įvykdymo įrodymą saugoti iki 3 metų po uždarymo. Tapatybės dokumento kopiją, jei jos išimtinai prireikė, pašalinti po tapatybės patikros, jeigu nėra teisinės prievolės. | Atskaityti už prašymo įvykdymą ir mažinti jautrių duomenų apimtį. |
 
 ## Oficialūs šaltiniai (2026-11-21)
 

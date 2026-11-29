@@ -13,8 +13,8 @@ test('full LT platform discloses actual roles and does not invent VAT or TEST ba
 test('LT and EN commercial drafts disclose matching critical obligations without changing base pages',()=>{
  const env={LEGAL_OPERATOR_NAME:'Synthetic operator',LEGAL_IV_CERTIFICATE:'TEST-123',LEGAL_OPERATOR_ADDRESS:'Synthetic address',PRIVATE_TEST_ENABLED:'true'};
  const checks={
- lt:{terms:[/15 %/,/85 %/,/neteikia daikto draudimo/,/grąžinama visa nuomos suma/,/atšaukimo bauda netaikoma/,/ginklus/,/14 dienų/],privacy:[/10 metų/,/12 mėnesių/,/Zoho DPA/,/kontrolinę sumą/],fees:[/15 €/,/85 €/]},
- en:{terms:[/15%/,/85%/,/no item insurance/,/full paid rental amount is refunded/,/without a separate platform cancellation penalty/,/Weapons/,/14 days/],privacy:[/ten-year/,/12 months/,/Zoho DPA/,/hashes/],fees:[/EUR 15/,/EUR 85/,/Stripe processing, Connect and payout costs/]}
+ lt:{terms:[/15 %/,/85 %/,/neteikia daikto draudimo/,/grąžinama visa nuomos suma/,/atšaukimo bauda netaikoma/,/ginklus/,/14 dienų/],privacy:[/10 metų/,/12 mėnesių/,/Zoho Corporation B.V.*pasirašė/,/kontrolinę sumą/],fees:[/15 €/,/85 €/]},
+ en:{terms:[/15%/,/85%/,/no item insurance/,/full paid rental amount is refunded/,/without a separate platform cancellation penalty/,/Weapons/,/14 days/],privacy:[/ten-year/,/12 months/,/Zoho Corporation B.V.*signed/,/hashes/],fees:[/EUR 15/,/EUR 85/,/Stripe processing, Connect and payout costs/]}
  };
  for(const [lang,pages] of Object.entries(checks)){
   for(const [key,patterns] of Object.entries(pages)){
@@ -31,9 +31,9 @@ test('LT and EN commercial drafts disclose matching critical obligations without
 test('ES DE RU commercial drafts contain critical obligations and preserve source documents',()=>{
  const env={LEGAL_OPERATOR_NAME:'Synthetic operator',LEGAL_IV_CERTIFICATE:'TEST-123',LEGAL_OPERATOR_ADDRESS:'Synthetic address'};
  const checks={
- es:{terms:[/15 %/,/85 %/,/no ofrece seguro/,/se reembolsa íntegramente/,/sin penalización adicional/,/armas/,/14 días/],privacy:[/diez años/,/12 meses/,/DPA de Zoho/,/hashes/],fees:[/15 EUR/,/85 EUR/]},
- de:{terms:[/15 %/,/85 %/,/keine Sachversicherung/,/vollständig ohne separate Plattformstrafe erstattet/,/Waffen/,/14 Tagen/],privacy:[/zehn Jahren/,/zwölf Monate/,/Zoho-DPA/,/Hashwerte/],fees:[/15 EUR/,/85 EUR/]},
- ru:{terms:[/15 %/,/85 %/,/не страхует имущество/,/возвращается полностью без отдельного штрафа/,/оружие/,/14 дней/],privacy:[/десять лет/,/12 месяцев/,/DPA Zoho/,/хеши/],fees:[/15 EUR/,/85 EUR/]}
+ es:{terms:[/15 %/,/85 %/,/no ofrece seguro/,/se reembolsa íntegramente/,/sin penalización adicional/,/armas/,/14 días/],privacy:[/diez años/,/12 meses/,/el DPA de Zoho está firmado/,/hashes/],fees:[/15 EUR/,/85 EUR/]},
+ de:{terms:[/15 %/,/85 %/,/keine Sachversicherung/,/vollständig ohne separate Plattformstrafe erstattet/,/Waffen/,/14 Tagen/],privacy:[/zehn Jahren/,/zwölf Monate/,/Zoho-DPA wurde unterzeichnet/,/Hashwerte/],fees:[/15 EUR/,/85 EUR/]},
+ ru:{terms:[/15 %/,/85 %/,/не страхует имущество/,/возвращается полностью без отдельного штрафа/,/оружие/,/14 дней/],privacy:[/десять лет/,/12 месяцев/,/DPA с Zoho подписано/,/хеши/],fees:[/15 EUR/,/85 EUR/]}
  };
  for(const [lang,pages] of Object.entries(checks)){
   for(const [key,patterns] of Object.entries(pages)){
