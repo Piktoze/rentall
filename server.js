@@ -2023,6 +2023,7 @@ app.post('/api/auth/register', simpleRateLimit({windowMs:15*60*1000,max:12,keyPr
     user=await privateTestOwnerSetup(req,user);
     if(safeRole==='supplier') ensureSupplierOnboarding(user.email,{active:true});
     if(listingIntakeOnly&&safeRole==='supplier'){try{enqueueTransactionalEmail({recipient:user.email,templateKey:'listing_intake_welcome',subject:'Sveiki prisijungę prie RentInOrbit',dedupeKey:'listing-intake-welcome:'+user.userId});}catch{console.warn(JSON.stringify({type:'listing_intake_welcome_queue_failed'}));}}
+    if(commercialRuntime&&!listingIntakeOnly){try{enqueueTransactionalEmail({recipient:user.email,templateKey:'commercial_registration_welcome',subject:'Sveiki prisijungę prie RentInOrbit',dedupeKey:'commercial-registration-welcome:'+user.userId,payload:{role:safeRole}});}catch{console.warn(JSON.stringify({type:'commercial_registration_welcome_queue_failed'}));}}
     const session=createAppSession(user.userId);
     setSessionCookie(res,session.token);
     res.json({user});
@@ -2240,6 +2241,10 @@ function renderTransactionalEmail(item){
       <p>Neatsakinėkite į šį pranešimą pateikdami asmens duomenis.</p></body></html>`;
   }
   if(key==='listing_intake_welcome')return '<!doctype html><html lang="lt"><h1>Sveiki prisijungę prie RentInOrbit</h1><p>Jūsų nuomotojo paskyra sukurta. Prisijungę galite pateikti daiktų skelbimus administratoriaus peržiūrai. Rezervacijos ir mokėjimai dar neaktyvūs.</p></html>';
+  if(key==='commercial_registration_welcome'){
+    const message=payload.role==='supplier'?'Jūsų nuomotojo paskyra sukurta. Prisijungę pateikite daiktų skelbimus administratoriaus peržiūrai ir užbaikite Stripe paskyros prijungimą, kad galėtumėte priimti apmokamas rezervacijas.':'Jūsų nuomininko paskyra sukurta. Ieškokite daiktų, pateikite rezervacijos užklausą ir, nuomotojui ją patvirtinus, saugiai apmokėkite užsakymą.';
+    return '<!doctype html><html lang="lt"><h1>Sveiki prisijungę prie RentInOrbit</h1><p>'+message+'</p><p><a href="https://rentinorbit.com/">Atidaryti RentInOrbit</a></p><p>Pagalba: info@rentinorbit.com</p></html>';
+  }
   if(key==='password_reset'){
     const mail=decodeResetMail(payload,process.env.SESSION_SECRET);
     return '<!doctype html><html lang="lt"><h1>RentInOrbit – slaptažodžio atkūrimas</h1><p>Nuoroda galioja 30 minučių ir gali būti panaudota vieną kartą.</p><p><a href="'+escapeEmailHtml(mail.url)+'">Pakeisti slaptažodį</a></p><p>Jei atkūrimo neprašėte, šį laišką ignoruokite.</p></html>';
