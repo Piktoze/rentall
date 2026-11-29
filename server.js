@@ -226,11 +226,6 @@ assertProductionConfig();
 installSctPaymentReconciliationInbox(db);
 
 const app = express();
-app.use(listingIntakeAccess());
-app.use(onboardingPilotAccess());
-app.use(backupWrites.http());
-backupWrites.guardRoutes(app);
-
 // Canonical hostname for the public catalog; preserve path and query.
 // Exact match prevents redirects based on arbitrary Host/forwarded headers.
 app.use((req,res,next)=>{
@@ -241,6 +236,12 @@ app.use((req,res,next)=>{
   if(privateTestRequested()&&host==='rentall-staging.up.railway.app'&&req.method==='GET'&&req.path!=='/healthz'&&!req.path.startsWith('/api/'))return res.redirect(308,'https://rentinorbit.com'+req.originalUrl);
   next();
 });
+
+app.use(listingIntakeAccess(process.env,{send:deliverTransactionalEmail,limit:simpleRateLimit({windowMs:600000,max:20,keyPrefix:'listing-invite'})}));
+
+app.use(onboardingPilotAccess());
+app.use(backupWrites.http());
+backupWrites.guardRoutes(app);
 
 // Validate an address before queueing transactional email. This helper is
 // intentionally local and does not contact any email provider.
@@ -2244,6 +2245,7 @@ function queueBookingStatusEmail(booking,status,{message=''}={}){
 // V139 production transactional email worker. Explicitly disabled unless enabled by deployment config.
 function renderTransactionalEmail(item){
   const key=String(item?.templateKey||''), payload=item?.payload||{};
+  if(key==='listing_intake_invite')return '<!doctype html><html lang="lt"><h1>RentInOrbit kvietimas</h1><p><a href="'+escapeEmailHtml(payload.url)+'">Atidaryti RentInOrbit</a></p><p>Nuoroda vienkartinė ir galioja 15 minučių.</p></html>';
   if(key==='private_test_access')return '<!doctype html><html lang="lt"><h1>Privati RentInOrbit TEST prieiga</h1><p>Kodas: <strong>'+escapeEmailHtml(payload.code)+'</strong></p><p>Galioja 10 minučių. Kodo niekam neperduokite.</p></html>';
   if(key==='privacy_request_notify'){
     return `<!doctype html><html lang="lt"><body style="font-family:Arial,sans-serif;color:#15354f"><h1>Gautas BDAR prašymas</h1>
@@ -2272,7 +2274,7 @@ function renderTransactionalEmail(item){
   throw new Error(`Unsupported email template: ${key}`);
 }
 async function deliverTransactionalEmail(item,{isolatedRecovery=false}={}){
-  if(listingIntakeOnly&&!['password_reset','listing_intake_welcome'].includes(item.templateKey))throw new Error('LISTING_INTAKE_EMAIL_TEMPLATE_BLOCKED');
+  if(listingIntakeOnly&&!['password_reset','listing_intake_welcome','listing_intake_invite'].includes(item.templateKey))throw new Error('LISTING_INTAKE_EMAIL_TEMPLATE_BLOCKED');
   const recoveryRun=process.env.RECOVERY_PROBE_RUN_ID||'';
   const permittedProbe=isolatedRecovery===true&&privateTestRequested()&&privateTestSettings().valid&&process.env.PRIVATE_TEST_STORAGE_MODE!=='persistent'&&process.env.RENTINORBIT_ISOLATED_RECOVERY_PROBE==='true'&&/^[a-f0-9]{32}$/.test(recoveryRun)&&process.env.RECOVERY_PROBE_RECIPIENT==='info@rentinorbit.com'&&item.recipient==='info@rentinorbit.com'&&item.templateKey==='password_reset'&&item.id==='isolated-recovery-'+recoveryRun&&item.deliveryIdempotencyKey==='recovery-probe-'+recoveryRun&&item.subject.startsWith('[TEST] ');
   if(privateTestRequested()&&!permittedProbe&&!privateTestSettings().emails.includes(String(item.recipient||'').toLowerCase()))throw new Error('PRIVATE_TEST_RECIPIENT_NOT_ALLOWED');

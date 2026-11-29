@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import {get} from 'node:http';
 import {createHash} from 'node:crypto';
 import {listingIntakeAccess} from './modules/listing-intake-access.js';
 const password='Synthetic-Only-Access-2026!x';
@@ -9,46 +8,38 @@ const env={RENTINORBIT_LISTING_INTAKE_ONLY:'true',LISTING_INTAKE_ACCESS_SHA256:c
 test('private listing intake fails closed without a valid access hash',()=>{
  for(const hash of [undefined,'invalid','0'.repeat(64)])assert.throws(()=>listingIntakeAccess({...env,LISTING_INTAKE_ACCESS_SHA256:hash}),/LISTING_INTAKE_PRIVATE_ACCESS_REQUIRED/);
 });
-test('private listing intake protects pages, images and API before downstream handlers',async()=>{
- const app=express();let hits=0;
- app.use(listingIntakeAccess(env));
- app.use((req,res)=>{hits++;res.send('synthetic resource');});
+test('private intake exchanges a mailbox invitation once without opening a Basic challenge',async()=>{
+ const app=express(),mail=[];
+ const supplier='supplier@example.test';
+ const config={...env,LISTING_INTAKE_SUPPLIER_ACCESS_HASHES_JSON:JSON.stringify({[supplier]:createHash('sha256').update('synthetic-invited-supplier').digest('hex')})};
+ app.use(listingIntakeAccess(config,{send:async item=>mail.push(item)}));
+ app.use((req,res)=>res.json({supplier:req.listingIntakeSupplierEmail??null}));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
  const base='http://127.0.0.1:'+server.address().port;
- const authorization='Basic '+Buffer.from('rentinorbit:'+password).toString('base64');
+ const post=(path,data,origin='https://rentinorbit.com')=>fetch(base+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(data)});
  try{
-  for(const path of ['/','/uploads/example.jpg','/api/listings','/api/auth/register','/robots.txt','/password-reset','/api/auth/forgot-password']){
-   const blocked=await fetch(base+path);assert.equal(blocked.status,403,path);
-   assert.equal(blocked.headers.has('www-authenticate'),false);
-   assert.equal(blocked.headers.get('cache-control'),'private, no-store');
-   assert.match(blocked.headers.get('x-robots-tag'),/noindex/);
-   assert.equal((await fetch(base+path,{headers:{authorization:'Basic '+Buffer.from('rentinorbit:wrong').toString('base64')}})).status,403);
-  }
-  for(const path of ['/','/password-reset']){
-   const document=await new Promise((resolve,reject)=>{
-    get(base+path,{headers:{accept:'text/html','sec-fetch-mode':'navigate','sec-fetch-dest':'document'}},response=>{
-     response.resume();resolve(response);
-    }).on('error',reject);
-   });
-   assert.equal(document.statusCode,401,path);
-   assert.match(document.headers['www-authenticate'],/^Basic /);
-  }
-  const background=await fetch(base+'/api/listings',{headers:{accept:'text/html'}});
-  assert.equal(background.status,403);
-  assert.equal(background.headers.has('www-authenticate'),false);
-  assert.equal(hits,0);
-  for(const path of ['/','/uploads/example.jpg','/api/listings'])assert.equal((await fetch(base+path,{headers:{authorization}})).status,200);
-  assert.equal(hits,3);
-  assert.equal((await fetch(base+'/healthz')).status,200);
-  assert.equal((await fetch(base+'/healthz',{method:'POST'})).status,403);
-  assert.equal(hits,4);
-  for(const [method,path] of [['GET','/password-reset/complete'],['GET','/password-reset.js'],['POST','/api/auth/reset-password']]){
-   const response=await fetch(base+path,{method});
-   assert.equal(response.status,200);
+  const anonymous=await fetch(base+'/',{redirect:'manual',headers:{Accept:'text/html'}});
+  assert.equal(anonymous.status,303);
+  assert.equal(anonymous.headers.get('location'),'/__invite');
+  for(const path of ['/api/listings','/uploads/example.jpg','/api/auth/forgot-password']){
+   const response=await fetch(base+path);
+   assert.equal(response.status,403);
    assert.equal(response.headers.has('www-authenticate'),false);
   }
-  assert.equal((await fetch(base+'/password-reset/complete',{method:'POST'})).status,403);
-  assert.equal((await fetch(base+'/api/auth/forgot-password',{method:'POST'})).status,403);
+  assert.equal((await fetch(base+'/password-reset/complete')).status,200);
+  assert.equal((await post('/__invite/request',{email:supplier},'https://example.test')).status,403);
+  assert.equal((await post('/__invite/request',{email:'unknown@example.test'})).status,202);
+  assert.equal(mail.length,0);
+  assert.equal((await post('/__invite/request',{email:supplier})).status,202);
+  assert.equal(mail.length,1);
+  const token=new URLSearchParams(new URL(mail[0].payload.url).hash.slice(1)).get('token');
+  const accepted=await post('/__invite/accept',{token});
+  assert.equal(accepted.status,204);
+  const cookie=accepted.headers.get('set-cookie');
+  assert.match(cookie,/HttpOnly; Secure; SameSite=Lax/);
+  assert.equal((await post('/__invite/accept',{token})).status,403);
+  const allowed=await fetch(base+'/api/listings',{headers:{Cookie:cookie.split(';')[0]}});
+  assert.deepEqual(await allowed.json(),{supplier});
  }finally{await new Promise(r=>server.close(r));}
 });
 test('disabled private listing access preserves existing flow',()=>{
