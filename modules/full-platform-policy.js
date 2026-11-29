@@ -87,6 +87,10 @@ export function fullPlatformPolicy(page,{key,lang='lt',env=process.env}={}){
    `Dėl susipažinimo, taisymo, ištrynimo, apribojimo, nesutikimo ar duomenų perkeliamumo, kai taikoma, rašykite ${contact}. Tapatybė tikrinama būtina apimtimi. Atsakoma nepagrįstai nedelsiant, paprastai per vieną mėnesį; teisės aktuose leidžiamas pratęsimas paaiškinamas. Galite skųstis VDAI (vdai.lrv.lt). Privalomų įrašų ištrynimas gali būti ribojamas teisės aktų ar dokumentuoto teisinio poreikio.`
   ]]);
  }
+ if(key==='cookies')result.sections.push(['Stripe mokėjimų ir nuomotojo prijungimo aplinka',[
+  'Atvėrus mokėjimo formą, Stripe gali naudoti laikinas naršyklės saugyklas ir siųsti techninius duomenis Stripe infrastruktūrai. Izoliuotoje TEST mokėjimo formoje Stripe kadras naudojo sesijos saugyklą. Šios technologijos susijusios su mokėjimo formos pateikimu, saugumu ir sukčiavimo prevencija.',
+  'Pasirinkus nuomotojo išmokų paskyros prijungimą, atidaromas atskiras Stripe Connect puslapis. Jame taikomos Stripe privatumo ir slapukų sąlygos. Stripe puslapis gali naudoti savus ir kitų paslaugų teikėjų slapukus, saugyklas bei tinklo užklausas.'
+ ]]);
  result.sections.unshift(...shared);return result;
 }
 
