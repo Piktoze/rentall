@@ -6,7 +6,7 @@ import {coordinatedEncryptedBackup} from '../modules/coordinated-encrypted-backu
 export const encryptedBackupReviewSettings=Object.freeze({enabled:false,intervalHours:6,maxCopies:28,maxAgeDays:7,prefix:'bundles-v1/'});
 const commercialPrefix='commercial-v1/bundles-v1/';
 export function encryptedBackupPrefix(db,env,key){
- const commercial=db.name==='/data/commercial-v1/commercial.sqlite';
+ const commercial=db?.name==='/data/commercial-v1/commercial.sqlite';
  if(env.ENCRYPTED_BACKUP_ISOLATE_KEY_GENERATION==='true'){
   if(!commercial)throw Error('ENCRYPTED_BACKUP_KEY_GENERATION_REQUIRES_COMMERCIAL_DB');
   const fingerprint=crypto.createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
@@ -49,7 +49,7 @@ export async function verifyEncryptedReplica({client,bucket,objectKey,output,dow
  if(fs.statSync(downloaded).size!==proof.bytes||await sha256File(downloaded)!==proof.sha256)throw Error('ENCRYPTED_BACKUP_DOWNLOAD_HASH_MISMATCH');
 }
 export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=process.env}){
- const commercial=db.name==='/data/commercial-v1/commercial.sqlite';
+ const commercial=db?.name==='/data/commercial-v1/commercial.sqlite';
  if(env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED!=='true'){
   if(commercial)console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:false}));
   return null;
@@ -75,7 +75,8 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=proc
  const tick=()=>run().then(r=>console.log(JSON.stringify({type:'coordinated_encrypted_backup',...r,output:undefined}))).catch(e=>console.error(JSON.stringify({type:'coordinated_encrypted_backup',ok:false,code:e.code||'BACKUP_FAILED'})));
  if(commercial){
   const {intervalHours,maxCopies,maxAgeDays}=encryptedBackupReviewSettings;
-  console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:true,intervalHours,maxCopies,maxAgeDays,prefix}));
+  const publicKeySha256=crypto.createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
+  console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:true,intervalHours,maxCopies,maxAgeDays,prefix,publicKeySha256}));
   const reportInventory=async (destination,storage)=>{
    try{
     const objects=orderedBackupObjects(await listBackupObjects(storage.client,storage.bucket,prefix),prefix);
