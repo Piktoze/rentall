@@ -2069,7 +2069,7 @@ app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyP
 app.post('/api/auth/reset-password',simpleRateLimit({windowMs:900000,max:10,keyPrefix:'password-reset-consume'}),(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!passwordRecovery)return res.status(503).json({error:'Slaptažodžio atkūrimas šiuo metu nepasiekiamas.'});
- if(!passwordRecovery.consume(req.body?.token,req.body?.password))return res.status(400).json({error:'Nuoroda nebegalioja arba slaptažodis netinkamas.'});
+ if(!passwordRecovery.consume(req.body?.token,req.body?.password,user=>listingIntakeSessionAllowed(req,user)))return res.status(400).json({error:'Nuoroda nebegalioja arba slaptažodis netinkamas.'});
  res.setHeader('Set-Cookie','rentinorbit_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
  return res.json({message:'Slaptažodis pakeistas. Prisijunkite iš naujo.'});
 });
