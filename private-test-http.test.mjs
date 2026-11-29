@@ -48,7 +48,16 @@ try{
  const {default:Database}=await import('better-sqlite3');const db=new Database(path.join(os.tmpdir(),'rentinorbit-private-test',run,'test.sqlite'),{readonly:true});
  assert.equal(db.prepare("SELECT count(*) n FROM app_users WHERE email IN ('demo@rentinorbit.test','admin@rentinorbit.test')").get().n,0);
  const payload=JSON.parse(db.prepare("SELECT payload_json FROM email_outbox WHERE template_key='password_reset'").get().payload_json);
- const {decodeResetMail}=await import('./modules/password-recovery.js');assert.equal(new URL(decodeResetMail(payload,env.SESSION_SECRET).url).origin,'https://rentinorbit.com');db.close();
+ const {decodeResetMail}=await import('./modules/password-recovery.js');const recoveryUrl=new URL(decodeResetMail(payload,env.SESSION_SECRET).url);
+ assert.equal(recoveryUrl.origin,'https://rentinorbit.com');
+ assert.equal(recoveryUrl.pathname,'/password-reset/complete');db.close();
+ assert.equal((await req(recoveryUrl.pathname,{headers:{cookie:''}})).status,200);
+ assert.equal((await req('/password-reset.js',{headers:{cookie:''}})).status,200);
+ assert.equal((await req('/api/auth/forgot-password',{method:'POST',headers:{cookie:''},body:{email:'owner@example.test'}})).status,401);
+ const resetBody={token:new URLSearchParams(recoveryUrl.hash.slice(1)).get('token'),password:'New-synthetic-owner-password'};
+ const reset=()=>req('/api/auth/reset-password',{method:'POST',headers:{cookie:''},body:resetBody});
+ assert.equal((await reset()).status,200);
+ const replay=await reset(); assert.equal(replay.status,400);assert.equal((await replay.json()).code,'RESET_LINK_INVALID');
  const redirect=host=>new Promise((resolve,reject)=>{http.get(base+'/?probe=1',{headers:{host}},r=>{r.resume();resolve(r.headers.location);}).on('error',reject);});
  for(const host of ['www.rentinorbit.com','rentall-staging.up.railway.app'])assert.equal(await redirect(host),'https://rentinorbit.com/?probe=1');
  assert.ok(!output.includes(code));assert.ok(!output.includes('sqlite busy'));

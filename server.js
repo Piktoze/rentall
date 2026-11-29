@@ -2064,8 +2064,9 @@ app.get('/api/auth/me', (req,res)=>{
 });
 
 const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
- ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:appUrl,secret:process.env.SESSION_SECRET,
-  eligible:user=>!runtimeConfig.deployment||!['admin@rentinorbit.test','demo@rentinorbit.test'].includes(user.email)}):null;
+ ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:appUrl,secret:process.env.SESSION_SECRET,resetPath:'/password-reset/complete',
+  eligible:user=>(!runtimeConfig.deployment||!['admin@rentinorbit.test','demo@rentinorbit.test'].includes(user.email))&&
+   (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()))}):null;
 app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyPrefix:'password-reset-request'}),(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!passwordRecovery)return res.status(503).json({error:'Slaptažodžio atkūrimas šiuo metu nepasiekiamas.'});
@@ -2075,15 +2076,23 @@ app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyP
 app.post('/api/auth/reset-password',simpleRateLimit({windowMs:900000,max:10,keyPrefix:'password-reset-consume'}),(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!passwordRecovery)return res.status(503).json({error:'Slaptažodžio atkūrimas šiuo metu nepasiekiamas.'});
- if(!passwordRecovery.consume(req.body?.token,req.body?.password,user=>listingIntakeSessionAllowed(req,user)))return res.status(400).json({error:'Nuoroda nebegalioja arba slaptažodis netinkamas.'});
+ if(typeof req.body?.password!=='string'||req.body.password.length<8||req.body.password.length>256)
+  return res.status(400).json({error:'Slaptažodis turi būti nuo 8 iki 256 simbolių.'});
+ if(!passwordRecovery.consume(req.body?.token,req.body?.password,user=>listingIntakeSessionAllowed(req,user)))
+  return res.status(400).json({code:'RESET_LINK_INVALID',error:'Nuoroda nebegalioja arba jau panaudota. Paprašykite naujos nuorodos.'});
  res.setHeader('Set-Cookie','rentinorbit_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
  return res.json({message:'Slaptažodis pakeistas. Prisijunkite iš naujo.'});
 });
-app.get('/password-reset',(req,res)=>{
+app.get(['/password-reset','/password-reset/complete'],(req,res)=>{
  if(catalogOnly)return res.status(403).send(catalogNotice);
- res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-  'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
- res.type('html').send('<!doctype html><html lang="lt"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Slaptažodžio atkūrimas | RentInOrbit</title><main><h1>Slaptažodžio atkūrimas</h1><form><label>El. paštas <input id="resetEmail" type="email" autocomplete="email" maxlength="254"></label><label>Naujas slaptažodis <input id="resetPassword" type="password" autocomplete="new-password" minlength="8" maxlength="256"></label><button>Patvirtinti</button></form><p role="status" aria-live="polite"></p><a href="/">Grįžti ir prisijungti</a></main><script src="/password-reset.js" defer></script></html>');
+ const complete=req.path==='/password-reset/complete';
+ const nonce=crypto.randomBytes(16).toString('base64');
+ res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
+  'Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`});
+ const field=complete?
+  '<label for="resetPassword">Naujas slaptažodis</label><input id="resetPassword" type="password" autocomplete="new-password" minlength="8" maxlength="256" required><small>Naudokite bent 8 simbolius.</small>':
+  '<label for="resetEmail">Paskyros el. paštas</label><input id="resetEmail" type="email" autocomplete="email" maxlength="254" required>';
+ res.type('html').send(`<!doctype html><html lang="lt"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Slaptažodžio atkūrimas | RentInOrbit</title><style nonce="${nonce}">body{background:#f1f5f9;color:#12263a;font:16px/1.5 system-ui,sans-serif;margin:0;padding:24px}main{max-width:420px;margin:8vh auto 0;background:white;border:1px solid #d4dce5;border-radius:16px;padding:24px}h1{font-size:1.6rem;line-height:1.2}label,input,small,button{display:block}input,button{box-sizing:border-box;min-height:46px;width:100%;font:inherit;border-radius:8px;padding:10px;margin:8px 0}input{border:1px solid #65758a}button{border:0;background:#16416b;color:#fff;font-weight:600;cursor:pointer}a{color:#16416b}small{margin-bottom:12px}</style><main data-reset-mode="${complete?'complete':'request'}"><b>RentInOrbit</b><h1>${complete?'Nustatykite naują slaptažodį':'Atkurkite slaptažodį'}</h1><form>${field}<button>${complete?'Išsaugoti slaptažodį':'Siųsti atkūrimo nuorodą'}</button></form><p role="status" aria-live="polite"></p>${complete?'<p><a href="/password-reset" id="requestAgain" hidden>Paprašyti naujos nuorodos</a></p>':''}<a href="/">Grįžti ir prisijungti</a></main><script src="/password-reset.js" defer></script></html>`);
 });
 app.post('/api/admin/sct-test/recipients',requireRole('admin'),async(req,res)=>{
  if(!sctRuntime||commercialRuntime)return res.status(404).end();

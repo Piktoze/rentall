@@ -16,7 +16,7 @@ test('private listing intake protects pages, images and API before downstream ha
  const base='http://127.0.0.1:'+server.address().port;
  const authorization='Basic '+Buffer.from('rentinorbit:'+password).toString('base64');
  try{
-  for(const path of ['/','/uploads/example.jpg','/api/listings','/api/auth/register','/robots.txt']){
+  for(const path of ['/','/uploads/example.jpg','/api/listings','/api/auth/register','/robots.txt','/password-reset','/api/auth/forgot-password']){
    const blocked=await fetch(base+path);assert.equal(blocked.status,401,path);
    assert.match(blocked.headers.get('www-authenticate'),/^Basic /);
    assert.equal(blocked.headers.get('cache-control'),'private, no-store');
@@ -29,6 +29,13 @@ test('private listing intake protects pages, images and API before downstream ha
   assert.equal((await fetch(base+'/healthz')).status,200);
   assert.equal((await fetch(base+'/healthz',{method:'POST'})).status,401);
   assert.equal(hits,4);
+  for(const [method,path] of [['GET','/password-reset/complete'],['GET','/password-reset.js'],['POST','/api/auth/reset-password']]){
+   const response=await fetch(base+path,{method});
+   assert.equal(response.status,200);
+   assert.equal(response.headers.has('www-authenticate'),false);
+  }
+  assert.equal((await fetch(base+'/password-reset/complete',{method:'POST'})).status,401);
+  assert.equal((await fetch(base+'/api/auth/forgot-password',{method:'POST'})).status,401);
  }finally{await new Promise(r=>server.close(r));}
 });
 test('disabled private listing access preserves existing flow',()=>{

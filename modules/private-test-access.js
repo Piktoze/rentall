@@ -1,3 +1,4 @@
+import {isPasswordRecoveryCompletion} from './password-recovery-access.js';
 import crypto from 'node:crypto';
 import express from 'express';
 import {privateTestSettings} from './private-test-mode.js';
@@ -31,6 +32,7 @@ export function installPrivateTestAccess(app,{env=process.env,send,now=Date.now}
   const session=token&&sessions.get(hash(token));
   if(session&&session.until>now())req.privateTestIdentity={email:session.email};
   if(req.path===prefix||req.path.startsWith(prefix+'/'))return next();
+  if(isPasswordRecoveryCompletion(req))return next();
   if(!req.privateTestIdentity){
    if(req.method==='GET'&&!req.path.startsWith('/api/')&&req.accepts('html'))return res.redirect(303,prefix);
    return res.status(401).json({code:'PRIVATE_TEST_ACCESS_REQUIRED'});

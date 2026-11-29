@@ -1,3 +1,4 @@
+import {isPasswordRecoveryCompletion} from './password-recovery-access.js';
 import {createHash,timingSafeEqual} from 'node:crypto';
 const digest=value=>createHash('sha256').update(value).digest();
 const validHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)&&value!=='0'.repeat(64);
@@ -47,6 +48,8 @@ export function listingIntakeAccess(env=process.env){
     }
    }
   }
+  // A mailbox token can complete recovery, but it never grants site access.
+  if(isPasswordRecoveryCompletion(req))return next();
   res.set('WWW-Authenticate','Basic realm="RentInOrbit private listing intake", charset="UTF-8"');
   return res.status(401).send('Privati RentInOrbit peržiūra. Reikalinga suteikta prieiga.');
  };
