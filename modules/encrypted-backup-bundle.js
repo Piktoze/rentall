@@ -35,6 +35,7 @@ export async function restoreEncryptedBundle({bundle,privateKey,target}){
  const resolved=path.resolve(target);let current=path.parse(resolved).root;for(const segment of resolved.slice(current.length).split(path.sep)){current=path.join(current,segment);try{if(fs.lstatSync(current).isSymbolicLink())throw Error('BACKUP_RESTORE_SYMLINK');}catch(e){if(e.code!=='ENOENT')throw e;}}if(resolved==='/data'||resolved.startsWith('/data/'))throw Error('BACKUP_RESTORE_DATA_FORBIDDEN');
  if(fs.existsSync(resolved))throw Error('BACKUP_RESTORE_FRESH_TARGET_REQUIRED');
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'rio-unbundle-')),archive=path.join(root,'bundle.tar.gz');
+ let targetCreated=false;
  try{
   const fd=fs.openSync(bundle,'r'),prefix=Buffer.alloc(12);fs.readSync(fd,prefix,0,12,0);
   if(!prefix.subarray(0,8).equals(magic))throw Error('BACKUP_FORMAT_INVALID');const n=prefix.readUInt32BE(8);if(n<1||n>65536)throw Error('BACKUP_HEADER_INVALID');
@@ -47,13 +48,13 @@ export async function restoreEncryptedBundle({bundle,privateKey,target}){
   const listing=spawnSync('tar',['-tzf',archive],{encoding:'utf8'}),types=spawnSync('tar',['-tvzf',archive],{encoding:'utf8'});
   if(listing.status!==0||types.status!==0||types.stdout.split('\n').filter(Boolean).some(x=>!['-','d'].includes(x[0])))throw Error('BACKUP_ARCHIVE_INVALID');
   for(const item of listing.stdout.split('\n').filter(Boolean))if(!/^(manifest\.json|database\.sqlite|uploads\/?|uploads\/[A-Za-z0-9._/-]+)$/.test(item)||item.split('/').includes('..'))throw Error('BACKUP_ARCHIVE_PATH_INVALID');
-  fs.mkdirSync(resolved,{mode:0o700});const extraction=spawnSync('tar',['-xzf',archive,'--no-same-owner','--no-same-permissions','-C',resolved]);if(extraction.status!==0)throw Error('BACKUP_EXTRACTION_FAILED');
+  fs.mkdirSync(resolved,{mode:0o700});targetCreated=true;const extraction=spawnSync('tar',['-xzf',archive,'--no-same-owner','--no-same-permissions','-C',resolved]);if(extraction.status!==0)throw Error('BACKUP_EXTRACTION_FAILED');
   const manifest=JSON.parse(fs.readFileSync(path.join(resolved,'manifest.json'),'utf8'));
   if(manifest.version!==1||!Array.isArray(manifest.files))throw Error('BACKUP_MANIFEST_INVALID');
   const actual=files(resolved).filter(x=>x!=='manifest.json').sort(),expected=manifest.files.map(x=>x.path).sort();
   if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error('BACKUP_MANIFEST_FILES_MISMATCH');
   for(const f of manifest.files)if(fs.statSync(path.join(resolved,f.path)).size!==f.bytes||await sha256File(path.join(resolved,f.path))!==f.sha256)throw Error('BACKUP_FILE_HASH_MISMATCH');
   return {fileCount:manifest.files.length,manifest};
- }catch(e){fs.rmSync(resolved,{recursive:true,force:true});throw e;}
+ }catch(e){if(targetCreated)fs.rmSync(resolved,{recursive:true,force:true});throw e;}
  finally{fs.rmSync(root,{recursive:true,force:true});}
 }

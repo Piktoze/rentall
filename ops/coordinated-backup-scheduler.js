@@ -5,6 +5,15 @@ import {sha256File} from '../modules/encrypted-backup-bundle.js';
 import {coordinatedEncryptedBackup} from '../modules/coordinated-encrypted-backup.js';
 export const encryptedBackupReviewSettings=Object.freeze({enabled:false,intervalHours:6,maxCopies:28,maxAgeDays:7,prefix:'bundles-v1/'});
 const commercialPrefix='commercial-v1/bundles-v1/';
+export function encryptedBackupPrefix(db,env,key){
+ const commercial=db.name==='/data/commercial-v1/commercial.sqlite';
+ if(env.ENCRYPTED_BACKUP_ISOLATE_KEY_GENERATION==='true'){
+  if(!commercial)throw Error('ENCRYPTED_BACKUP_KEY_GENERATION_REQUIRES_COMMERCIAL_DB');
+  const fingerprint=crypto.createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
+  return commercialPrefix+'keys/'+fingerprint+'/';
+ }
+ return commercial?commercialPrefix:encryptedBackupReviewSettings.prefix;
+}
 export function selectExpiredBundles(objects,now=Date.now(),prefix='bundles-v1/'){
  const sorted=objects.filter(x=>typeof x.Key==='string'&&x.Key.startsWith(prefix)&&/^\d{4}-\d{2}-\d{2}T[0-9-]+Z-[0-9a-f]+\.enc$/.test(x.Key.slice(prefix.length))&&Number.isFinite(new Date(x.LastModified).getTime())).sort((a,b)=>new Date(b.LastModified)-new Date(a.LastModified)||b.Key.localeCompare(a.Key));
  return sorted.filter((x,i)=>i>=28||now-new Date(x.LastModified).getTime()>7*86400000).map(x=>({Key:x.Key}));
@@ -28,10 +37,9 @@ export async function verifyEncryptedReplica({client,bucket,objectKey,output,dow
 export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=process.env}){
  if(env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED!=='true')return null;
  if(env.ENCRYPTED_BACKUP_SINGLE_WRITER_CONFIRMED!=='true'||env.BACKUP_SCHEDULER_ENABLED==='true'||env.PRIVATE_TEST_ENABLED==='true')throw Error('ENCRYPTED_BACKUP_SINGLE_WRITER_REQUIRED');
- const intake=env.RENTINORBIT_LISTING_INTAKE_ONLY==='true';
- const prefix=intake?commercialPrefix:encryptedBackupReviewSettings.prefix;
  const publicKey=env.ENCRYPTED_BACKUP_PUBLIC_KEY_PEM;if(!publicKey||/PRIVATE KEY/.test(publicKey))throw Error('ENCRYPTED_BACKUP_PUBLIC_KEY_ONLY');
  const key=crypto.createPublicKey(publicKey);if(key.asymmetricKeyType!=='rsa'||key.asymmetricKeyDetails.modulusLength<3072)throw Error('ENCRYPTED_BACKUP_RSA_3072_REQUIRED');
+ const prefix=encryptedBackupPrefix(db,env,key);
  const mirrorConfig=r2BackupConfig(env);let running=false,stopped=false;const {client,bucket}=createBackupS3(env);const mirror=mirrorConfig?createBackupS3(mirrorConfig):null;
  const close=()=>{client.destroy();mirror?.client.destroy();};
  const run=async()=>{if(running||stopped)return {skipped:true};running=true;let root;
@@ -47,6 +55,6 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=proc
   }finally{try{if(root)fs.rmSync(root,{recursive:true,force:true});}finally{running=false;if(stopped)close();}}
  };
  const tick=()=>run().then(r=>console.log(JSON.stringify({type:'coordinated_encrypted_backup',...r,output:undefined}))).catch(e=>console.error(JSON.stringify({type:'coordinated_encrypted_backup',ok:false,code:e.code||'BACKUP_FAILED'})));
- if(intake&&env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick);
- const timer=setInterval(tick,6*3600000);timer.unref?.();return {run,stop(){stopped=true;clearInterval(timer);if(!running)close();}};
+ if(db.name==='/data/commercial-v1/commercial.sqlite'&&env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick);
+ const timer=setInterval(tick,encryptedBackupReviewSettings.intervalHours*3600000);timer.unref?.();return {run,stop(){stopped=true;clearInterval(timer);if(!running)close();}};
 }
