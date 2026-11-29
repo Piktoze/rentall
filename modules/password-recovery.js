@@ -50,7 +50,7 @@ export function createPasswordRecovery({db,enqueue,origin,secret,now=Date.now,el
   }).immediate();
   return RESET_REPLY;
  }
- function consume(token,password){
+ function consume(token,password,allowedUser=()=>true){
   if(!validToken(token)||typeof password!=='string'||password.length<8||password.length>256)return false;
   install();const hash=digest(token),at=now();
   // Compute the password hash before taking the short write lock, even for an invalid token.
@@ -60,7 +60,7 @@ export function createPasswordRecovery({db,enqueue,origin,secret,now=Date.now,el
    const row=db.prepare('SELECT user_id FROM password_reset_tokens WHERE token_hash=? AND expires_ms>?').get(hash,at);
    if(!row)return false;
    const user=db.prepare('SELECT user_id,email,role FROM app_users WHERE user_id=?').get(row.user_id);
-   if(!user||!eligible(user))return false;
+   if(!user||!eligible(user)||!allowedUser(user))return false;
    if(db.prepare('DELETE FROM password_reset_tokens WHERE token_hash=? AND expires_ms>?').run(hash,at).changes!==1)return false;
    db.prepare('UPDATE app_users SET password_salt=?,password_hash=?,updated_at=? WHERE user_id=?')
     .run(salt,encoded,new Date(at).toISOString(),row.user_id);
