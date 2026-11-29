@@ -60,19 +60,19 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=proc
  const prefix=encryptedBackupPrefix(db,env,key);
  const mirrorConfig=r2BackupConfig(env);let running=false,stopped=false;const {client,bucket}=createBackupS3(env);const mirror=mirrorConfig?createBackupS3(mirrorConfig):null;
  const close=()=>{client.destroy();mirror?.client.destroy();};
- const run=async()=>{if(running||stopped)return {skipped:true};running=true;let root;
+ const run=async({applyRetention=true}={})=>{if(running||stopped)return {skipped:true};running=true;let root;
   try{root=fs.mkdtempSync(path.join(os.tmpdir(),'rio-coordinated-'));const output=path.join(root,'bundle.enc');const proof=await coordinatedEncryptedBackup({coordinator,db,uploads,output,publicKey});
    // The read/write pause ends before upload and retention; local bundle is immutable.
    const objectKey=prefix+new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomBytes(8).toString('hex')+'.enc';
    await verifyEncryptedReplica({client,bucket,objectKey,output,downloaded:path.join(root,'downloaded.enc'),proof});
    if(mirror)await verifyEncryptedReplica({...mirror,objectKey,output,downloaded:path.join(root,'r2-downloaded.enc'),proof});
    // Never delete in either store unless every enabled destination has a verified new copy.
-   const deleted=await prune(client,bucket,prefix);
-   const r2Deleted=mirror?await prune(mirror.client,mirror.bucket,prefix):0;
+   const deleted=applyRetention?await prune(client,bucket,prefix):0;
+   const r2Deleted=applyRetention&&mirror?await prune(mirror.client,mirror.bucket,prefix):0;
    return {ok:true,objectKey,...proof,deleted,r2Verified:Boolean(mirror),r2Deleted};
   }finally{try{if(root)fs.rmSync(root,{recursive:true,force:true});}finally{running=false;if(stopped)close();}}
  };
- const tick=()=>run().then(r=>console.log(JSON.stringify({type:'coordinated_encrypted_backup',...r,output:undefined}))).catch(e=>console.error(JSON.stringify({type:'coordinated_encrypted_backup',ok:false,code:e.code||'BACKUP_FAILED'})));
+ const tick=options=>run(options).then(r=>console.log(JSON.stringify({type:'coordinated_encrypted_backup',...r,output:undefined}))).catch(e=>console.error(JSON.stringify({type:'coordinated_encrypted_backup',ok:false,code:e.code||'BACKUP_FAILED'})));
  if(commercial){
   const {intervalHours,maxCopies,maxAgeDays}=encryptedBackupReviewSettings;
   const publicKeySha256=crypto.createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
@@ -89,7 +89,7 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=proc
   };
   reportInventory('railway',{client,bucket});
   if(mirror)reportInventory('r2',mirror);
-  if(env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick);
+  if(env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick,{applyRetention:false});
  }
  const timer=setInterval(tick,encryptedBackupReviewSettings.intervalHours*3600000);timer.unref?.();return {run,stop(){stopped=true;clearInterval(timer);if(!running)close();}};
 }
