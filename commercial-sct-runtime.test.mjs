@@ -22,7 +22,7 @@ d.upsertRentalListing({listingId:'sct-runtime-item',ownerEmail:supplier,title:'S
 const account={id:'acct_runtimeTest',livemode:true,identity:{country:'LT',entity_type:'individual'},dashboard:'express',
  defaults:{responsibilities:{fees_collector:'application',losses_collector:'application'}},requirements:{entries:[]},
  configuration:{recipient:{capabilities:{stripe_balance:{stripe_transfers:{status:'active'}}}}}};
-async function fixture(payer='platform'){
+async function fixture(payer='platform',options={}){
  const stripe=createCommercialStripeClient(key),pis=[],charges=[],refunds=[],transfers=[];
  const calls={payment:0,refund:0,transfer:0},fault={};
  const list=data=>async()=>({data,has_more:false});
@@ -36,18 +36,19 @@ async function fixture(payer='platform'){
  stripe.charges.retrieve=async id=>charges.find(c=>c.id===id);
  stripe.balanceTransactions.retrieve=async()=>({id:'txn_runtime',currency:'eur',amount:10000,fee:175,net:9825,status:'available'});
  stripe.refunds.list=async({charge}={})=>({data:refunds.filter(r=>!charge||r.charge===charge),has_more:false});
- stripe.refunds.create=async payload=>{calls.refund++;const r={...payload,currency:'eur',id:'re_runtime'+(++seq),livemode:true,status:'succeeded',
+ stripe.refunds.create=async payload=>{calls.refund++;if(fault.beforeRefund)throw Error('connection lost before refund');const r={...payload,currency:'eur',id:'re_runtime'+(++seq),livemode:true,status:'succeeded',
   payment_intent:charges.find(c=>c.id===payload.charge).payment_intent};refunds.push(r);
+  const charge=charges.find(c=>c.id===r.charge);charge.amount_refunded+=r.amount;charge.refunded=charge.amount_refunded===charge.amount;
   if(fault.refund)throw Error('connection lost after refund');return r;};
  stripe.refunds.retrieve=async id=>refunds.find(r=>r.id===id);
  stripe.disputes.list=list([]);
  stripe.transfers.list=async({transfer_group}={})=>({data:transfers.filter(t=>!transfer_group||t.transfer_group===transfer_group),has_more:false});
- stripe.transfers.create=async payload=>{calls.transfer++;const t={...payload,id:'tr_runtime'+(++seq),livemode:true,reversed:false};transfers.push(t);
+ stripe.transfers.create=async payload=>{calls.transfer++;if(fault.beforeTransfer)throw Error('connection lost before transfer');const t={...payload,id:'tr_runtime'+(++seq),livemode:true,reversed:false};transfers.push(t);
   if(fault.transfer)throw Error('connection lost after transfer');return t;};
  stripe.transfers.retrieve=async id=>transfers.find(t=>t.id===id);
  const userId=d.db.prepare('SELECT user_id FROM app_users WHERE email=?').get(supplier).user_id;
  d.saveStripeConnection({userId,userEmail:supplier,stripeAccountId:account.id,connectApi:'v2_recipient_sct_live',transferCapabilityStatus:'active',requirements:[]});
- const service=await createCommercialSctRuntime({db:d.db,stripe,env:{...env,SCT_STRIPE_FEE_PAYER:payer},...commercialSctNotifications({db:d.db,enqueue:d.enqueueTransactionalEmail})});
+ const service=await createCommercialSctRuntime({db:d.db,stripe,env:{...env,SCT_STRIPE_FEE_PAYER:payer,...options},...commercialSctNotifications({db:d.db,enqueue:d.enqueueTransactionalEmail})});
  function paid(id){const p=pis.find(x=>x.metadata.bookingId===id);Object.assign(p,{status:'succeeded',amount_received:p.amount,latest_charge:'ch_runtime'+(++seq)});
   charges.push({id:p.latest_charge,livemode:true,payment_intent:p.id,status:'succeeded',paid:true,captured:true,
    amount:p.amount,amount_captured:p.amount,amount_refunded:0,refunded:false,disputed:false,currency:'eur',balance_transaction:'txn_runtime'});}
@@ -267,4 +268,66 @@ test('commercial booking route checks listing declaration before inventory or pa
  const commit=route.indexOf('}).immediate()');
  assert.ok(transaction>=0&&transaction<gate&&gate<inventory&&inventory<enrollment&&enrollment<archive&&archive<commit);
  assert.match(route.slice(gate,inventory),/LISTING_RISK_RECONFIRMATION_REQUIRED/);
+});
+
+const rehearsal={COMMERCIAL_CANCELLATION_REHEARSAL:'true'};
+async function paidCancellation(){
+ const f=await fixture('platform',rehearsal),id=await booking(f);
+ d.db.prepare("INSERT OR IGNORE INTO commission_series VALUES(?,0,'synthetic_test_only')").run(new Date().getUTCFullYear());
+ await f.service.createPayment(id);f.paid(id);await f.service.settle(id);
+ return {f,id};
+}
+for(const [refund,share,fee] of [[10000,0,0],[7500,2125,375],[5000,4250,750],[0,8500,1500]]){
+ test('cancellation rehearsal allocates '+refund+' refundable cents once',async()=>{
+  const {f,id}=await paidCancellation();
+  await f.service.refund(id,refund);
+  await assert.rejects(f.service.refund(id,refund===0?5000:0));
+  assert.equal(f.calls.refund,refund?1:0);
+  if(share){
+   assert.equal((await f.service.transfer(id)).amountCents,share);
+   await assert.rejects(f.service.transfer(id));
+  }else await assert.rejects(f.service.transfer(id));
+  assert.equal(f.calls.transfer,share?1:0);
+  assert.equal(d.db.prepare("SELECT amount_cents FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id)?.amount_cents??0,fee);
+ });
+}
+test('cancellation rehearsal recovers persisted commands before and after provider commits',async()=>{
+ for(const before of [true,false]){
+  const {f,id}=await paidCancellation();
+  const restart=()=>createCommercialSctRuntime({db:d.db,stripe:f.stripe,env:{...env,...rehearsal}});
+  f.fault[before?'beforeRefund':'refund']=true;
+  await assert.rejects(f.service.refund(id,5000));
+  f.fault[before?'beforeRefund':'refund']=false;
+  const service=await restart();
+  if(before)await service.retryUncertain(id,'refund');else await service.recover(id,'refund');
+  f.fault[before?'beforeTransfer':'transfer']=true;
+  await assert.rejects(service.transfer(id));
+  f.fault[before?'beforeTransfer':'transfer']=false;
+  const recovered=await restart();
+  if(before)await recovered.retryUncertain(id,'transfer');else await recovered.recover(id,'transfer');
+  assert.equal(f.refunds.length,1);
+  assert.equal(f.transfers.length,1);
+  assert.equal(d.db.prepare("SELECT count(*) n FROM commission_documents WHERE booking_id=?").get(id).n,1);
+ }
+});
+test('cancellation rehearsal refuses a held settlement or insufficient retained balance',async()=>{
+ const {f,id}=await paidCancellation();
+ await f.service.refund(id,7500);
+ f.stripe.balanceTransactions.retrieve=async()=>({currency:'eur',amount:10000,fee:1000,net:9000,status:'available'});
+ await assert.rejects(f.service.transfer(id),{code:'SCT_INSUFFICIENT_RETAINED_BALANCE'});
+ f.service.setHold(id,'Synthetic dispute');
+ await assert.rejects(f.service.transfer(id),{code:'SCT_FINANCIAL_HOLD'});
+ assert.equal(f.calls.transfer,0);
+});
+test('cancellation rehearsal settles a partial refund webhook once and holds an external refund',async()=>{
+ const {f,id}=await paidCancellation();
+ f.fault.refund=true;
+ await assert.rejects(f.service.refund(id,7500));
+ const event={id:'evt_partialRehearsal',type:'refund.updated',livemode:true,data:{object:f.refunds[0]}};
+ assert.equal((await f.service.handleVerifiedEvent(event)).handled,true);
+ assert.equal((await f.service.handleVerifiedEvent(event)).duplicate,true);
+ await assert.rejects(f.service.handleVerifiedEvent({...event,id:'evt_externalRehearsal',data:{object:{...f.refunds[0],id:'re_externalRehearsal'}}}),{code:'COMMERCIAL_EXTERNAL_REFUND_REQUIRES_REVIEW'});
+ await assert.rejects(f.service.transfer(id),{code:'SCT_FINANCIAL_HOLD'});
+ assert.equal(f.calls.refund,1);
+ assert.equal(f.calls.transfer,0);
 });

@@ -130,9 +130,13 @@ export function verifyCommercialPaymentEvidence(binding,evidence){
      charge.currency!=='eur'||charge.amount!==binding.amountCents||
      charge.amount_captured!==binding.amountCents)
     return {blocked:'provider_payment_binding_mismatch'};
+  const expected=evidence.expectedRefund;
+  const matches=expected ? refunds.data.length===1 && refunds.data.some(r=>
+    r.id===expected.id && r.amount===expected.amount && r.currency==='eur' &&
+    r.livemode===true && r.status==='succeeded' && objectId(r.charge)===charge.id &&
+    objectId(r.payment_intent)===intent.id) : refunds.data.length===0;
   if(charge.refunded!==false||charge.disputed!==false||
-     charge.amount_refunded!==0||
-     refunds.data.length!==0||disputes.data.length!==0)
+     charge.amount_refunded!==(expected?.amount??0)||!matches||disputes.data.length!==0)
     return {blocked:'refund_or_dispute_hold'};
   // Even a transfer to another account or an external manual transfer must
   // be reviewed before starting the rental or creating another transfer.
@@ -154,7 +158,7 @@ export function verifyCommercialPaymentEvidence(binding,evidence){
     feeCents:binding.feeCents,supplierCents:binding.amountCents-binding.feeCents};
 }
 
-export async function reconcileCommercialPayment({stripe,stripeMode,binding}={}){
+export async function reconcileCommercialPayment({stripe,stripeMode,binding,expectedRefund}={}){
   if(stripeMode!=='live'||!stripe?.paymentIntents?.retrieve||
      !stripe?.charges?.retrieve||!stripe?.refunds?.list||
      !stripe?.disputes?.list||!stripe?.transfers?.list)
@@ -176,7 +180,7 @@ export async function reconcileCommercialPayment({stripe,stripeMode,binding}={})
     ]);
     if(platformTransfers.blocked)return platformTransfers;
     return verifyCommercialPaymentEvidence(binding,{
-      intent,charge,refunds,disputes,transfers,platformTransfers,
+      intent,charge,refunds,disputes,transfers,platformTransfers,expectedRefund,
     });
   }catch{
     return {blocked:'provider_reconciliation_unavailable'};

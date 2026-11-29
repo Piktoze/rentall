@@ -72,7 +72,7 @@
       const currentKey='rentinorbit_language';
       const legacyKey=['rent','all_','language'].join('');
       let saved=localStorage.getItem(currentKey);
-      if(!saved){saved=localStorage.getItem(legacyKey);if(saved){localStorage.setItem(currentKey,saved);localStorage.removeItem(legacyKey)}}
+      if(!saved) saved=localStorage.getItem(legacyKey);
       if(SUPPORTED.includes(saved)) return saved;
     }catch{}
     return browserLocale();
@@ -174,10 +174,10 @@
     document.title=meta[lang]?.title||meta.en.title;
     const desc=document.querySelector('meta[name="description"]'); if(desc) desc.content=meta[lang]?.desc||meta.en.desc;
   }
-  function apply(lang){
+  function apply(lang,{remember=false}={}){
     if(!SUPPORTED.includes(lang)) lang='lt';
     applying=true;
-    try{localStorage.setItem('rentinorbit_language',lang)}catch{}
+    if(remember){try{localStorage.setItem('rentinorbit_language',lang)}catch{}}
     updateMeta(lang);
     translateOwned(document,lang);
     const sel=document.getElementById('lang'); if(sel&&sel.value!==lang) sel.value=lang;
@@ -207,7 +207,7 @@
   function init(){
     populateSelector();
     const old=document.getElementById('lang');
-    if(old){const clone=old.cloneNode(true);old.replaceWith(clone);clone.addEventListener('change',e=>apply(e.target.value));}
+    if(old){const clone=old.cloneNode(true);old.replaceWith(clone);clone.addEventListener('change',e=>apply(e.target.value,{remember:true}));}
     apply(current());
     let queued=false,pending=[];
     const observer=new MutationObserver(records=>{

@@ -1,3 +1,4 @@
+import {previewCancellationSplit} from './commercial-cancellation-preview.js';
 import path from 'node:path';
 import os from 'node:os';
 export const commissionSeriesYear=date=>Number(new Intl.DateTimeFormat('en',{timeZone:'Europe/Vilnius',year:'numeric'}).format(date));
@@ -29,25 +30,31 @@ export function createCommissionCompletion({db,env={},now=()=>new Date()}){
  function number(date){const year=commissionSeriesYear(date);const row=db.prepare('SELECT * FROM commission_series WHERE year=?').get(year);if(!row)fail('COMMISSION_SERIES_NOT_APPROVED');
   const n=row.last_number+1;if(n>999999)fail('COMMISSION_SERIES_EXHAUSTED');db.prepare('UPDATE commission_series SET last_number=? WHERE year=?').run(n,year);return `${env.NODE_ENV==='test'?'TEST-RIO':'RIO'}-${year}-${String(n).padStart(6,'0')}`;
  }
- function invoice(id){return db.transaction(()=>{owned(id);const prior=db.prepare("SELECT * FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id);if(prior)return prior;
+ function invoice(id,{cancellation=false}={}){return db.transaction(()=>{owned(id);const prior=db.prepare("SELECT * FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id);if(prior)return prior;
   const b=db.prepare('SELECT b.*,e.hold_reason,p.fee_cents,p.amount_cents FROM rental_bookings b JOIN commercial_sct_enrollments e USING(booking_id) JOIN commercial_sct_bindings p USING(booking_id) WHERE booking_id=?').get(id);
   if(b.customer_legal_kind==='company'){
    const owner=db.prepare('SELECT owner_email FROM rental_listings WHERE listing_id=?').get(b.listing_id)?.owner_email;
    const profile=db.prepare("SELECT 1 FROM sqlite_master WHERE name='supplier_business_profiles'").get()?db.prepare('SELECT * FROM supplier_business_profiles WHERE supplier_email=? COLLATE NOCASE').get(owner):null;
    if(!profile||profile.reviewed!==1||!['company','individual'].includes(profile.legal_kind))fail('PRIVATE_SUPPLIER_COMPANY_RENTER_BLOCKED');
   }
-  if(!readiness(id).bothAccepted||b.status!=='returned'||b.return_condition!=='good'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||Number(b.security_deposit_amount||0)!==0)fail('COMMISSION_COMPLETION_NOT_READY');
+  if(cancellation&&(process.env.NODE_ENV!=='test'||env.NODE_ENV!=='test'||env.COMMERCIAL_CANCELLATION_REHEARSAL!=='true'))fail('COMMISSION_CANCELLATION_NOT_APPROVED');
+  if(cancellation&&(b.status!=='cancelled'||b.hold_reason||Number(b.security_deposit_amount||0)!==0))fail('COMMISSION_COMPLETION_NOT_READY');
+  if(!cancellation&&(!readiness(id).bothAccepted||b.status!=='returned'||b.return_condition!=='good'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||Number(b.security_deposit_amount||0)!==0))fail('COMMISSION_COMPLETION_NOT_READY');
   for(const table of ['rental_disputes','stripe_rental_disputes'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=?`).get(id))fail('COMMISSION_UNRESOLVED_DISPUTE');
   if(env.COMMISSION_ISSUANCE_ENABLED!=='true')fail('COMMISSION_ISSUANCE_NOT_APPROVED');
   if(env.NODE_ENV!=='test'&&env.COMMISSION_ACCOUNTING_REVIEWED!=='true')fail('COMMISSION_ACCOUNTING_REVIEW_REQUIRED');
-  if(b.fee_cents===0)return null;
+  const decision=cancellation?db.prepare('SELECT refund_cents FROM commercial_cancellation_rehearsals WHERE booking_id=?').get(id):null;
+  if(cancellation&&!decision)fail('COMMISSION_CANCELLATION_DECISION_REQUIRED');
+  const split=decision?previewCancellationSplit(b.amount_cents,decision.refund_cents):null;
+  const feeCents=split?.platformCommissionCents??b.fee_cents;
+  if(feeCents===0)return null;
   const ownerEmail=db.prepare('SELECT owner_email FROM rental_listings WHERE listing_id=?').get(b.listing_id)?.owner_email;
   const billing=db.prepare("SELECT 1 FROM sqlite_master WHERE name='supplier_business_profiles'").get()?db.prepare('SELECT * FROM supplier_business_profiles WHERE supplier_email=? COLLATE NOCASE').get(ownerEmail):null;
   if(env.NODE_ENV!=='test'&&(!billing?.legal_name||!billing?.business_address||billing.reviewed!==1))fail('COMMISSION_RECIPIENT_BILLING_REVIEW_REQUIRED');
   const recipientUserId=db.prepare('SELECT user_id FROM app_users WHERE email=? COLLATE NOCASE').get(ownerEmail)?.user_id;
   if(!recipientUserId)fail('COMMISSION_RECIPIENT_ACCOUNT_REQUIRED');
-  const date=now(),n=number(date),snapshot=JSON.stringify({bookingId:id,recipientUserId,issuer:'Ieva Piktožė',activityCertificate:'751612',issuerAddress:'Paryžiaus Komunos g. 10-30, Klaipėda, 91151 Klaipėdos m. sav., Lietuva',recipientEmail:ownerEmail,recipientName:billing?.legal_name||null,recipientAddress:billing?.business_address||null,recipientRegistration:billing?.registration_number||null,description:'RentInOrbit tarpininkavimo paslauga',quantity:1,currency:'EUR',kind:'platform_commission',grossRentalCents:b.amount_cents,commissionCents:b.fee_cents,feePayer:'platform',vatStatus:'not_vat_registered',serviceCompletedAt:date.toISOString(),returnAcceptances:readiness(id).parties});
-  const r=db.prepare("INSERT INTO commission_documents(booking_id,kind,amount_cents,number,issued_at,snapshot) VALUES(?,'invoice',?,?,?,?)").run(id,b.fee_cents,n,date.toISOString(),snapshot);return db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(r.lastInsertRowid);
+  const date=now(),n=number(date),snapshot=JSON.stringify({bookingId:id,recipientUserId,issuer:'Ieva Piktožė',activityCertificate:'751612',issuerAddress:'Paryžiaus Komunos g. 10-30, Klaipėda, 91151 Klaipėdos m. sav., Lietuva',recipientEmail:ownerEmail,recipientName:billing?.legal_name||null,recipientAddress:billing?.business_address||null,recipientRegistration:billing?.registration_number||null,description:'RentInOrbit tarpininkavimo paslauga',quantity:1,currency:'EUR',kind:'platform_commission',grossRentalCents:b.amount_cents,commissionCents:feeCents,feePayer:'platform',vatStatus:'not_vat_registered',serviceCompletedAt:date.toISOString(),returnAcceptances:readiness(id).parties,...(split?{settlement:'cancellation',refundCents:split.refundCents,commissionBaseCents:split.retainedCents}:{})});
+  const r=db.prepare("INSERT INTO commission_documents(booking_id,kind,amount_cents,number,issued_at,snapshot) VALUES(?,'invoice',?,?,?,?)").run(id,feeCents,n,date.toISOString(),snapshot);return db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(r.lastInsertRowid);
  }).immediate();}
  function credit(invoiceId,amountCents,requestId){return db.transaction(()=>{
   const prior=db.prepare('SELECT * FROM commission_credit_requests WHERE request_id=?').get(requestId);if(prior){if(prior.invoice_id!==invoiceId||prior.amount_cents!==amountCents)fail('COMMISSION_CREDIT_KEY_CONFLICT');return db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(prior.document_id);}
