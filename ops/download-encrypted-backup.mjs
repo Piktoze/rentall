@@ -10,6 +10,7 @@ if(args['generate-keypair']){
  fs.writeFileSync(path.join(folder,'private.pem'),privateKey,{flag:'wx',mode:0o600});fs.writeFileSync(path.join(folder,'public.pem'),publicKey,{flag:'wx',mode:0o644});
  console.log('Created local private.pem and public.pem. Keep private.pem outside Railway.');
 }else{
- if(!args.key||!args.output||!args.key.startsWith('bundles-v1/'))throw Error('Use --key bundles-v1/... --output /local/path/bundle.enc');
+ const allowedPrefix=/^(?:commercial-v1\/)?bundles-v1\//;
+ if(!args.key||!args.output||!allowedPrefix.test(args.key))throw Error('Use --key [commercial-v1/]bundles-v1/... --output /local/path/bundle.enc');
  const {client,bucket}=createBackupS3();try{await downloadBackupObject(client,bucket,args.key,path.resolve(args.output));console.log('Encrypted backup downloaded; no private key was transmitted.');}finally{client.destroy();}
 }
