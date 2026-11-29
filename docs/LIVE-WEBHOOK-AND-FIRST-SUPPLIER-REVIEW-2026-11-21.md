@@ -1,5 +1,7 @@
 # LIVE webhook ir pirmas nuomotojas – tik peržiūros planas
 
+> **2026-11-29 aktualumo pastaba:** šis dokumentas yra istorinis pirminės peržiūros planas, ne vykdymo instrukcija. Vėlesni įgyvendinimo pakeitimai aprašyti [ACTIVATION-REVIEW-2026-11-21.md](ACTIVATION-REVIEW-2026-11-21.md), o aktuali paleidimo būsena – [COMMERCIAL-LAUNCH-REGISTER-2026-11-29.md](COMMERCIAL-LAUNCH-REGISTER-2026-11-29.md). Dabartiniame kode yra atskiras onboarding-only režimas (`modules/connect-onboarding-only.js`), banko parengties patikra ir Connect payout sutikrinimas (`modules/connect-readiness.js`, `server.js`). Toliau esantys ankstesni teiginiai apie šių mechanizmų nebuvimą nėra aktualūs techniniai blokatoriai. Faktinis LIVE gavėjo, pasirašyto pristatymo ir banko gavimo priėmimas dar nepatvirtintas. Ši pastaba nesuteikia aktyvavimo leidimo.
+
 Būsena: PREPARED, NOT APPLIED. Kodas 99ec5c6310fc75916a79eb25c2ed1bbe2a36207b,
 staging/v203. Nekuriama Stripe paskirtis ar paskyra, nekeičiami Railway
 kintamieji, esama /data, DNS ir production. Mokėjimai neįjungiami.
