@@ -62,7 +62,12 @@ async function main(){
    step='refund-'+refundCents;
    const chargeId=payment.latest_charge;
    const refund=refundCents?await stripe.refunds.create({charge:chargeId,amount:refundCents},opts('refund')):null;
-   const charge=await stripe.charges.retrieve(chargeId,{expand:['balance_transaction']});
+   let charge;
+   for(let attempt=0;attempt<15;attempt++){
+    charge=await stripe.charges.retrieve(chargeId,{expand:['balance_transaction']});
+    if(typeof charge.balance_transaction==='object'&&charge.balance_transaction)break;
+    await new Promise(resolve=>setTimeout(resolve,1000));
+   }
    const refunds=await stripe.refunds.list({charge:chargeId});
    assert.equal(charge.livemode,false);
    assert.equal(charge.amount_refunded,refundCents);
@@ -73,6 +78,7 @@ async function main(){
     assert.equal(refunds.data[0].amount,refundCents);
     assert.equal(refunds.data[0].status,'succeeded');
    }
+   step='processor-fee-'+refundCents;
    const processorFee=charge.balance_transaction?.fee;
    assert.ok(Number.isSafeInteger(processorFee));
    step='transfer-'+refundCents;
