@@ -39,7 +39,11 @@ export async function renderIssuedCommissionPdf(d){
  const s=d.snapshot;
  if(!s||!(numberPattern.test(d.number)||(d.syntheticPreview&&testNumberPattern.test(d.number)))||
     Boolean(s.syntheticPreview)!==d.syntheticPreview)throw Error('ISSUED_SNAPSHOT_REQUIRED');
- const date=new Date(d.issuedAt),pdf=new PDFDocument({size:'A4',margin:48,info:{Title:d.number,Author:s.issuer,CreationDate:date,ModDate:date}}),parts=[];
+ return renderCommissionPdfLayout(d);
+}
+export async function renderCommissionPdfLayout(d){
+ const s=d.snapshot;
+ const date=new Date(d.issuedAt||0),pdf=new PDFDocument({size:'A4',margin:48,info:{Title:d.number,Author:s.issuer,CreationDate:date,ModDate:date}}),parts=[];
  const done=new Promise((resolve,reject)=>{pdf.on('data',b=>parts.push(b));pdf.on('end',()=>resolve(Buffer.concat(parts)));pdf.on('error',reject);});
  const fontRoot=path.join(projectRoot,'node_modules/dejavu-fonts-ttf/ttf');
  pdf.registerFont('LT',path.join(fontRoot,'DejaVuSans.ttf'));
@@ -58,7 +62,7 @@ export async function renderIssuedCommissionPdf(d){
  pdf.image(path.join(projectRoot,'assets/brand/rentinorbit-logo-horizontal-dark-web.png'),left,49,{fit:[156,52]});
  const titleEnd=text(title,left+width-295,51,295,{size:19,bold:true,align:'right'});
  const numberEnd=text(d.number,left+width-240,titleEnd+5,240,{size:11,color:accent,bold:true,align:'right'});
- let y=text('Išrašymo data '+d.issuedAt.slice(0,10),left+width-240,numberEnd+4,240,{color:muted,align:'right'})+22;
+ let y=text(d.issuedAt?'Išrašymo data '+d.issuedAt.slice(0,10):'',left+width-240,numberEnd+4,240,{color:muted,align:'right'})+22;
  rule(y);
  if(d.syntheticPreview)y=text('TEST PAVYZDYS · NEGALIOJA APSKAITAI',left,y+13,width,{size:9,color:accent,bold:true})+8;
  y+=26;
@@ -70,11 +74,11 @@ export async function renderIssuedCommissionPdf(d){
   return bottom;
  }
  y=Math.max(
-  party(left,'IŠRAŠYTOJA',s.issuer,s.issuerAddress,'IV pažymos Nr. '+s.activityCertificate),
+  party(left,'IŠRAŠYTOJA',s.issuer,s.issuerAddress,s.activityCertificate?'IV pažymos Nr. '+s.activityCertificate:null),
   party(left+column+gap,'KLIENTAS',s.recipientName,s.recipientAddress,s.recipientRegistration?'Registracijos Nr. '+s.recipientRegistration:null)
  )+30;
- if(credit)y=text('Pirminė sąskaita '+d.originalNumber,left,y,width,{color:muted})+9;
- else y=text('Paslaugos data '+s.serviceCompletedAt.slice(0,10),left,y,width,{color:muted})+9;
+ if(credit&&d.originalNumber)y=text('Pirminė sąskaita '+d.originalNumber,left,y,width,{color:muted})+9;
+ else if(s.serviceCompletedAt)y=text('Paslaugos data '+s.serviceCompletedAt.slice(0,10),left,y,width,{color:muted})+9;
  const cells=[
   {x:left+10,w:width-264,label:'PASLAUGA',align:'left'},
   {x:right-244,w:48,label:'KIEKIS',align:'right'},
@@ -88,7 +92,7 @@ export async function renderIssuedCommissionPdf(d){
  y=Math.max(...cells.map((c,i)=>text(values[i],c.x,y,c.w,{align:c.align})))+14;
  rule(y);
  const summaryWidth=235,summaryX=right-summaryWidth;
- y=text('PVM neskaičiuojamas',summaryX,y+18,summaryWidth,{size:9,color:muted,align:'right'})+12;
+ y=text(s.vatStatus==='not_vat_registered'?'PVM neskaičiuojamas':'PVM režimas nepatvirtintas',summaryX,y+18,summaryWidth,{size:9,color:muted,align:'right'})+12;
  pdf.rect(summaryX,y,summaryWidth,58).fill(tint);
  text(credit?'KREDITUOJAMA SUMA':'GALUTINĖ SUMA',summaryX+12,y+8,summaryWidth-24,{size:8,color:accent,bold:true,align:'right'});
  text(money(credit?-d.amountCents:d.amountCents),summaryX+12,y+23,summaryWidth-24,{size:19,bold:true,align:'right'});

@@ -3,6 +3,7 @@
 import PDFDocument from 'pdfkit';
 import fs from 'node:fs';
 import path from 'node:path';
+import {renderCommissionPdfLayout} from './issued-commission-documents.js';
 import {operatorTaxProfile} from './operator-tax-profile.js';
 
 const fontFile=path.resolve('node_modules','dejavu-fonts-ttf','ttf','DejaVuSans.ttf');
@@ -30,55 +31,21 @@ export async function renderTestInvoicePdf(invoice,{issuer={},recipientName='TES
  if(!invoice || !String(invoice.document_key||'').startsWith('TEST-') || !['draft','issued'].includes(invoice.status)){
   throw new Error('Only isolated synthetic invoice drafts may be rendered');
  }
- if(!fs.existsSync(fontFile))throw new Error('PDF Lithuanian font package not installed');
- const info={
-   issuerName:clean(issuer.issuerName||'TEST – nepatvirtintas operatorius'),
-   issuerAddress:clean(issuer.issuerAddress||'TEST – adresas nepatvirtintas'),
-   certificate:clean(issuer.individualActivityCertificate||''),
-   recipientName:clean(recipientName)
- };
- const doc=new PDFDocument({size:'A4',margin:48,info:{Title:'TEST – RentInOrbit SF juodraštis',Author:'RentInOrbit',Subject:'Negaliojantis TEST dokumentas'},compress:true});
- const chunks=[];
- doc.on('data',part=>chunks.push(part));
- const finished=new Promise((resolve,reject)=>{doc.on('error',reject);doc.on('end',()=>resolve(Buffer.concat(chunks)))});
- doc.registerFont('Lithuanian',fontFile);
- doc.font('Lithuanian');
- if(fs.existsSync(brandLogoFile)){
-   doc.image(brandLogoFile,48,36,{fit:[220,62],align:'left',valign:'center'});
-   doc.x=48;doc.y=110;
- }else{
-   doc.fontSize(17).fillColor('#164cab').text('RentInOrbit');
-   doc.moveDown(.8);
- }
- const credit=invoice.kind==='credit_note';
- doc.fontSize(20).fillColor('#142437').text(credit?'TEST – DALINĖ KREDITINĖ':'TEST – sąskaitos faktūros JUODRAŠTIS');
- doc.moveDown(.4).fontSize(10).fillColor('#b42a2a')
-   .text('NEGALIOJANTIS APSKAITOS DOKUMENTAS. NEGALIMA NAUDOTI MOKESČIŲ APSKAITOJE.');
- doc.moveDown(1).fillColor('#142437').fontSize(11)
-   .text('Juodraščio identifikatorius: '+clean(invoice.document_key))
-   .text('Numeris: '+clean(invoice.invoice_number||'TEST – nenumeruota'))
-   .text('Data: '+clean(invoice.issued_at||invoice.created_at||'TEST'))
-   .text('Būsena: '+(invoice.status==='issued'?'Numeruotas TEST pavyzdys':'TEST juodraštis'))
-   .text('Dokumento tipas: '+(credit?'Dalinė kreditinė':'Platformos komisinio sąskaita'))
-   .text('Išrašytojas: '+info.issuerName)
-   .text('Adresas: '+info.issuerAddress);
- if(info.certificate)doc.text('Individualios veiklos pažymos Nr.: '+info.certificate);
- if(invoice.booking_id)doc.text('TEST užsakymo numeris: '+clean(invoice.booking_id));
- if(invoice.service_completed_at)doc.text('Paslaugos užbaigimo data: '+clean(invoice.service_completed_at));
- if(invoice.related_invoice_number)doc.moveDown(.3).text('Susieta pradinė sąskaita: '+clean(invoice.related_invoice_number));
- if(invoice.reason)doc.text('Priežastis: '+clean(invoice.reason));
- doc.moveDown(.5).text('Gavėjas: '+info.recipientName)
-   .text(credit?'Paslauga: dalinis platformos komisinio sumažinimas (TEST)':'Paslauga: platformos tarpininkavimo paslauga (TEST)')
-   .text(issuer.vatMode==='not_vat_registered'?'Operatorės pateiktas statusas: ne PVM mokėtoja. PVM tarifas šiame TEST juodraštyje netaikomas.':'PVM režimas: dar nepatvirtintas šiame TEST juodraštyje')
-   .moveDown(1);
- if(invoice.rental_basis_cents)doc.fontSize(10).text('TEST nuomos suma: '+money(invoice.rental_basis_cents)+'; platformos komisinis 15 %.');
- doc.fontSize(14).text((credit?'Kredituojama suma: -':'Bendra suma: ')+money(invoice.amount_cents));
- if(credit&&Number.isSafeInteger(invoice.original_amount_cents))doc.moveDown(.5).fontSize(10).text('Pradinis komisinis: '+money(invoice.original_amount_cents)+'; po šios kreditinės: '+money(invoice.original_amount_cents-invoice.amount_cents));
- if(invoice.rental_basis_cents)doc.moveDown(.5).fontSize(9).text('Nuomos dokumento išrašytojas yra faktinis nuomotojas. Platforma dokumentuoja tik savo komisinį. Stripe kaštus dengia platforma.');
- doc.moveDown(2).fontSize(9).fillColor('#64748b')
-   .text('Automatiškai sukurtas TEST peržiūros PDF. Tikros sąskaitos automatiškai neišrašomos ir nesiunčiamos.');
- doc.end();
- return await finished;
+ money(invoice.amount_cents); // Preserve the TEST amount validation.
+ const date=invoice.issued_at||invoice.created_at;
+ const issuedAt=Number.isFinite(Date.parse(date))?date:'';
+ return renderCommissionPdfLayout({
+  syntheticPreview:true,kind:invoice.kind==='credit_note'?'credit':'invoice',
+  number:clean(invoice.invoice_number||invoice.document_key),issuedAt,amountCents:Number(invoice.amount_cents),
+  originalNumber:clean(invoice.related_invoice_number),reason:clean(invoice.reason)||'Platformos komisinio sumažinimas',
+  snapshot:{
+   issuer:clean(issuer.issuerName)||'TEST – nepatvirtintas operatorius',
+   issuerAddress:clean(issuer.issuerAddress)||'TEST – adresas nepatvirtintas',
+   activityCertificate:clean(issuer.individualActivityCertificate),vatStatus:issuer.vatMode,
+   recipientName:clean(recipientName),recipientAddress:clean(invoice.recipient_address),
+   serviceCompletedAt:clean(invoice.service_completed_at),description:'RentInOrbit tarpininkavimo paslauga'
+  }
+ });
 }
 
 
