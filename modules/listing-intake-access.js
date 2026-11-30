@@ -24,6 +24,11 @@ function supplierAccessHashes(env,operatorHash){
  return entries;
 }
 export function listingIntakeAccess(env=process.env,{send,limit=(_req,_res,next)=>next()}={}){
+ if(env.RENTINORBIT_PUBLIC_LISTING_INTAKE==='true'){
+  if(env.RENTINORBIT_LISTING_INTAKE_ONLY!=='true'||env.RENTINORBIT_CATALOG_ONLY!=='false')
+   throw Error('PUBLIC_LISTING_INTAKE_MODE_CONFLICT');
+  return (_req,_res,next)=>next();
+ }
  if(env.RENTINORBIT_LISTING_INTAKE_ONLY!=='true')return (req,res,next)=>next();
  const hash=env.LISTING_INTAKE_ACCESS_SHA256;
  if(!validHash(hash))throw Error('LISTING_INTAKE_PRIVATE_ACCESS_REQUIRED');

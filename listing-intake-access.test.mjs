@@ -45,3 +45,23 @@ test('private intake exchanges a mailbox invitation once without opening a Basic
 test('disabled private listing access preserves existing flow',()=>{
  let hits=0;listingIntakeAccess({})({},null,()=>hits++);assert.equal(hits,1);
 });
+
+test('public intake admits registration and search but retains the financial API guard',async()=>{
+ const {listingIntakeGuard}=await import('./modules/listing-intake-guard.js');
+ const publicConfig={RENTINORBIT_PUBLIC_LISTING_INTAKE:'true',RENTINORBIT_LISTING_INTAKE_ONLY:'true',RENTINORBIT_CATALOG_ONLY:'false'};
+ for(const override of [{RENTINORBIT_LISTING_INTAKE_ONLY:'false'},{RENTINORBIT_CATALOG_ONLY:'true'}])
+  assert.throws(()=>listingIntakeAccess({...publicConfig,...override}),/PUBLIC_LISTING_INTAKE_MODE_CONFLICT/);
+ const app=express();
+ app.use(listingIntakeAccess(publicConfig));
+ app.use('/api',listingIntakeGuard(true));
+ app.use((_req,res)=>res.sendStatus(204));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ const base='http://127.0.0.1:'+server.address().port;
+ try{
+  for(const [method,path] of [['GET','/'],['GET','/api/listings'],['POST','/api/auth/register'],['POST','/api/supplier/listings'],['POST','/api/admin/listings/synthetic/review']])
+   assert.equal((await fetch(base+path,{method})).status,204,path);
+  for(const path of ['/api/bookings','/api/stripe/webhook','/api/customer/bookings','/api/payments/create','/api/supplier/connect'])
+   assert.equal((await fetch(base+path,{method:'POST'})).status,403,path);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});

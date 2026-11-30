@@ -366,6 +366,21 @@ function sameOriginWriteGuard(req,res,next){
 
 const catalogOnly=process.env.RENTINORBIT_CATALOG_ONLY==='true';
 const listingIntakeOnly=process.env.RENTINORBIT_LISTING_INTAKE_ONLY==='true';
+const publicListingIntake=process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE==='true';
+if(publicListingIntake){
+  if(process.env.LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED==='true' ||
+     process.env.LEGAL_CATALOG_OPERATOR_CONFIRMED!=='true' ||
+     !['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].every(key=>process.env[key]?.trim())){
+    throw Error('PUBLIC_LISTING_INTAKE_OPERATOR_NOT_READY');
+  }
+  if(listPublicRentalListings().some(listing=>String(listing.id).startsWith('synthetic-launch-'))){
+    throw Error('PUBLIC_LISTING_INTAKE_SYNTHETIC_LISTING_VISIBLE');
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS public_intake_upload_owners (
+    photo_url TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL
+  )`);
+}
 const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialCommissionSeries({db,env:process.env});
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
 app.use('/api',listingIntakeGuard(listingIntakeOnly));
@@ -1366,7 +1381,9 @@ function catalogDocument(key){
   const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].map(k=>confirmed?String(process.env[k]||'').trim():'');
   const identity=values.every(Boolean)?values.join('; '):'Operatoriaus rekvizitai dar nepatvirtinti. Viešas katalogo paleidimas dar nebaigtas.';
   const contact='Kontaktas ir privatumo prašymai: info@rentinorbit.com.';
-  const mode='Šiuo metu veikia tik skelbimų katalogas. Registracija, prisijungimas, skelbimų pateikimas, vidinės žinutės, rezervacijos, sutartys ir mokėjimai išjungti.';
+  const mode=publicListingIntake
+    ?'Galite naršyti skelbimus, registruotis ir pateikti skelbimus moderuoti. Rezervacijos, nuomos sutarčių sudarymas ir mokėjimai svetainėje išjungti.'
+    :'Šiuo metu veikia tik skelbimų katalogas. Registracija, prisijungimas, skelbimų pateikimas, vidinės žinutės, rezervacijos, sutartys ir mokėjimai išjungti.';
   const pages={
     terms:{title:'Katalogo naudojimosi taisyklės',intro:mode,sections:[
       ['Operatorius',[identity,contact]],
@@ -1406,11 +1423,23 @@ function catalogDocument(key){
       ['Kaip susisiekti?',[contact,'Norėdami pasiūlyti daiktą būsimam katalogui ar pranešti apie problemą, parašykite el. paštu. Laiškas savaime nereiškia skelbimo paskelbimo ar nuomos patvirtinimo.']]
     ]}
   };
+  if(publicListingIntake){
+    pages.terms.sections.splice(2,0,['Paskyros ir skelbimų moderavimas',[
+      'Nuomotojas pateikia teisingą informaciją ir nuotraukas, kurias turi teisę skelbti. Skelbimas viešinamas po administratoriaus peržiūros. Apie atmetimo priežastį informuojame paskyroje. Dėl sprendimo peržiūros arba neteisėto turinio rašykite info@rentinorbit.com.',
+      'Kataloge negalima skelbti neteisėtų, nesaugių ar klaidinančiai aprašytų daiktų. Kaina informacinė. Skelbimo pateikimas ir paskyros naudojimas šiame etape nemokami.'
+    ]]);
+    pages.privacy.intro=mode;
+    pages.privacy.sections[1][1].push('Paskyrai tvarkome el. paštą, slaptažodžio maišą ir naudotojo pasirinktus profilio duomenis. Skelbimui tvarkome pateiktą aprašą, vietovę, kainas, nuotraukas ir moderavimo įrašus. Pagrindas – paskyros ir skelbimų paslaugos vykdymas bei veiksmai jūsų prašymu prieš sutartį. Moderuojant turinį ir saugant svetainę remiamės teisėtu interesu, o vykdydami privalomus reikalavimus – teisine prievole. Patvirtinto skelbimo turinys skelbiamas viešai. Verslininko duomenys rodomi tiek, kiek taikoma pagal teisės aktus ir skelbimo pateikimo tvarką.');
+    pages.privacy.sections[2][1][0]='Svetainę talpina Railway (JAV, iad). Operacinius laiškus siunčia Resend. Užklausoms naudojama Zoho ES pašto dėžutė. Domeną ir DNS administruoja Porkbun. Katalogas nesiunčia mokėjimų ar nuomotojo tapatybės duomenų į Stripe.';
+    pages.privacy.sections[3][1].push('Neaktyvią paskyrą peržiūrime po 24 mėnesių ir suteikiame 30 dienų atsakyti į pranešimą. Uždarius paskyrą, neprivalomus profilio duomenis numatome pašalinti arba nuasmeninti per 30 dienų. Pašalintų arba atmestų skelbimų duomenis ir nesusietas nuotraukas peržiūrime po 90 dienų. Gali būti taikomos privalomo saugojimo ir dokumentuoto ginčo išimtys.');
+    pages.cookies.sections[1][1][0]='Prisijungimui naudojamas būtinas rentinorbit_session slapukas, galiojantis iki 14 dienų. Rezervacijos ir mokėjimai išjungti.';
+    pages.help.sections[1][1][1]='Daiktą galite pateikti moderuoti prisijungę prie nuomotojo paskyros.';
+  }
   return pages[key]||pages.terms;
 }
 
 function renderPolicyPage(lang,key){
-  const page=catalogOnly?catalogDocument(key):fullPlatformPolicy(getPolicyPage(lang,key),{key,lang});
+  const page=(catalogOnly||publicListingIntake)?catalogDocument(key):fullPlatformPolicy(getPolicyPage(lang,key),{key,lang});
   const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}</section>`).join('');
   const stagingSource={
     lt:['Staging versija','Šis tekstas yra informacinis produkto juodraštis. Prieš viešą komercinį paleidimą jį turi peržiūrėti teisės ir apskaitos specialistai.'],
@@ -1419,19 +1448,19 @@ function renderPolicyPage(lang,key){
     de:['Staging-Entwurf','Dieser Text ist ein Informationsentwurf und muss vor dem kommerziellen Start rechtlich und steuerlich geprüft werden.'],
     ru:['Черновик staging','Это информационный черновик, который до коммерческого запуска должен пройти юридическую и бухгалтерскую проверку.']
   }[lang]||['Staging draft','Professional legal review required before public launch.'];
-  const stageNote=catalogOnly?`<aside class="staging-note"><b>Rengiama viešam katalogui</b><p>Operatoriaus rekvizitai ir saugojimo tvarka patvirtinti. Zoho duomenų tvarkymo priedas pasirašytas. Viešas paleidimas laukia galutinės privatumo dokumentų peržiūros. Kontaktas: info@rentinorbit.com.</p></aside>`:process.env.RENTINORBIT_STAGING==='true'?`<aside class="staging-note"><b>${escapeEmailHtml(stagingSource[0])}</b><p>${escapeEmailHtml(stagingSource[1])}</p></aside>`:'';
+  const stageNote=publicListingIntake?'':catalogOnly?`<aside class="staging-note"><b>Rengiama viešam katalogui</b><p>Operatoriaus rekvizitai ir saugojimo tvarka patvirtinti. Zoho duomenų tvarkymo priedas pasirašytas. Viešas paleidimas laukia galutinės privatumo dokumentų peržiūros. Kontaktas: info@rentinorbit.com.</p></aside>`:process.env.RENTINORBIT_STAGING==='true'?`<aside class="staging-note"><b>${escapeEmailHtml(stagingSource[0])}</b><p>${escapeEmailHtml(stagingSource[1])}</p></aside>`:'';
   return `<article class="legal-page policy-page"><div class="eyebrow">RENTINORBIT</div><h1>${escapeEmailHtml(page.title)}</h1><p class="legal-lead">${escapeEmailHtml(page.intro)}</p>${sections}${stageNote}<p><a class="secondary" href="/">← RentInOrbit</a></p></article>`;
 }
 
 app.get('/help',(req,res)=>{
-  if(catalogOnly){req.query.lang='lt';const page=catalogDocument('help');return res.type('html').send(pageShell({req,title:page.title+' | RentInOrbit',description:page.intro,body:renderPolicyPage('lt','help'),canonicalPath:'/help'}));}
+  if(catalogOnly||publicListingIntake){req.query.lang='lt';const page=catalogDocument('help');return res.type('html').send(pageShell({req,title:page.title+' | RentInOrbit',description:page.intro,body:renderPolicyPage('lt','help'),canonicalPath:'/help'}));}
   const lang=pageLanguage(req),c=HELP_CENTER_COPY[lang]||HELP_CENTER_COPY.en;
   res.type('html').send(pageShell({req,title:`${c.pageTitle} | RentInOrbit`,description:c.intro,body:renderHelpPage(lang),canonicalPath:'/help'}));
 });
 for(const [pathName,key] of [['/terms','terms'],['/privacy','privacy'],['/cookies','cookies'],['/fees','fees']]){
   app.get(pathName,(req,res)=>{
-    if(catalogOnly)req.query.lang='lt';
-    const lang=pageLanguage(req),page=catalogOnly?catalogDocument(key):getPolicyPage(lang,key);
+    if(catalogOnly||publicListingIntake)req.query.lang='lt';
+    const lang=pageLanguage(req),page=(catalogOnly||publicListingIntake)?catalogDocument(key):getPolicyPage(lang,key);
     res.type('html').send(pageShell({req,title:`${page.title} | RentInOrbit`,description:page.intro,body:renderPolicyPage(lang,key),canonicalPath:pathName}));
   });
 }
@@ -2395,7 +2424,14 @@ function calculateAuthoritativeBookingTotal(listing,input){
     paymentExposure:Number((price.rental+delivery+securityDeposit).toFixed(2))};
 }
 
-function validateSupplierListingInput(listing){
+function listingPhotoBelongsToUser(photo,user){
+  return Boolean(user && (
+    db.prepare('SELECT 1 FROM public_intake_upload_owners WHERE photo_url=? AND user_id=?').get(photo,String(user.userId)) ||
+    listOwnerRentalListings(user.email).some(listing=>listing.photos?.includes(photo))
+  ));
+}
+
+function validateSupplierListingInput(listing,user){
   if(!listing || typeof listing!=='object') throw new Error('Invalid listing');
   const title=String(listing.title||'').trim();
   const city=String(listing.city||'').trim();
@@ -2415,6 +2451,8 @@ function validateSupplierListingInput(listing){
   for(const photo of photos){
     if(typeof photo!=='string' || !/^\/uploads\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp)$/.test(photo))
       throw Object.assign(new Error('Nuotrauka turi būti įkelta per saugų failų įkėlimą.'),{code:'LISTING_PHOTO_INVALID'});
+    if(publicListingIntake&&!listingPhotoBelongsToUser(photo,user))
+      throw Object.assign(new Error('Naudokite savo įkeltas nuotraukas.'),{code:'LISTING_PHOTO_INVALID'});
     if(!fs.existsSync(path.join(runtimeConfig.uploadsDir,path.basename(photo))))
       throw Object.assign(new Error('Nuotraukos failas nerastas. Įkelk jį iš naujo.'),{code:'LISTING_PHOTO_MISSING'});
   }
@@ -2537,7 +2575,7 @@ function approvedListingRiskEvidence(listingId,ownerEmail){
 }
 app.post('/api/supplier/listings', requireRole('supplier','admin'), requireSupplierAccountRisk, (req,res)=>{
   try{
-    const safeListing=validateSupplierListingInput({...req.body?.listing,bookingMode:'request'});
+    const safeListing=validateSupplierListingInput({...req.body?.listing,bookingMode:'request'},req.appUser);
     const payoutConnection=getDirectMerchantConnectionByEmail(db,req.appUser.email);
     const payoutVerified=directMerchantReady(payoutConnection);
     if(safeListing.bookingMode==='instant' && req.appUser.role!=='admin' && !payoutVerified){
@@ -4865,11 +4903,22 @@ app.post('/api/customer/bookings/:bookingId/revoke-guest-link', requireRole('cus
 
 const uploadsDir = runtimeConfig.uploadsDir;
 fs.mkdirSync(uploadsDir, { recursive: true });
+if(publicListingIntake){
+  app.use('/uploads',(req,res,next)=>{
+    res.set('Cache-Control','private, no-store');
+    if(!/^\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp)$/.test(req.path))return res.sendStatus(404);
+    const photo='/uploads'+req.path;
+    const user=sessionUser(req);
+    if(user?.role==='admin'||listingPhotoBelongsToUser(photo,user)||
+       listPublicRentalListings().some(listing=>listing.photos?.includes(photo)))return next();
+    return res.sendStatus(404);
+  });
+}
 app.use('/uploads', express.static(uploadsDir,{
   dotfiles:'deny', fallthrough:false,
   setHeaders(res){
     res.setHeader('X-Content-Type-Options','nosniff');
-    res.setHeader('Cache-Control','public, max-age=31536000, immutable');
+    res.setHeader('Cache-Control',publicListingIntake?'private, no-store':'public, max-age=31536000, immutable');
     res.setHeader('Content-Security-Policy',"default-src 'none'; img-src 'self'; sandbox");
   }
 }));
@@ -4908,11 +4957,21 @@ app.post('/api/uploads/image', simpleRateLimit({windowMs:60000,max:30,keyPrefix:
     const ext=sanitizeExt(mime);
     const safeBase=String(fileName).replace(/[^a-zA-Z0-9_-]/g,'-').slice(0,40) || 'image';
     const name=`${Date.now()}-${Math.random().toString(36).slice(2,8)}-${safeBase}.${ext}`;
-    const filePath=path.join(uploadsDir,name);
+    const photoName=publicListingIntake?crypto.randomUUID()+'.'+ext:name;
+    const filePath=path.join(uploadsDir,photoName);
     backupWrites.assertWritable();
     fs.writeFileSync(filePath,bytes);
 
-    res.json({ url:`/uploads/${name}` });
+    const photoUrl=`/uploads/${photoName}`;
+    if(publicListingIntake){
+      try{
+        db.prepare('INSERT INTO public_intake_upload_owners (photo_url,user_id) VALUES (?,?)').run(photoUrl,String(req.appUser.userId));
+      }catch(error){
+        fs.unlinkSync(filePath);
+        throw error;
+      }
+    }
+    res.json({url:photoUrl});
   }catch(err){
     res.status(400).json({ error:err.message });
   }
@@ -4940,7 +4999,7 @@ if(privateTestRequested()){
 if(listingIntakeOnly){
   const intakeHtml=fs.readFileSync(path.join(__dirname,'index.html'),'utf8')
     .replace('</head>', '<style>body.listing-intake-only #myBookingsBtn,body.listing-intake-only #messagesBtn,body.listing-intake-only #moreNotificationsBtn,body.listing-intake-only #v102NotificationBtn,body.listing-intake-only #supplierPaymentsBtn,body.listing-intake-only #supplierPaymentsPanel,body.listing-intake-only #supplierFinanceOverview,body.listing-intake-only #v128SupplierCockpit,body.listing-intake-only #v143SupplierCommand,body.listing-intake-only .kpi-grid,body.listing-intake-only .v104-revenue-panel,body.listing-intake-only #cartbar,body.listing-intake-only #checkoutModal,body.listing-intake-only #availabilityModal,body.listing-intake-only #customerBookingsSection,body.listing-intake-only #messagesModal,body.listing-intake-only #supplierNotificationSection,body.listing-intake-only #supplierAvailabilitySection,body.listing-intake-only .v93-ops,body.listing-intake-only .dashboard-panel:has(#bookingTableBody),body.listing-intake-only .profile-section:has(#accIban),body.listing-intake-only .availability-btn,body.listing-intake-only [data-availability-id],body.listing-intake-only #supplierOrderModal,body.listing-intake-only #returnBookingModal,body.listing-intake-only #moreSavedSearchesBtn,body.listing-intake-only #installAppBtn,body.listing-intake-only #v102NotificationPanel,body.listing-intake-only .addBtn{display:none!important}#listing-intake-notice{margin:0;padding:12px;text-align:center;background:#eef4f0;color:#173b32}</style></head>')
-    .replace('<body class="theme-aurora">','<body class="theme-aurora listing-intake-only"><p id="listing-intake-notice" role="status" lang="lt">RentInOrbit ruošiasi startui. Jau dabar galite susikurti nuomotojo paskyrą ir pateikti daiktų skelbimus. Rezervacijos ir mokėjimai dar neaktyvūs.</p>');
+    .replace('<body class="theme-aurora">','<body class="theme-aurora listing-intake-only"><p id="listing-intake-notice" role="status" lang="lt">'+(publicListingIntake?'Naršykite skelbimus arba susikurkite paskyrą ir pateikite daiktą peržiūrai. Rezervacijos ir mokėjimai dar neaktyvūs.':'RentInOrbit ruošiasi startui. Jau dabar galite susikurti nuomotojo paskyrą ir pateikti daiktų skelbimus. Rezervacijos ir mokėjimai dar neaktyvūs.')+'</p>');
   app.get(['/','/index.html'],(req,res)=>{
     res.set('Cache-Control','private, no-store').type('html').send(intakeHtml);
   });
