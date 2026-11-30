@@ -1,4 +1,5 @@
 import {previewCancellationSplit} from './commercial-cancellation-preview.js';
+import {calculatePlatformCostSplit,PLATFORM_COST_POLICY} from './platform-cost-policy.js';
 import path from 'node:path';
 import os from 'node:os';
 export const commissionSeriesYear=date=>Number(new Intl.DateTimeFormat('en',{timeZone:'Europe/Vilnius',year:'numeric'}).format(date));
@@ -31,7 +32,7 @@ export function createCommissionCompletion({db,env={},now=()=>new Date()}){
   const n=row.last_number+1;if(n>999999)fail('COMMISSION_SERIES_EXHAUSTED');db.prepare('UPDATE commission_series SET last_number=? WHERE year=?').run(n,year);return `${env.NODE_ENV==='test'?'TEST-RIO':'RIO'}-${year}-${String(n).padStart(6,'0')}`;
  }
  function invoice(id,{cancellation=false}={}){return db.transaction(()=>{owned(id);const prior=db.prepare("SELECT * FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id);if(prior)return prior;
-  const b=db.prepare('SELECT b.*,e.hold_reason,p.fee_cents,p.amount_cents FROM rental_bookings b JOIN commercial_sct_enrollments e USING(booking_id) JOIN commercial_sct_bindings p USING(booking_id) WHERE booking_id=?').get(id);
+  const b=db.prepare('SELECT b.*,e.hold_reason,p.* FROM rental_bookings b JOIN commercial_sct_enrollments e USING(booking_id) JOIN commercial_sct_bindings p USING(booking_id) WHERE booking_id=?').get(id);
   if(b.customer_legal_kind==='company'){
    const owner=db.prepare('SELECT owner_email FROM rental_listings WHERE listing_id=?').get(b.listing_id)?.owner_email;
    const profile=db.prepare("SELECT 1 FROM sqlite_master WHERE name='supplier_business_profiles'").get()?db.prepare('SELECT * FROM supplier_business_profiles WHERE supplier_email=? COLLATE NOCASE').get(owner):null;
@@ -45,7 +46,7 @@ export function createCommissionCompletion({db,env={},now=()=>new Date()}){
   if(env.NODE_ENV!=='test'&&env.COMMISSION_ACCOUNTING_REVIEWED!=='true')fail('COMMISSION_ACCOUNTING_REVIEW_REQUIRED');
   const decision=cancellation?db.prepare('SELECT refund_cents FROM commercial_cancellation_rehearsals WHERE booking_id=?').get(id):null;
   if(cancellation&&!decision)fail('COMMISSION_CANCELLATION_DECISION_REQUIRED');
-  const split=decision?previewCancellationSplit(b.amount_cents,decision.refund_cents):null;
+  const split=decision?previewCancellationSplit(b.amount_cents,decision.refund_cents,b.commission_bps):null;
   const feeCents=split?.platformCommissionCents??b.fee_cents;
   if(feeCents===0)return null;
   const ownerEmail=db.prepare('SELECT owner_email FROM rental_listings WHERE listing_id=?').get(b.listing_id)?.owner_email;
@@ -53,17 +54,36 @@ export function createCommissionCompletion({db,env={},now=()=>new Date()}){
   if(env.NODE_ENV!=='test'&&(!billing?.legal_name||!billing?.business_address||billing.reviewed!==1))fail('COMMISSION_RECIPIENT_BILLING_REVIEW_REQUIRED');
   const recipientUserId=db.prepare('SELECT user_id FROM app_users WHERE email=? COLLATE NOCASE').get(ownerEmail)?.user_id;
   if(!recipientUserId)fail('COMMISSION_RECIPIENT_ACCOUNT_REQUIRED');
-  const date=now(),n=number(date),snapshot=JSON.stringify({bookingId:id,recipientUserId,issuer:'Ieva Piktožė',activityCertificate:'751612',issuerAddress:'Paryžiaus Komunos g. 10-30, Klaipėda, 91151 Klaipėdos m. sav., Lietuva',recipientEmail:ownerEmail,recipientName:billing?.legal_name||null,recipientAddress:billing?.business_address||null,recipientRegistration:billing?.registration_number||null,description:'RentInOrbit tarpininkavimo paslauga',quantity:1,currency:'EUR',kind:'platform_commission',grossRentalCents:b.amount_cents,commissionCents:feeCents,feePayer:'platform',vatStatus:'not_vat_registered',serviceCompletedAt:date.toISOString(),returnAcceptances:readiness(id).parties,...(split?{settlement:'cancellation',refundCents:split.refundCents,commissionBaseCents:split.retainedCents}:{})});
+  const date=now(),n=number(date),snapshot=JSON.stringify({bookingId:id,recipientUserId,issuer:'Ieva Piktožė',activityCertificate:'751612',issuerAddress:'Paryžiaus Komunos g. 10-30, Klaipėda, 91151 Klaipėdos m. sav., Lietuva',recipientEmail:ownerEmail,recipientName:billing?.legal_name||null,recipientAddress:billing?.business_address||null,recipientRegistration:billing?.registration_number||null,description:'RentInOrbit tarpininkavimo paslauga',quantity:1,currency:'EUR',kind:'platform_commission',grossRentalCents:b.amount_cents,commissionCents:feeCents,commissionBps:b.commission_bps??PLATFORM_COST_POLICY.commissionBps,feePayer:'platform',vatStatus:'not_vat_registered',serviceCompletedAt:date.toISOString(),returnAcceptances:readiness(id).parties,...(split?{settlement:'cancellation',refundCents:split.refundCents,commissionBaseCents:split.retainedCents}:{})});
   const r=db.prepare("INSERT INTO commission_documents(booking_id,kind,amount_cents,number,issued_at,snapshot) VALUES(?,'invoice',?,?,?,?)").run(id,feeCents,n,date.toISOString(),snapshot);return db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(r.lastInsertRowid);
  }).immediate();}
- function credit(invoiceId,amountCents,requestId){return db.transaction(()=>{
+ function credit(invoiceId,amountCents,requestId,remainingCents){return db.transaction(()=>{
   const prior=db.prepare('SELECT * FROM commission_credit_requests WHERE request_id=?').get(requestId);if(prior){if(prior.invoice_id!==invoiceId||prior.amount_cents!==amountCents)fail('COMMISSION_CREDIT_KEY_CONFLICT');return db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(prior.document_id);}
   if(env.COMMISSION_ISSUANCE_ENABLED!=='true'||env.NODE_ENV!=='test'&&env.COMMISSION_ACCOUNTING_REVIEWED!=='true')fail('COMMISSION_ISSUANCE_NOT_APPROVED');
   if(typeof requestId!=='string'||requestId.length<8||requestId.length>150||!Number.isSafeInteger(amountCents)||amountCents<=0)fail('COMMISSION_CREDIT_INVALID');
   const original=db.prepare("SELECT * FROM commission_documents WHERE document_id=? AND kind='invoice'").get(invoiceId);if(!original)fail('COMMISSION_INVOICE_REQUIRED');
   const used=db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM commission_documents WHERE source_id=? AND kind='credit'").get(invoiceId).n;if(used+amountCents>original.amount_cents)fail('COMMISSION_CREDIT_EXCEEDS_INVOICE');
-  const date=now(),n=number(date);const r=db.prepare("INSERT INTO commission_documents(booking_id,kind,source_id,amount_cents,number,issued_at,snapshot) VALUES(?,'credit',?,?,?,?,?)").run(original.booking_id,invoiceId,amountCents,n,date.toISOString(),JSON.stringify({originalNumber:original.number,originalDocumentId:invoiceId,reason:'commission_reduced',requestId}));
+  const date=now(),n=number(date);const r=db.prepare("INSERT INTO commission_documents(booking_id,kind,source_id,amount_cents,number,issued_at,snapshot) VALUES(?,'credit',?,?,?,?,?)").run(original.booking_id,invoiceId,amountCents,n,date.toISOString(),JSON.stringify({originalNumber:original.number,originalDocumentId:invoiceId,reason:'commission_reduced',requestId,...(remainingCents===undefined?{}:{remainingCents})}));
   db.prepare('INSERT INTO commission_credit_requests VALUES(?,?,?,?)').run(requestId,r.lastInsertRowid,invoiceId,amountCents);return db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(r.lastInsertRowid);
  }).immediate();}
- return {accept,readiness,approveSeries,invoice,credit};
+ // Called only after a documented reduction has been reconciled.
+ function creditForRemainingGross(invoiceId,remainingCents,requestId){return db.transaction(()=>{
+  const original=db.prepare("SELECT * FROM commission_documents WHERE document_id=? AND kind='invoice'").get(invoiceId);
+  if(!original)fail('COMMISSION_INVOICE_REQUIRED');
+  const snapshot=JSON.parse(original.snapshot),base=snapshot.commissionBaseCents??snapshot.grossRentalCents;
+  if(!Number.isSafeInteger(remainingCents)||remainingCents<0||remainingCents>base||
+     typeof requestId!=='string'||requestId.length<8||requestId.length>130)fail('COMMISSION_CREDIT_INVALID');
+  const key='remaining:'+requestId;
+  const prior=db.prepare('SELECT * FROM commission_credit_requests WHERE request_id=?').get(key);
+  const desired=original.amount_cents-calculatePlatformCostSplit(remainingCents,snapshot.commissionBps).platformCommissionCents;
+  if(prior){
+    const previous=db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(prior.document_id);
+    if(prior.invoice_id!==invoiceId||JSON.parse(previous.snapshot).remainingCents!==remainingCents)fail('COMMISSION_CREDIT_KEY_CONFLICT');
+    return previous;
+  }
+  const used=db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM commission_documents WHERE source_id=? AND kind='credit'").get(invoiceId).n;
+  if(desired<used)fail('COMMISSION_CREDIT_EXCEEDS_REDUCTION');
+  return desired===used?null:credit(invoiceId,desired-used,key,remainingCents);
+ }).immediate();}
+ return {accept,readiness,approveSeries,invoice,credit,creditForRemainingGross};
 }

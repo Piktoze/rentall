@@ -54,10 +54,11 @@ async function fixture(payer='platform',options={}){
    amount:p.amount,amount_captured:p.amount,amount_refunded:0,refunded:false,disputed:false,currency:'eur',balance_transaction:'txn_runtime'});}
  return {service,stripe,paid,calls,fault,transfers,refunds,pis,charges};
 }
-async function booking(f){await f.service.registerRecipient(supplier,account.id,'individual');
+async function booking(f,commissionBps){await f.service.registerRecipient(supplier,account.id,'individual');
  const id='RB-synthetic-'+(++seq);d.db.transaction(()=>{
   d.createRentalBookingAtomic({bookingId:id,listingId:'sct-runtime-item',startDate:'2099-01-01',endDate:'2099-01-02',
    quantity:1,status:'pending',customerEmail:customer,customerName:'Synthetic renter',orderValue:100});
+  if(commissionBps!==undefined)d.db.prepare("UPDATE rental_bookings SET pricing_commission_bps=? WHERE booking_id=?").run(commissionBps,id);
   f.service.enrollNewBooking(id,supplier);
  }).immediate();d.updateRentalBookingStatus(id,'confirmed');return id;
 }
@@ -330,4 +331,23 @@ test('cancellation rehearsal settles a partial refund webhook once and holds an 
  await assert.rejects(f.service.transfer(id),{code:'SCT_FINANCIAL_HOLD'});
  assert.equal(f.calls.refund,1);
  assert.equal(f.calls.transfer,0);
+});
+
+for(const bps of [0,500,1000,1500,2000])test(`saved ${bps} bps controls settlement, invoice, credit and full refund`,async()=>{
+ const f=await fixture(),id=await booking(f,bps);
+ const payment=await f.service.createPayment(id);assert.equal(payment.platformFee,bps/100);
+ f.paid(id);await f.service.settle(id);returned(id);
+ await f.service.transfer(id);assert.equal(f.transfers[0].amount,10000-bps);
+ const doc=d.db.prepare("SELECT * FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id);
+ if(bps===0)assert.equal(doc,undefined);
+ else {
+  assert.equal(doc.amount_cents,bps);
+  const credit=f.service.commission.creditForRemainingGross(doc.document_id,5050,'credit-rate-'+id);
+  assert.equal(credit.amount_cents,bps-Math.round(5050*bps/10000));
+  assert.equal(f.service.commission.creditForRemainingGross(doc.document_id,5050,'credit-rate-'+id).number,credit.number);
+ }
+ const refunded=await booking(f,bps);await f.service.createPayment(refunded);f.paid(refunded);await f.service.settle(refunded);
+ await f.service.refund(refunded,10000);
+ assert.equal(f.refunds.at(-1).amount,10000);assert.equal(f.transfers.length,1);
+ assert.equal(d.db.prepare("SELECT count(*) n FROM commission_documents WHERE booking_id=?").get(refunded).n,0);
 });

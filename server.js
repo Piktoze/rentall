@@ -1,3 +1,5 @@
+import {effectivePricingOffer} from './modules/pricing-offers.js';
+import {calculateSupplierPricing} from './modules/pricing-v194.js';
 import {prepareInitialCommissionSeries} from './modules/initial-commission-series.js';
 import {installPricingAdmin} from './modules/pricing-admin.js';
 import EvidencePDFDocument from 'pdfkit';
@@ -2148,7 +2150,8 @@ app.post('/api/admin/sct-commercial/bookings/:id/:action',requireRole('admin'),a
  }catch(err){res.status(409).json({code:err.code||'COMMERCIAL_RECONCILIATION_REQUIRED'});}
 });
 registerPrivacyRequestRoutes(app, db, requireAuth, enqueueTransactionalEmail);
-installPricingAdmin(app,{db,sessionUser,origin:new URL(appUrl).origin});
+const testPricingOffers=commercialRuntime?.mode==='test'&&process.env.NODE_ENV==='test'&&process.env.RENTINORBIT_TEST_PRICING_OFFERS==='true';
+installPricingAdmin(app,{db,sessionUser,origin:new URL(appUrl).origin,allowOffers:testPricingOffers,enqueue:enqueueTransactionalEmail});
 installContractWithdrawal(app,{
  db,sessionUser,booking:getRentalBookingById,agreement:getRentalAgreement,trader:getSupplierTraderDisclosure,
  enqueue:enqueueTransactionalEmail,origin:new URL(appUrl).origin,language:pageLanguage,
@@ -2276,6 +2279,7 @@ function queueBookingStatusEmail(booking,status,{message=''}={}){
 // V139 production transactional email worker. Explicitly disabled unless enabled by deployment config.
 function renderTransactionalEmail(item){
   const key=String(item?.templateKey||''), payload=item?.payload||{};
+  if(key==='supplier_pricing_offer')return '<h1>RentInOrbit kainodaros pasiūlymas</h1><p>Peržiūrėkite galiojimo datas, komisinį ir mėnesinį mokestį.</p><p><a href="'+escapeEmailHtml(payload.url)+'">Peržiūrėti pasiūlymą</a></p>';
   if(key==='contract_withdrawal_receipt'||key==='contract_withdrawal_notice')return withdrawalMail(item);
   if(key==='listing_intake_invite')return '<!doctype html><html lang="lt"><h1>RentInOrbit kvietimas</h1><p><a href="'+escapeEmailHtml(payload.url)+'">Atidaryti RentInOrbit</a></p><p>Nuoroda vienkartinė ir galioja 15 minučių.</p></html>';
   if(key==='private_test_access')return '<!doctype html><html lang="lt"><h1>Privati RentInOrbit TEST prieiga</h1><p>Kodas: <strong>'+escapeEmailHtml(payload.code)+'</strong></p><p>Galioja 10 minučių. Kodo niekam neperduokite.</p></html>';
@@ -3038,7 +3042,7 @@ app.post('/api/payments/create-intent', simpleRateLimit({windowMs:60000,max:20,k
     // An existing Stripe intent must retain the commission agreed when it
     // was created. A supplier plan change must not invalidate an in-flight
     // customer payment or rewrite its original accounting.
-    const storedPricing=booking.stripePaymentIntentId?getBookingPricingSnapshot(db,booking.bookingId):null;
+    const storedPricing=getBookingPricingSnapshot(db,booking.bookingId);
     const currentPricing=calculateBookingPricingForSupplier(db,{supplierEmail:listing?.ownerEmail,bookingAmountCents:amount});
     const pricing=storedPricing||currentPricing;
     if(storedPricing && (
@@ -3392,10 +3396,12 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
       holdMinutes:Number(process.env.BOOKING_HOLD_MINUTES || 30)
     });
     if(commercialRuntime){
-      const pricing=calculateBookingPricingForSupplier(db,{
-        supplierEmail:listingForBooking.ownerEmail,bookingAmountCents:Math.round(authoritativePrice.total*100)
-      });
-      if(pricing.snapshot.planCode!=='STARTER'||pricing.snapshot.commissionBps!==1500||pricing.snapshot.monthlyFeeCents!==0)
+      const bookingAmountCents=Math.round(authoritativePrice.total*100);
+      const owner=testPricingOffers?db.prepare('SELECT user_id FROM app_users WHERE email=? COLLATE NOCASE').get(listingForBooking.ownerEmail):null;
+      const offer=owner?effectivePricingOffer(db,owner.user_id):null;
+      const pricing=offer?{snapshot:calculateSupplierPricing({bookingAmountCents,plan:offer,pricingSource:'accepted_pricing_offer:'+offer.offerId})}:
+        calculateBookingPricingForSupplier(db,{supplierEmail:listingForBooking.ownerEmail,bookingAmountCents});
+      if(!offer&&(pricing.snapshot.planCode!=='STARTER'||pricing.snapshot.commissionBps!==1500||pricing.snapshot.monthlyFeeCents!==0))
         throw Object.assign(Error('Komerciniam paleidimui galimas tik STARTER planas.'),{code:'COMMERCIAL_STARTER_PLAN_REQUIRED'});
       saveBookingPricingSnapshot(db,{bookingId,pricing});
     }

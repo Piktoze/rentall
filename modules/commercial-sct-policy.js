@@ -1,4 +1,5 @@
 // Commercial LIVE policies. Tests use local provider doubles only. No startup I/O.
+import {validCommercialFee} from './commercial-sct-bindings.js';
 import {inspectIsolatedSctRecipientAccount} from './isolated-sct-recipient-account-gate.js';
 export function inspectCommercialRecipient(account,expected,live=true){
  if(account?.livemode!==live)return {blocked:'commercial_recipient_not_live'};
@@ -19,7 +20,7 @@ export function planCommercialPaymentIntent(booking, live=true) {
       !/^acct_[A-Za-z0-9]+$/.test(destination||'') ||
       !/^[A-Za-z0-9-]+$/.test(listingId||'') ||
       !Number.isSafeInteger(amountCents) || amountCents<50 ||
-      !Number.isSafeInteger(feeCents) || feeCents!==Math.round(amountCents*0.15) || feeCents>=amountCents || destination===booking.platformAccount)
+      !validCommercialFee(amountCents,feeCents,booking.commissionBps) || destination===booking.platformAccount)
     return {blocked:'invalid_payment_binding'};
   return {
     idempotencyKey:`booking:${id}:sct-platform-payment:v1`,
@@ -105,8 +106,7 @@ export function verifyCommercialPaymentEvidence(binding,evidence,live=true){
   if(!binding||binding.livemode!==live||!/^RB-[A-Za-z0-9-]+$/.test(binding.id||'')||
      !id(binding.paymentIntentId,'pi_')||!id(binding.destination,'acct_')||
      !Number.isSafeInteger(binding.amountCents)||binding.amountCents<50||
-     !Number.isSafeInteger(binding.feeCents)||binding.feeCents!==Math.round(binding.amountCents*0.15)||
-     binding.feeCents>=binding.amountCents)return {blocked:'invalid_booking_binding'};
+     !validCommercialFee(binding.amountCents,binding.feeCents,binding.commissionBps))return {blocked:'invalid_booking_binding'};
   const {intent,charge,refunds,disputes,transfers,platformTransfers}=evidence||{};
   if(!intent||!charge||!completeList(refunds)||!completeList(disputes)||
      !completeList(transfers)||!completeList(platformTransfers))

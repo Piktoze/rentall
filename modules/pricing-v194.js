@@ -1,4 +1,4 @@
-import {PLATFORM_COST_POLICY} from './platform-cost-policy.js';
+import {calculatePlatformCostSplit,PLATFORM_COST_POLICY} from './platform-cost-policy.js';
 export const DEFAULT_PLAN_CODE='STARTER';
 export const DEFAULT_CURRENCY='EUR';
 export const DEFAULT_COMMISSION_BPS=1500;
@@ -28,7 +28,7 @@ export function calculateSupplierPricing({bookingAmountCents,plan=DEFAULT_STARTE
   const grossCents=normalizeMoneyCents(bookingAmountCents);
   const commissionBps=normalizeCommissionBps(plan?.commissionBps ?? DEFAULT_COMMISSION_BPS);
   const monthlyFeeCents=normalizeMoneyCents(plan?.monthlyFeeCents ?? 0);
-  const commissionAmountCents=Math.round((grossCents*commissionBps)/10000);
+  const {platformCommissionCents:commissionAmountCents}=calculatePlatformCostSplit(grossCents,commissionBps);
   const supplierAmountCents=grossCents-commissionAmountCents;
   if(supplierAmountCents<0) throw new Error('Supplier amount cannot be negative');
   return Object.freeze({

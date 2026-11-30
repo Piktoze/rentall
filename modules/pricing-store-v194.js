@@ -162,6 +162,12 @@ export function calculateBookingPricingForSupplier(db,{supplierUserId=null,suppl
 export function saveBookingPricingSnapshot(db,{bookingId,pricing}={}){
   if(!bookingId) throw new Error('bookingId is required');
   const snap=pricingSnapshot(pricing?.snapshot||pricing);
+  const frozen=db.prepare('SELECT pricing_snapshot_json FROM rental_bookings WHERE booking_id=?').get(String(bookingId));
+  if(frozen?.pricing_snapshot_json){
+    const prior=JSON.parse(frozen.pricing_snapshot_json);
+    if(JSON.stringify(pricingSnapshot(prior))!==JSON.stringify(snap))throw Error('BOOKING_PRICING_IMMUTABLE');
+    return prior;
+  }
   const result=db.prepare(`
     UPDATE rental_bookings
     SET pricing_plan_code=?,
@@ -171,7 +177,7 @@ export function saveBookingPricingSnapshot(db,{bookingId,pricing}={}){
         platform_fee_amount=?,
         supplier_amount=?,
         updated_at=CURRENT_TIMESTAMP
-    WHERE booking_id=?
+    WHERE booking_id=? AND pricing_snapshot_json IS NULL
   `).run(
     snap.planCode,
     snap.commissionBps,

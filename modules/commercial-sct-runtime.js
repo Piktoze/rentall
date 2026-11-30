@@ -5,7 +5,7 @@ import {createCommissionCompletion} from './commission-completion.js';
 import {createCommercialWebhookHandler} from './commercial-sct-webhooks.js';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
-import {assertPlatformCostConfiguration,calculatePlatformCostSplit} from './platform-cost-policy.js';
+import {assertPlatformCostConfiguration,calculatePlatformCostSplit,PLATFORM_COST_POLICY} from './platform-cost-policy.js';
 import {isIsolatedStripeTestClient} from './isolated-stripe-test-client.js';
 import {isCommercialStripeClient} from './commercial-sct-client.js';
 import {installCommercialBindings,reserveCommercialBinding,bindCommercialPaymentIntent,getCommercialBinding} from './commercial-sct-bindings.js';
@@ -55,12 +55,12 @@ async function openRuntime(options,live){
  const account=await stripe.accounts.retrieve();
  if(!live&&(await stripe.balance.retrieve()).livemode!==false)fail('COMMERCIAL_SANDBOX_MODE_MISMATCH');
  if(account.id!==expected||(live&&(account.charges_enabled!==true||account.payouts_enabled!==true||account.details_submitted!==true||account.capabilities?.card_payments!=='active'||account.requirements?.disabled_reason||!Array.isArray(account.requirements?.currently_due)||account.requirements.currently_due.length||!Array.isArray(account.requirements?.past_due)||account.requirements.past_due.length))||(!live&&account.charges_enabled!==true))fail('COMMERCIAL_PLATFORM_NOT_READY');
- assertPlatformCostConfiguration(env);db.pragma('synchronous = FULL');
+ assertPlatformCostConfiguration(env,{checkDefaultCommission:false});db.pragma('synchronous = FULL');
  if(db.pragma('synchronous',{simple:true})!==2)fail('COMMERCIAL_DURABLE_JOURNAL_REQUIRED');
  return createRuntime(options,live);
 }
 function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRefundSettled=()=>{}},live){
- assertPlatformCostConfiguration(env);
+ assertPlatformCostConfiguration(env,{checkDefaultCommission:false});
  const feePayer='platform';
  const mode=live?'live':'test';
  installCommercialBindings(db,mode);
@@ -128,10 +128,18 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(!b||!Number.isFinite(Date.parse(b.created_at))||Math.abs(now()-Date.parse(b.created_at))>30000)fail('COMMERCIAL_FRESH_BOOKING_REQUIRED');
   if(!b||b.status!=='pending'||b.payment_status!=='unpaid'||b.stripe_payment_intent_id||
    Number(b.security_deposit_amount||0)!==0||owned(id))fail('SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED');
-  const cents=Math.round(b.order_value*100),fee=calculatePlatformCostSplit(cents).platformCommissionCents;
+  const cents=Math.round(b.order_value*100);
   if(!Number.isSafeInteger(cents)||cents<50)fail('SCT_INVALID_AMOUNT');
+  const commissionBps=b.pricing_commission_bps??PLATFORM_COST_POLICY.commissionBps;
+  const {platformCommissionCents:fee,supplierCents}=calculatePlatformCostSplit(cents,commissionBps);
+  if(b.pricing_snapshot_json){
+   const price=JSON.parse(b.pricing_snapshot_json);
+   if(price.commissionBps!==commissionBps||price.bookingAmountCents!==cents||price.commissionAmountCents!==fee||
+      price.supplierAmountCents!==supplierCents||price.currency!=='EUR'||price.providerCostBearer!=='platform')
+    fail('COMMERCIAL_BOOKING_PRICING_MISMATCH');
+  }
   const reserved=reserveCommercialBinding(db,{id,listingId:b.listing_id,amountCents:cents,
-   feeCents:fee,destination:r.account_id,livemode:live,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID},mode);
+   feeCents:fee,commissionBps,destination:r.account_id,livemode:live,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID},mode);
   if(reserved.blocked||reserved.alreadyExists)fail('SCT_BINDING_CONFLICT');
   db.prepare('INSERT INTO commercial_sct_enrollments(booking_id,fee_payer,deadline_ms) VALUES(?,?,?)')
    .run(id,feePayer,now()+90*86400000);
@@ -229,7 +237,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  async function transfer(id){
   validateLocal(id,'transfer');const c=cancellation(id),b=binding(id);
-  const split=c?previewCancellationSplit(b.amountCents,c.refund_cents):null;
+  const split=c?previewCancellationSplit(b.amountCents,c.refund_cents,b.commissionBps):null;
   if(split&&!split.retainedCents)fail('SCT_CANCELLATION_NO_RETAINED_AMOUNT');
   const refundCommand=c?.refund_cents?command(id,'refund'):null;
   if(c?.refund_cents&&refundCommand?.status!=='done')fail('SCT_REFUND_NOT_SETTLED');
@@ -280,7 +288,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     stripe_refund_id=?,refund_amount=?,platform_fee_amount=0,supplier_amount=0,payout_status='cancelled',payout_amount=0 WHERE booking_id=?`)
     .run(object.id,object.amount/100,id);
    if(kind==='refund'&&cancellation(id)){
-    const split=previewCancellationSplit(binding(id).amountCents,object.amount);
+    const split=previewCancellationSplit(binding(id).amountCents,object.amount,binding(id).commissionBps);
     db.prepare("UPDATE rental_bookings SET platform_fee_amount=?,supplier_amount=?,payout_status=? WHERE booking_id=?")
      .run(split.platformCommissionCents/100,split.supplierCents/100,split.retainedCents?'not_ready':'cancelled',id);
    }
@@ -292,7 +300,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   validateLocal(id,'refund');const b=binding(id);
   if(rehearsal&&Number(row(id).security_deposit_amount||0)!==0)fail('SCT_CANCELLATION_NOT_READY');
   if(row(id).payment_status!=='paid'||(!rehearsal&&amountCents!==b.amountCents))fail('SCT_FULL_REFUND_ONLY');
-  const split=rehearsal?previewCancellationSplit(b.amountCents,amountCents):null;
+  const split=rehearsal?previewCancellationSplit(b.amountCents,amountCents,b.commissionBps):null;
   const p=await proof(id),payload={charge:p.chargeId,amount:amountCents,reason:'requested_by_customer',
    metadata:{platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,costPolicy:'sct-a-15-85-v1',bookingId:id,paymentIntentId:b.paymentIntentId,purpose:amountCents===b.amountCents?'sct_rental_full_refund':'sct_rental_partial_refund'}};
   const key=db.transaction(()=>{
@@ -374,7 +382,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    if(plan.blocked||JSON.stringify(plan.paymentIntent)!==c.payload_json)fail('COMMERCIAL_RETRY_SNAPSHOT_CHANGED');
   }else{
    const cancel=cancellation(id);
-   const split=cancel?previewCancellationSplit(b.amountCents,cancel.refund_cents):null;
+   const split=cancel?previewCancellationSplit(b.amountCents,cancel.refund_cents,b.commissionBps):null;
    const settledRefund=kind==='transfer'&&split?.refundCents?command(id,'refund'):null;
    if(kind==='transfer'&&split?.refundCents&&settledRefund?.status!=='done')fail('SCT_REFUND_NOT_SETTLED');
    const p=await proof(id,settledRefund?{id:settledRefund.provider_id,amount:split.refundCents}:undefined);
