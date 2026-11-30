@@ -380,6 +380,11 @@ if(publicListingIntake){
      !['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].every(key=>process.env[key]?.trim())){
     throw Error('PUBLIC_LISTING_INTAKE_OPERATOR_NOT_READY');
   }
+  const synthetic = db.prepare(`SELECT listing_id,owner_email FROM rental_listings
+    WHERE listing_id=? AND lifecycle_status!='archived'`).get('synthetic-launch-26351624-c409-4ce9-b60b-383e1a9d2e54');
+  if(synthetic && !archiveOwnerRentalListing(synthetic.listing_id,synthetic.owner_email)){
+    throw Error('PUBLIC_LISTING_INTAKE_SYNTHETIC_ARCHIVE_FAILED');
+  }
   if(listPublicRentalListings().some(listing=>String(listing.id).startsWith('synthetic-launch-'))){
     throw Error('PUBLIC_LISTING_INTAKE_SYNTHETIC_LISTING_VISIBLE');
   }

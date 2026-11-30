@@ -12,11 +12,10 @@ const connectEvents = new Set([
 export function liveWebhookPreflight(env) {
   if (env.RENTINORBIT_LIVE_WEBHOOK_PREFLIGHT !== 'true') return null;
   if (env.RENTINORBIT_STAGING !== 'true' || env.RENTINORBIT_LISTING_INTAKE_ONLY !== 'true' ||
-      env.RENTINORBIT_PUBLIC_LISTING_INTAKE === 'true' ||
       env.COMMERCIAL_SCT_RUNTIME_ENABLED !== 'false' ||
       env.CONNECT_ONBOARDING_ONLY_ENABLED !== 'false' ||
       env.COMMISSION_ISSUANCE_ENABLED !== 'false') {
-    throw Error('LIVE_WEBHOOK_PREFLIGHT_REQUIRES_PRIVATE_INTAKE');
+    throw Error('LIVE_WEBHOOK_PREFLIGHT_REQUIRES_NONFINANCIAL_INTAKE');
   }
   const platform = env.STRIPE_LIVE_PREFLIGHT_PLATFORM_SECRET;
   const connect = env.STRIPE_LIVE_PREFLIGHT_CONNECT_SECRET;

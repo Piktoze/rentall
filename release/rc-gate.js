@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 // Railway provides runtime variables to builds. Keep intake activation and its
 // bootstrap credential out of every build-time test and provider probe.
 process.env.RENTINORBIT_LISTING_INTAKE_ONLY='false';
+delete process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE;
 delete process.env.RENTINORBIT_LIVE_WEBHOOK_PREFLIGHT;
 delete process.env.STRIPE_LIVE_PREFLIGHT_PLATFORM_SECRET;
 delete process.env.STRIPE_LIVE_PREFLIGHT_CONNECT_SECRET;
