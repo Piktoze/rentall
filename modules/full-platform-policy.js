@@ -88,8 +88,8 @@ export function fullPlatformPolicy(page,{key,lang='lt',env=process.env}={}){
   ]]);
  }
  if(key==='cookies')result.sections.push(['Stripe mokėjimų ir nuomotojo prijungimo aplinka',[
-  'Atvėrus mokėjimo formą, Stripe gali naudoti laikinas naršyklės saugyklas ir siųsti techninius duomenis Stripe infrastruktūrai. Izoliuotoje TEST mokėjimo formoje Stripe kadras naudojo sesijos saugyklą. Šios technologijos susijusios su mokėjimo formos pateikimu, saugumu ir sukčiavimo prevencija.',
-  'Pasirinkus nuomotojo išmokų paskyros prijungimą, atidaromas atskiras Stripe Connect puslapis. Jame taikomos Stripe privatumo ir slapukų sąlygos. Stripe puslapis gali naudoti savus ir kitų paslaugų teikėjų slapukus, saugyklas bei tinklo užklausas.'
+  'Atvėrus mokėjimo formą, Stripe gali naudoti laikinas naršyklės saugyklas ir siųsti techninius duomenis Stripe infrastruktūrai. Autentifikuotoje TEST mokėjimo formoje Stripe kadras naudojo sesijos saugyklą, o Stripe pasitelkta hCaptcha apsauga nuo automatizuotų užklausų siuntė technines užklausas ir naudojo saugumo slapuką. Šios technologijos susijusios su mokėjimo formos pateikimu, saugumu ir sukčiavimo prevencija.',
+  'Pasirinkus nuomotojo išmokų paskyros prijungimą, atidaromas atskiras Stripe Connect puslapis. Jame taikomos Stripe privatumo ir slapukų sąlygos. Autentifikuotoje TEST sesijoje Stripe Connect naudojo vietinę saugyklą, Stripe slapukus ir hCaptcha saugumo slapuką bei tinklo užklausas.'
  ]]);
  result.sections.unshift(...shared);return result;
 }
