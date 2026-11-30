@@ -2013,6 +2013,16 @@ app.post('/api/supplier/account-risk-consent',requireRole('supplier'),(req,res)=
   res.json({accepted:true});
 });
 
+// The Railway mail probe exercises the same enqueue path on a loopback-only
+// server, with a disposable store and two addresses in the approved test inbox.
+function registrationMailProbeRecipient(email){
+  const run=process.env.RENTINORBIT_REGISTRATION_MAIL_PROBE_ID;
+  return process.env.NODE_ENV==='test'&&process.env.STRIPE_MODE==='test'&&
+    runtimeConfig.host==='127.0.0.1'&&/^[a-f0-9]{32}$/.test(run||'')&&
+    db.name===process.env.DB_PATH&&/[/]rio-notification-[A-Za-z0-9]+[/]probe[.]sqlite$/.test(db.name)&&
+    ['supplier','customer'].some(role=>email===`blizgut+rio-${run.slice(0,12)}-${role}@gmail.com`);
+}
+
 app.post('/api/auth/register', simpleRateLimit({windowMs:15*60*1000,max:12,keyPrefix:'auth-register'}), async (req,res)=>{
   try{
     const {email,password,displayName=null,businessName=null,country=null,city=null,role='supplier'}=req.body||{};
@@ -2029,7 +2039,7 @@ app.post('/api/auth/register', simpleRateLimit({windowMs:15*60*1000,max:12,keyPr
     user=await privateTestOwnerSetup(req,user);
     if(safeRole==='supplier') ensureSupplierOnboarding(user.email,{active:true});
     if(listingIntakeOnly&&safeRole==='supplier'){try{enqueueTransactionalEmail({recipient:user.email,templateKey:'listing_intake_welcome',subject:'Sveiki prisijungę prie RentInOrbit',dedupeKey:'listing-intake-welcome:'+user.userId});}catch{console.warn(JSON.stringify({type:'listing_intake_welcome_queue_failed'}));}}
-    if(commercialRuntime&&!listingIntakeOnly){try{enqueueTransactionalEmail({recipient:user.email,templateKey:'commercial_registration_welcome',subject:'Sveiki prisijungę prie RentInOrbit',dedupeKey:'commercial-registration-welcome:'+user.userId,payload:{role:safeRole}});}catch{console.warn(JSON.stringify({type:'commercial_registration_welcome_queue_failed'}));}}
+    if(!listingIntakeOnly&&(commercialRuntime||registrationMailProbeRecipient(user.email))){try{enqueueTransactionalEmail({recipient:user.email,templateKey:'commercial_registration_welcome',subject:'Sveiki prisijungę prie RentInOrbit',dedupeKey:'commercial-registration-welcome:'+user.userId,payload:{role:safeRole}});}catch{console.warn(JSON.stringify({type:'commercial_registration_welcome_queue_failed'}));}}
     const session=createAppSession(user.userId);
     setSessionCookie(res,session.token);
     res.json({user});
