@@ -173,3 +173,8 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - #36971: Zoho Mail rado ankstesnį 11-18 atsakymą dėl pasirašymo. Gmail rasti 11-29 paklausimas ir 11-30 priminimas, atsakymo dėl rekvizitų nėra. Galioja ankstesnė DPA aprėpties išvada: papildomo laiško nereikia, jei Zoho Mail paskyrą apima to paties kliento paslaugų sutartis.
 - Sintetinis gręžtuvas nuomotojo sąsajoje rodytas kaip laukiantis, paieškoje nerodomas. Inicijuotas archyvavimas, tačiau dėl naršyklės ryšio sutrikimo galutinė būsena nepatvirtinta.
 - Komercinis paleidimas NO-GO iki parengto LIVE gavėjo ir pasirašyto webhook pristatymo, pirmojo sutikusio nuomotojo Connect patikros bei patvirtinto realaus ciklo su banko įskaitymo ir automatinės sąskaitos pristatymo įrodymais. Ankstesni Sandbox grandinės įrodymai galioja. Viešos prieigos bei finansinių operacijų aktyvavimas dar neatliktas.
+
+### LIVE webhook priėmimo parengtis
+
+- Pridėtas atskiras parašų patikros kelias privačiam staging skelbimų režimui. Jis be Stripe API rakto tikrina dviejų paskirčių atskirus parašus, LIVE režimą ir įvykių šaltinius. Katalogo prieigos, rezervacijų, pervedimų ir sąskaitų vartų nekeičia. 7 tikslinės sintetinės patikros praėjo; realus Stripe pristatymas dar nepatvirtintas.
+- Sintetinio skelbimo būsenos nuskaitymas po archyvavimo bandymo nutrūko. Sutartinio Zoho Mail kliento papildomi įrodymai dar nepatvirtinti.

@@ -38,6 +38,7 @@ import {invoiceIssuerPlan} from './modules/invoice-issuer-plan.js';
 import {operatorTaxProfile} from './modules/operator-tax-profile.js';
 import {renderTestInvoicePdf,invoiceOperatorProfile,renderTestInvoiceEmailPreview,renderRentalTransactionConfirmationPdf} from './modules/accounting-sf-v286.js';
 import Stripe from 'stripe';
+import {liveWebhookPreflight} from './modules/live-webhook-preflight.js';
 import crypto from 'crypto';
 import {
   beginWebhookEvent,
@@ -242,6 +243,12 @@ app.use((req,res,next)=>{
   if(privateTestRequested()&&host==='rentall-staging.up.railway.app'&&req.method==='GET'&&req.path!=='/healthz'&&!req.path.startsWith('/api/'))return res.redirect(308,'https://rentinorbit.com'+req.originalUrl);
   next();
 });
+
+const webhookPreflight = liveWebhookPreflight(process.env);
+if (webhookPreflight) {
+  // Deliveries are signature-checked before private access; this handler never settles transactions.
+  app.post('/api/stripe/webhook', express.raw({type:'application/json', limit:'256kb'}), webhookPreflight);
+}
 
 app.use(listingIntakeAccess(process.env,{send:deliverTransactionalEmail,limit:simpleRateLimit({windowMs:600000,max:20,keyPrefix:'listing-invite'})}));
 
