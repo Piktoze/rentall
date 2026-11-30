@@ -1,3 +1,4 @@
+import {confirmSupplierDialog} from './supplier-consent-fixture.js';
 import {test,expect} from '@playwright/test';
 test.describe.configure({retries:0}); // Mutating journey: never replay half-completed fixtures.
 // Real isolated server + two cookie jars. No provider mocks at browser routing,
@@ -77,6 +78,10 @@ for(const width of [1280,390])test(`two accounts ${width}px: new checkout, suppl
   await supplier.goto(`/?view=supplier-bookings&booking=${id}`);
   const confirmation=supplier.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/api/rentals/bookings/${id}/status`));
   await supplier.locator('#supplierOrderActions .backend-status-action[data-status="confirmed"]').click();
+  if(await (await supplier.request.get('/api/supplier/account-risk-status')).json().then(status=>!status.accepted)){
+   await confirmSupplierDialog(supplier,'Nuomotojo atsakomybės patvirtinimas');
+  }
+  await confirmSupplierDialog(supplier,'Patvirtinti nuomos užklausą','Patvirtinti rezervaciją');
   const confirmed=await confirmation;expect(confirmed.ok()).toBeTruthy();expect((await confirmed.json()).booking.status).toBe('confirmed');
   await renter.goto(`/?view=my-bookings&booking=${id}`);const card=renter.locator(`.customer-booking-card[data-booking-id="${id}"]`);
   await expect(card).toHaveAttribute('data-booking-status','confirmed');await expect(card.locator('.v231-pay-booking')).toBeVisible();
@@ -86,5 +91,5 @@ for(const width of [1280,390])test(`two accounts ${width}px: new checkout, suppl
   await expect.poll(async()=>{const r=await renter.request.get('/api/customer/bookings');return (await r.json()).bookings?.find(x=>x.bookingId===id)?.status}).toBe('cancelled');
   const final=(await (await renter.request.get('/api/customer/bookings')).json()).bookings.find(x=>x.bookingId===id);
   expect(Number(final.refundAmount||0)).toBe(0);expect(final.stripePaymentIntentId||null).toBeNull();
- }finally{await rc.close();await sc.close();}
+ }finally{await Promise.allSettled([rc.close(),sc.close()]);}
 });

@@ -29,10 +29,13 @@ try{
  const root=await req('/');assert.equal(root.status,200);assert.ok(root.headers.get('content-security-policy').includes('https://connect.stripe.com'));
  const rootHtml=await root.text();assert.ok(rootHtml.includes('Privatus TEST'));assert.ok(rootHtml.includes('Užbaigti Stripe TEST sąlygas'));
  assert.equal((await req('/__test-access/stripe-recipient',{method:'POST',body:{}})).status,503);
- const registration=await req('/api/auth/register',{method:'POST',body:{email:'owner@example.test',password:'Synthetic-password-123456',displayName:'Synthetic owner',termsAccepted:true,role:'admin'}});assert.equal(registration.status,200,await registration.clone().text());assert.equal((await registration.json()).user.role,'admin');
+ const termsResponse=await req('/api/supplier/account-risk-terms');assert.equal(termsResponse.status,200);
+ const terms=await termsResponse.json();
+ const supplierAccountRisk={version:terms.version,answers:terms.statements.map(()=>true)};
+ const registration=await req('/api/auth/register',{method:'POST',body:{email:'owner@example.test',password:'Synthetic-password-123456',displayName:'Synthetic owner',termsAccepted:true,role:'admin',supplierAccountRisk}});assert.equal(registration.status,200,await registration.clone().text());assert.equal((await registration.json()).user.role,'admin');
  const session=registration.headers.get('set-cookie');assert.ok(session.includes('Secure'));assert.ok(!session.includes('Domain='));cookie+='; '+session.split(';')[0];
  assert.equal((await (await req('/api/auth/me')).json()).user.role,'admin');
- const normal=await req('/api/auth/register',{method:'POST',body:{email:'renter@example.test',password:'Synthetic-password-123456',termsAccepted:true,role:'admin'}});assert.equal(normal.status,200);assert.equal((await normal.json()).user.role,'supplier');
+ const normal=await req('/api/auth/register',{method:'POST',body:{email:'renter@example.test',password:'Synthetic-password-123456',termsAccepted:true,role:'admin',supplierAccountRisk}});assert.equal(normal.status,200);assert.equal((await normal.json()).user.role,'supplier');
  assert.equal((await req('/api/listings')).status,200);assert.equal((await req('/app.js')).status,200);
  const readiness=await (await req('/api/readiness')).json();assert.equal(readiness.database.persistent,true);
  assert.equal((await req('/api/auth/forgot-password',{method:'POST',body:{email:'owner@example.test'}})).status,202);

@@ -13,8 +13,12 @@ export async function prepareIssuedPreviewProxy({mailPath}){
  const code=JSON.parse(fs.readFileSync(mailPath)).html.match(/<strong>(\d{8})<\/strong>/)[1];
  const verified=await request('/__test-access/verify',{challenge:challenge.challenge,code});if(verified.status!==200)throw Error('PRIVATE_FIXTURE_GATE_FAILED');
  const cookie=verified.headers.get('set-cookie').split(';')[0],owners=[];
+ const termsResponse=await fetch(origin+'/api/supplier/account-risk-terms',{headers:{cookie}});
+ if(!termsResponse.ok)throw Error('PRELOADED_FIXTURE_RISK_TERMS_UNAVAILABLE');
+ const terms=await termsResponse.json();
+ const supplierAccountRisk={version:terms.version,answers:terms.statements.map(()=>true)};
  for(const width of [1280,390])for(const role of ['owner','other']){
-  const r=await request('/api/auth/register',{email:`issued-${role}-${width}@example.test`,password:'SyntheticIssued123!',role:'supplier',termsAccepted:true},cookie);
+  const r=await request('/api/auth/register',{email:`issued-${role}-${width}@example.test`,password:'SyntheticIssued123!',role:'supplier',termsAccepted:true,supplierAccountRisk},cookie);
   if(!r.ok)throw Error('PRELOADED_FIXTURE_ACCOUNT_FAILED');const {user}=await r.json();if(role==='owner')owners.push(user);
  }
  const archive=prepareIssuedArchive(owners),app=express();

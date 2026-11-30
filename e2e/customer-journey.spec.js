@@ -1,3 +1,4 @@
+import {supplierConsent,confirmSupplierDialog} from './supplier-consent-fixture.js';
 import {test,expect} from '@playwright/test';
 
 test.describe('RentInOrbit customer journey',()=>{
@@ -96,7 +97,7 @@ test.describe('RentInOrbit customer journey',()=>{
    const email=`supplier-${Date.now()}@rentinorbit.test`;
    const password='demo12345';
    const registration=await request.post('/api/auth/register',{
-     data:{email,password,role:'supplier',displayName:'E2E Supplier',businessName:'E2E Rentals',termsAccepted:true}
+     data:{email,password,role:'supplier',displayName:'E2E Supplier',businessName:'E2E Rentals',termsAccepted:true,supplierAccountRisk:await supplierConsent(request)}
    });
    expect(registration.ok()).toBeTruthy();
    await page.goto('/');
@@ -189,7 +190,9 @@ for(const width of [1280,390])test(`supplier ${width}px registers and submits ph
  await page.locator('#regEmail').fill(email);await page.locator('#regArea').fill('Klaipėda');
  await page.locator('#regPassword').fill(password);await page.locator('#regTerms').check();
  const registered=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/auth/register'));
- await page.locator('#supplierRegisterForm button[type="submit"]').click();expect((await registered).ok()).toBeTruthy();
+ await page.locator('#supplierRegisterForm button[type="submit"]').click();
+ await confirmSupplierDialog(page,'Nuomotojo atsakomybės patvirtinimas');
+ expect((await registered).ok()).toBeTruthy();
  await expect(page.locator('#supplier-dashboard')).toHaveClass(/unlocked/);
  if(width<700){await page.locator('[data-v120-mobile="account"]').click();await page.locator('#supplierActionDrawer [data-supplier-action="add"]').click();}
  else{await page.locator('#openListingFormBtn').click();}
@@ -204,7 +207,9 @@ for(const width of [1280,390])test(`supplier ${width}px registers and submits ph
  await page.locator('#listingPhotos').setInputFiles(images.map((data,i)=>({name:`synthetic-${i}.png`,mimeType:'image/png',buffer:Buffer.from(data,'base64')})));
  await expect(page.locator('#listingPhotoPreview img')).toHaveCount(2);
  const submitted=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/supplier/listings'));
- await page.locator('#listingForm button[type="submit"]').click();const response=await submitted;
+ await page.locator('#listingForm button[type="submit"]').click();
+ await confirmSupplierDialog(page,'Atsakomybė už nuomojamą daiktą');
+ const response=await submitted;
  expect(await response.text()).not.toContain('error');expect(response.ok()).toBeTruthy();
  const item=(await response.json()).listing;
  await expect(page.locator('#listingModal')).not.toHaveClass(/open/);

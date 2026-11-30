@@ -1,3 +1,4 @@
+import {supplierConsent} from './supplier-consent-fixture.js';
 import {test,expect} from '@playwright/test';import fs from 'node:fs';import path from 'node:path';
 let gateCookie;
 // Obtain one real OTP gate session; independent contexts then have separate app identities.
@@ -16,7 +17,7 @@ for(const width of [1280,390])test(`own order invoice and credit, empty state an
  const other=await browser.newContext({baseURL:'https://rentinorbit.test:34443',ignoreHTTPSErrors:true,extraHTTPHeaders:{Origin:'https://rentinorbit.test:34443'},viewport:{width,height:900}});
  const guest=await browser.newContext({baseURL:'https://rentinorbit.test:34443',ignoreHTTPSErrors:true,extraHTTPHeaders:{Origin:'https://rentinorbit.test:34443'},viewport:{width,height:900}});
  try{
-  for(const [context,role] of [[owner,'owner'],[other,'other']]){await context.addCookies([gateCookie]);const registration=await context.request.post('/api/auth/register',{data:{email:`docs-${role}-${width}@example.test`,password:'SyntheticDocuments123!',role:'supplier',termsAccepted:true}});expect(registration.ok()).toBeTruthy();}
+  for(const [context,role] of [[owner,'owner'],[other,'other']]){await context.addCookies([gateCookie]);const registration=await context.request.post('/api/auth/register',{data:{email:`docs-${role}-${width}@example.test`,password:'SyntheticDocuments123!',role:'supplier',termsAccepted:true,supplierAccountRisk:await supplierConsent(context.request)}});expect(registration.ok()).toBeTruthy();}
   await guest.addCookies([gateCookie]); // Private gate passed, still no app login.
   const page=await owner.newPage(),otherPage=await other.newPage();await page.goto('/?view=supplier-payouts');await otherPage.goto('/?view=supplier-payouts');
   const section=page.locator('#rioOwnedCommissionDocuments'),otherSection=otherPage.locator('#rioOwnedCommissionDocuments');
