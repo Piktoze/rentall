@@ -42,7 +42,7 @@ async function main(){
    INSERT INTO app_users VALUES('sandbox-supplier','supplier@example.test');
    INSERT INTO rental_listings VALUES('sandbox-listing','supplier@example.test');
   `);
-  const commission=createCommissionCompletion({db,env:{NODE_ENV:'test',COMMISSION_CANCELLATION_REHEARSAL:'true',COMMISSION_ISSUANCE_ENABLED:'true'}});
+  const commission=createCommissionCompletion({db,env:{NODE_ENV:'test',COMMERCIAL_CANCELLATION_REHEARSAL:'true',COMMISSION_ISSUANCE_ENABLED:'true'}});
   commission.approveSeries(commissionSeriesYear(new Date()),{unused:true});
 
   for(const [refundCents,shareCents,feeCents] of [[7500,2125,375],[5000,4250,750],[0,8500,1500]]){
