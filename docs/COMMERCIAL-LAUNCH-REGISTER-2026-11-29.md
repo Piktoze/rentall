@@ -93,3 +93,15 @@ Railway `b5b8d8ef-34ad-4847-bed0-3f4d00570f1b`, commit `4251bf0`. Prieš mokėji
 ### Autentifikuota Stripe Sandbox privatumo patikra
 
 Railway staging diegimo `6f0f0eba-0e83-4b45-a7c1-73ef31836d5d` build įrodymas `stripe_browser_privacy: PASS`, commit `871d6ac`. Paskyra `acct_1UT4JCLM72MR015z`, sintetinis gavėjas `acct_1UdAsYLM72k4RDTw`. Atskira SQLite laikinoje saugykloje, dvi sintetinės autentifikuotos rolės, Chromium 1280 px ir iPhone 13 emuliacija. Prieš atidarant formą abiejose rolėse užfiksuota tik esama Leaflet užklausa į unpkg.com. Po mokėjimo formos atidarymo matyti Stripe / hCaptcha užklausos, hCaptcha `__cf_bm` slapukas ir `m.stripe.network` sesijos saugykla. Po autentifikuotos nuomotojo užklausos atidarytas tikras Stripe Connect puslapis, atsakymo antraštė `no-store`; stebėti Stripe ir hCaptcha slapukai bei Connect `error-limiter` vietinės saugyklos raktas. Užfiksuoti tik domenai ir raktų pavadinimai. Du Stripe PaymentIntent liko `requires_payment_method`; mokėjimų patvirtinimų, grąžinimų ir pervedimų nebuvo. Zondas po patikros išjungtas. LT slapukų dokumente aprašyta Stripe naudojama hCaptcha technologija.
+
+### Galutinio komercinio priėmimo vartai
+
+- Vienos rezervacijos Sandbox ciklas atviras. Esamas `sct-test-runtime` palaiko Stripe TEST mokėjimo ir pervedimo procesą, tačiau abiejų šalių grąžinimo priėmimo maršrutai reikalauja `commercialRuntime`, o automatinis komisinis rezervuojamas šio runtime pervedimo transakcijoje. Dabartinė komercinė vykdyklė reikalauja LIVE rakto, LIVE Stripe objektų ir LIVE susiejimų. Stripe TEST režime ši vykdymo grandinė per įprastus sistemos maršrutus nepasiekiama. Ciklo įrodymui reikalinga atskira komercinė Sandbox vykdyklė, kuri naudoja tas pačias taisykles su griežtai patvirtintu TEST raktu ir viena patvirtinta Sandbox paskyra, izoliuota laikina SQLite, `TEST-RIO` serija ir faktiniu pasirašytu TEST webhook. Šioje patikroje finansinės operacijos nevykdytos.
+- Zoho Mail dėžutės paieškoje pagal #36971 rastas 2026-11-18 atsakymas apie DPA pasirašymo inicijavimą. Prijungtoje Gmail dėžutėje rastas 2026-11-29 išsiųstas paklausimas dėl sutartinio kliento. Naujas kliento rekvizitų patvirtinimas nerastas. Pasirašyto DPA būsena užfiksuota 4 punkte.
+
+**Aktyvavimo seka, gavus likusius įrodymus ir leidimus**
+
+1. Užbaigti vienos rezervacijos Sandbox ciklą ir užfiksuoti Zoho sutartinio kliento išvadą. Pasirašytos sutarties nekartoti.
+2. Operatorė patvirtina komercinių atšaukimų taikymą pagal privalomas vartotojų teises ir likučio apskaitos kvalifikavimą. Dalinio atsiskaitymo LIVE konfigūravimui reikia atskiro leidimo ir patikrinto mechanizmo. Atskirai patvirtinti komisinio dokumentų išdavimą ir realios serijos pradžią.
+3. Operatorė pasirenka pirmą nuomotoją ir leidžia privatų LIVE Connect etapą. Nuomotojas pats pateikia tapatybės ir banko duomenis. Tada, gavus leidimą, parengiamos atskiros platformos ir Connect LIVE webhook paskirtys, patikrinami parašas ir pristatymas.
+4. Operatorė atskirai leidžia ribotą pirmos rezervacijos LIVE mokėjimą bei pervedimą, po kurio patvirtinamas banko gavimas. Vieša prieiga įjungiama tik po sėkmingo privataus priėmimo ir aiškaus operatorės leidimo.
