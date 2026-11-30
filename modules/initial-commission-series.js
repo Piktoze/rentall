@@ -3,7 +3,7 @@ import {inspectListingIntakeStorage} from './listing-intake-storage.js';
 
 export function prepareInitialCommissionSeries({db,env,now=new Date(),inspect=inspectListingIntakeStorage}){
  const approvedYear=env.RENTINORBIT_APPROVED_INITIAL_SERIES_YEAR;
- if(!approvedYear)return null;
+ if(!approvedYear||(!env.RENTINORBIT_LISTING_INTAKE_ONLY&&env.NODE_ENV!=='test')||env.RENTINORBIT_LISTING_INTAKE_ONLY==='false')return null;
  const storage=inspect(env);
  const year=commissionSeriesYear(now);
  if(approvedYear!==String(year)||db.name!==storage.db)throw Error('INITIAL_SERIES_BINDING_MISMATCH');
