@@ -6575,15 +6575,23 @@ async function loadSupplierInventoryV94(){
     // Archived records remain in the audit database, not in active inventory.
     v94SupplierListings=(Array.isArray(data.listings)?data.listings:[])
       .filter(l=>!['archived','deleted'].includes(String(l.lifecycleStatus||'').toLowerCase()) && String(l.moderationStatus||'active')!=='paused');
-    const units=v94SupplierListings.reduce((n,l)=>n+Math.max(0,Number(l.quantity||0)),0);
-    const capacity=v94SupplierListings.reduce((n,l)=>n+Math.max(0,Number(l.quantity||0))*Math.max(0,Number(l.priceDay||0)),0);
-    const avg=v94SupplierListings.length?v94SupplierListings.reduce((n,l)=>n+Math.max(0,Number(l.priceDay||0)),0)/v94SupplierListings.length:0;
+    const activeListings=v94SupplierListings.filter(l=>l.reviewStatus==='approved'&&l.active!==false&&
+      (l.lifecycleStatus||'active')==='active'&&(l.moderationStatus||'active')==='active');
+    const units=activeListings.reduce((n,l)=>n+Math.max(0,Number(l.quantity||0)),0);
+    const capacity=activeListings.reduce((n,l)=>n+Math.max(0,Number(l.quantity||0))*Math.max(0,Number(l.priceDay||0)),0);
+    const avg=activeListings.length?activeListings.reduce((n,l)=>n+Math.max(0,Number(l.priceDay||0)),0)/activeListings.length:0;
     const set=(id,v)=>{const el=document.getElementById(id);if(el)el.textContent=v};
-    set('v94ListingCount',String(v94SupplierListings.length));set('v94UnitCount',String(units));
+    set('v94ListingCount',String(activeListings.length));set('v94UnitCount',String(units));
     set('v94AvgRate',money(avg));set('v94DailyCapacity',money(capacity));
-    window.dispatchEvent(new CustomEvent('rentinorbit:supplier-inventory',{detail:{listings:v94SupplierListings.map(l=>({id:l.id,title:l.title,status:l.status,active:l.active,quantity:Number(l.quantity||0),priceDay:Number(l.priceDay||0)}))}}));
+    const activeIds=new Set(activeListings.map(l=>l.id));
+    window.dispatchEvent(new CustomEvent('rentinorbit:supplier-inventory',{detail:{listings:v94SupplierListings.map(l=>({id:l.id,title:l.title,status:l.status,active:activeIds.has(l.id),quantity:Number(l.quantity||0),priceDay:Number(l.priceDay||0)}))}}));
+    const categoryKeys=new Map(Array.from(document.getElementById('listingCategory')?.options||[],option=>[option.value,option.dataset.i18nText]));
+    const categoryLabel=category=>{
+      const key=categoryKeys.get(category);
+      return key?`<small data-i18n-text="${escapeHtml(key)}">${escapeHtml(uiText(key))}</small>`:`<small>${escapeHtml(category||'')}</small>`;
+    };
     body.innerHTML=v94SupplierListings.map(l=>`<tr data-inventory-listing="${escapeHtml(l.id)}">
-      <td><b>${escapeHtml(l.title||'Nuomojamas daiktas')}</b><small>${escapeHtml(l.category||'')}</small><small>${escapeHtml(({pending_review:'Laukia patvirtinimo',approved:'Patvirtintas',rejected:'Atmestas'})[l.reviewStatus]||'Laukia patvirtinimo')}</small>${l.reviewReason?'<small>'+escapeHtml(l.reviewReason)+'</small>':''}<small class="rio-review-next-step">${l.reviewStatus==='rejected'?'Pataisyk nurodytus trūkumus ir pateik skelbimą peržiūrai iš naujo.':l.reviewStatus==='approved'?'Skelbimas patvirtintas. Pakeitimai bus peržiūrėti iš naujo.':'Skelbimas paieškoje nerodomas. Palauk administratoriaus sprendimo.'}</small>${l.reviewStatus==='approved'&&l.listingRiskReconfirmationRequired===true?'<small class="rio-review-next-step" role="status"><strong>Reikia patvirtinti atsakomybės sąlygas.</strong> Redaguokite skelbimą, patvirtinkite visus atsakomybės teiginius ir pateikite peržiūrai iš naujo. Iki patvirtinimo naujos komercinės rezervacijos negalimos.</small>':''}</td>
+      <td><b>${escapeHtml(l.title||'Nuomojamas daiktas')}</b>${categoryLabel(l.category)}<small>${escapeHtml(({pending_review:'Laukia patvirtinimo',approved:'Patvirtintas',rejected:'Atmestas'})[l.reviewStatus]||'Laukia patvirtinimo')}</small>${l.reviewReason?'<small>'+escapeHtml(l.reviewReason)+'</small>':''}<small class="rio-review-next-step">${l.reviewStatus==='rejected'?'Pataisyk nurodytus trūkumus ir pateik skelbimą peržiūrai iš naujo.':l.reviewStatus==='approved'?'Skelbimas patvirtintas. Pakeitimai bus peržiūrėti iš naujo.':'Skelbimas paieškoje nerodomas. Palauk administratoriaus sprendimo.'}</small>${l.reviewStatus==='approved'&&l.listingRiskReconfirmationRequired===true?'<small class="rio-review-next-step" role="status"><strong>Reikia patvirtinti atsakomybės sąlygas.</strong> Redaguokite skelbimą, patvirtinkite visus atsakomybės teiginius ir pateikite peržiūrai iš naujo. Iki patvirtinimo naujos komercinės rezervacijos negalimos.</small>':''}</td>
       <td><b>${Math.max(0,Number(l.quantity||0))}</b> vnt.</td>
       <td>${money(Number(l.priceDay||0))}</td><td>${Number(l.priceWeek||0)>0?money(Number(l.priceWeek)):'—'}</td>
       <td>${Number(l.deposit||0)>0?money(Number(l.deposit)):'Nėra'}</td>
