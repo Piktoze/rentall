@@ -4,6 +4,7 @@ import {prepareInitialCommissionSeries} from './modules/initial-commission-serie
 import {installPricingAdmin} from './modules/pricing-admin.js';
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
+import {publicConnectPilotConfig,publicConnectPilotAllows,publicConnectPilotRoute} from './modules/public-connect-pilot.js';
 import {bootstrapListingIntakeAdmin} from './modules/listing-intake-admin.js';
 import {listingIntakeAccess,listingIntakeSupplierEmailAllowed,listingIntakeSessionAllowed} from './modules/listing-intake-access.js';
 import {installIssuedCommissionDocuments,issuedDeliveryEnabled} from './modules/issued-commission-documents.js';
@@ -395,7 +396,17 @@ if(publicListingIntake){
 }
 const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialCommissionSeries({db,env:process.env});
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
-app.use('/api',listingIntakeGuard(listingIntakeOnly));
+const publicConnectPilot=publicConnectPilotConfig(process.env);
+const guardListingIntake=listingIntakeGuard(listingIntakeOnly);
+app.use('/api',(req,res,next)=>{
+  if(publicConnectPilot&&publicConnectPilotRoute(req.method,req.path)){
+    const user=sessionUser(req);
+    if(!user)return res.sendStatus(401);
+    if(!publicConnectPilotAllows(publicConnectPilot,user))return res.sendStatus(403);
+    return next();
+  }
+  return guardListingIntake(req,res,next);
+});
 const catalogNotice='Skelbimų katalogas. Rezervacijos ir mokėjimai dar neaktyvūs.';
 
 if(catalogOnly){
@@ -444,8 +455,8 @@ const onboardingOnlyEnabled=process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true'
 if(onboardingOnlyEnabled&&(commercialRuntime||privateTestRequested()))throw Error('CONNECT_ONBOARDING_ONLY_REQUIRES_SEPARATE_STORE');
 let sctOnboardingPromise=null;
 function getSctOnboarding(){
- if(onboardingOnlyEnabled){
-  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
+ if(onboardingOnlyEnabled||publicConnectPilot){
+  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
   return sctOnboardingPromise;
  }
  if(!sctRuntime)throw new Error('SCT_RUNTIME_REQUIRED');
@@ -2000,7 +2011,9 @@ app.get('/api/admin/diagnostics', requireRole('admin'), (req,res)=>{
 });
 
 app.get('/api/config', (req,res)=>{
+  res.set('Cache-Control','private, no-store');
   res.json({
+    publicConnectPilot:publicConnectPilotAllows(publicConnectPilot,publicConnectPilot?sessionUser(req):null),
     catalogOnly,
     listingIntakeOnly,
     stripePublishableKey:(catalogOnly||listingIntakeOnly)?'':(process.env.STRIPE_PUBLISHABLE_KEY || ''),
@@ -2719,7 +2732,7 @@ app.get('/api/readiness',(req,res)=>{
   res.status(gate.ready?200:503).json({ready:gate.ready,environment:runtimeConfig.nodeEnv,checks:gate.checks,blocking:gate.blocking,database:gate.database,stripe:gate.stripe,email:gate.email,version:APP_VERSION});
 });
 
-installSctOnboardingRoutes(app,{enabled:()=>!!sctRuntime||onboardingOnlyEnabled,allowed:req=>onboardingPilotSupplierAllowed(req),getService:getSctOnboarding,requireRole,rateLimit:simpleRateLimit({windowMs:60000,max:12,keyPrefix:'sct-onboarding'})});
+installSctOnboardingRoutes(app,{enabled:()=>!!sctRuntime||onboardingOnlyEnabled||!!publicConnectPilot,allowed:req=>publicConnectPilot?publicConnectPilotAllows(publicConnectPilot,req.appUser):onboardingPilotSupplierAllowed(req),getService:getSctOnboarding,requireRole,rateLimit:simpleRateLimit({windowMs:60000,max:12,keyPrefix:'sct-onboarding'})});
 
 // Stripe Connect for authenticated suppliers — V195 direct-charge merchant model.
 function directStatusResponse(status,{demo=false}={}){

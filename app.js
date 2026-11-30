@@ -7433,3 +7433,48 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  document.getElementById('rioAdminReviewRefresh')?.addEventListener('click',refresh);
  document.getElementById('refreshAdminBtn')?.addEventListener('click',refresh);
 })();
+
+// Hosted bank onboarding for the one supplier approved by the server.
+{
+  const pilot = document.createElement('section');
+  pilot.className = 'dashboard-section';
+  pilot.hidden = true;
+  pilot.innerHTML = '<h2>Banko sąskaita išmokoms</h2><button class="primary" type="button">Prijungti per Stripe</button> <button class="secondary" type="button">Patikrinti būseną</button><p role="status"></p>';
+  document.querySelector('#list-item')?.after(pilot);
+  const [connect, refresh] = pilot.querySelectorAll('button');
+  const message = pilot.querySelector('[role=status]');
+  let generation = 0;
+  async function showPilot() {
+    const current = ++generation;
+    pilot.hidden = true;
+    try {
+      const config = await apiJson('/api/config');
+      if (current === generation) pilot.hidden = !config.publicConnectPilot;
+    } catch {}
+  }
+  document.addEventListener('rentinorbit:auth-ui-updated', showPilot);
+  showPilot();
+  connect.addEventListener('click', async () => {
+    connect.disabled = true;
+    try {
+      await apiJson('/api/stripe/connect/create-account', {method:'POST', body:JSON.stringify({
+        country:'LT', legalEntityType:'individual', onboardingRequested:true
+      })});
+      const {url} = await apiJson('/api/stripe/connect/hosted-onboarding-link', {method:'POST', body:'{}'});
+      window.location.assign(url);
+    } catch {
+      message.textContent = 'Nepavyko atidaryti Stripe registracijos. Pabandyk vėliau.';
+    } finally { connect.disabled = false; }
+  });
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true;
+    try {
+      const status = await apiJson('/api/stripe/connect/status');
+      message.textContent = status.bankPayoutsReady
+        ? 'Stripe patvirtino banko sąskaitos parengtį išmokoms.'
+        : 'Banko sąskaitos parengtis dar nepatvirtinta. Užbaik registraciją Stripe.';
+    } catch {
+      message.textContent = 'Nepavyko patikrinti Stripe būsenos. Pabandyk vėliau.';
+    } finally { refresh.disabled = false; }
+  });
+}
