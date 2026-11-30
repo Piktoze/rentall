@@ -2426,6 +2426,7 @@ app.get('/api/listings', simpleRateLimit({windowMs:60000,max:180,keyPrefix:'publ
     const disclosure=getSupplierTraderDisclosure(ownerEmail);
     return {
       ...listing,
+      ...(commercialRuntime?{cancellationPolicy:'full-before-start'}:{}),
       ...(ownsListing||user?.role==='admin'?{ownerEmail}:{}),
       supplierTraderStatus:disclosure.status,
       supplierTraderVerified:disclosure.verified,
@@ -3345,6 +3346,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
       if(authoritativePrice.securityDeposit!==0)return res.status(409).json({code:'SCT_TEST_DEPOSIT_REQUIRES_SEPARATE_FLOW'});
       sctRuntime.newBookingRecipient(listingForBooking.ownerEmail);
     }
+    const commercialFullRefund=Boolean(commercialRuntime)&&!(process.env.NODE_ENV==='test'&&process.env.COMMERCIAL_CANCELLATION_REHEARSAL==='true');
     const result = db.transaction(()=>{
     const {revision,listingSha256,declarations,currentDeclarations}=approvedListingRiskEvidence(listingId,listingForBooking.ownerEmail);
     if((commercialRuntime||(process.env.NODE_ENV==='test'&&process.env.RENTINORBIT_TEST_REQUIRE_LISTING_RISK==='true'))&&(!revision||!currentDeclarations.length))
@@ -3355,6 +3357,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
       startDate,
       endDate,
       rentalStartAt,rentalStartTime:rentalStartTime||null,rentalTimeZone:supplierTimezone,
+      commercialFullRefund,
       quantity: qty,
       status: 'pending',
       customerName:effectiveCustomerName,
@@ -3405,6 +3408,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
           'Abi šalys atskirai patvirtina šią konkrečios rezervacijos sutartį. Iki abiejų patvirtinimų daikto perdavimas pagal RentInOrbit kodą negalimas.',
           'Perduodant daiktą nuomotojas patikrina nuomininko pateiktą vienkartinį perdavimo kodą. Kodas galioja iki panaudojimo; panaudotas dar kartą nepriimamas.',
           'Grąžinimą RentInOrbit sistemoje patvirtina nuomotojas be papildomo nuomininko grąžinimo kodo. Šalys raginamos išsaugoti perdavimo ir grąžinimo būklės nuotraukas bei kitus įrodymus.',
+          ...(commercialFullRefund?['Nuomininkui atšaukus iki sutartos nuomos pradžios ir daikto perdavimo, grąžinama visa sumokėta nuomos suma. Ši sutartinė taisyklė neapriboja taikomų privalomų vartotojų teisių.']:[]),
           'Atšaukimo terminai, nuomos pradžios laikas ir grąžintina suma nustatomi pagal šiai rezervacijai išsaugotą atšaukimo politiką, nepažeidžiant privalomų vartotojų teisių.',
           'Nuomotojui atšaukus iki daikto perdavimo, grąžinama visa apmokėta nuomos suma, netaikant atskiros platformos atšaukimo baudos. Nuomotojas nurodo priežastį ir patvirtina atšaukimą sistemoje. Po perdavimo taikomas grąžinimo arba ginčo procesas. Pinigų grąžinimo užklausa savaime nėra įvykdyto grąžinimo patvirtinimas.',
           'Užstatas, jei taikomas, yra atskiras nuo nuomos mokesčio. Jo panaudojimas dėl pagrįstos žalos ar negrąžinimo priklauso nuo faktinių įrodymų, užsakymo sąlygų ir mokėjimo paslaugos apribojimų.',

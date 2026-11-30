@@ -1,6 +1,7 @@
 // RentInOrbit V197 — immutable booking cancellation terms and explicit start instant.
 // Times must be supplied in the supplier listing's IANA timezone.
 export const MODERATE_POLICY_VERSION='moderate-2026-11-03-v1';
+export const COMMERCIAL_FULL_REFUND_POLICY='commercial-full-refund-v1';
 export const POLICY_VERSIONS=Object.freeze({moderate:MODERATE_POLICY_VERSION,flexible:'flexible-v1',strict:'strict-v1'});
 export function policyVersion(policy){return POLICY_VERSIONS[String(policy||'moderate')]||MODERATE_POLICY_VERSION;}
 export function validIanaTimeZone(timeZone){
@@ -33,6 +34,7 @@ export function resolveRentalStart({startDate,startTime,timeZone}){
 }
 export function fractionForCancellation(policy,version,hours){
   if(!Number.isFinite(hours))throw new Error('Invalid rental start instant');
+  if(version===COMMERCIAL_FULL_REFUND_POLICY)return hours>0?1:0;
   if(policy==='flexible')return hours>=24?1:hours>0?0.5:0;
   if(policy==='strict')return hours>=168?0.5:0;
   if(version===MODERATE_POLICY_VERSION)return hours>=48?1:hours>=24?.75:hours>=12?.5:0;

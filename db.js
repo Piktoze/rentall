@@ -14,7 +14,7 @@ import {installSctPaymentSettlements} from './modules/sct-test-payment-settlemen
 import {installSctBookingBindings} from './modules/sct-booking-binding.js';
 import {installStripeDirectChargeSchema} from './modules/stripe-connect-store-v195.js';
 import {installSupplierPricingSchema} from './modules/pricing-store-v194.js';
-import {policyVersion,refundFromBooking} from './modules/cancellation-policy-v197.js';
+import {COMMERCIAL_FULL_REFUND_POLICY,policyVersion,refundFromBooking} from './modules/cancellation-policy-v197.js';
 import {validateAtomicBookingWindow} from './modules/atomic-booking-validation-v285.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -692,7 +692,8 @@ export function createRentalBookingAtomic({
   deliveryInstructions=null,
   orderValue=null,
   holdMinutes=30,
-  rentalStartAt=null, rentalStartTime=null, rentalTimeZone=null
+  rentalStartAt=null, rentalStartTime=null, rentalTimeZone=null,
+  commercialFullRefund=false
 }) {
   // SQL CHECK(quantity > 0) would still accept 0.5. Validate prior to
   // reserving stock so every internal caller receives identical guarantees.
@@ -756,7 +757,9 @@ export function createRentalBookingAtomic({
       expires_at: listing.bookingMode==='instant'?expiresAt:null,
       supplier_response_due_at: supplierResponseDueAt
     });
-    saveBookingTermsStmt.run(rentalStartAt,rentalStartTime,rentalTimeZone,listing.cancellationPolicy||'moderate',rentalStartAt?policyVersion(listing.cancellationPolicy||'moderate'):'moderate-legacy-v1',bookingId);
+    const cancellationPolicy=commercialFullRefund?'full-before-start':listing.cancellationPolicy||'moderate';
+    const cancellationVersion=commercialFullRefund?COMMERCIAL_FULL_REFUND_POLICY:rentalStartAt?policyVersion(cancellationPolicy):'moderate-legacy-v1';
+    saveBookingTermsStmt.run(rentalStartAt,rentalStartTime,rentalTimeZone,cancellationPolicy,cancellationVersion,bookingId);
 
     return {
       booking: rentalBookingStmt.get(bookingId),

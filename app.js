@@ -3489,6 +3489,17 @@ setTimeout(()=>renderBookings(),150);
 // --- V27: cancellation policies, returns, listing details and reviews ---
 
 function cancellationPolicyText(policy,version){
+  if(policy==='full-before-start'||version==='commercial-full-refund-v1'){
+    const locale=window.RentInOrbitI18n?.getLanguage?.()||'lt';
+    const copy={
+      lt:'Atšaukus iki nuomos pradžios ir daikto perdavimo grąžinama visa sumokėta nuomos suma. Privalomos vartotojų teisės galioja.',
+      en:'Cancel before rental starts and before handover for a full refund of rent paid. Statutory consumer rights apply.',
+      es:'Si cancelas antes del inicio del alquiler y de la entrega, se devuelve todo el alquiler pagado. Se aplican los derechos legales del consumidor.',
+      de:'Bei Stornierung vor Mietbeginn und Übergabe wird die gezahlte Miete vollständig erstattet. Gesetzliche Verbraucherrechte gelten.',
+      ru:'При отмене до начала аренды и передачи вещи возвращается вся уплаченная арендная плата. Действуют законные права потребителей.'
+    };
+    return copy[locale]||copy.en;
+  }
   if(policy==='moderate' && version==='moderate-legacy-v1') return uiText('Moderate (original terms): full refund ≥72h; 50% 24–72h; otherwise non-refundable.');
   if(policy==='flexible') return uiText('Flexible: full refund ≥24h before start; 50% within 24h.');
   if(policy==='strict') return uiText('Strict: 50% refund ≥7 days before start; otherwise non-refundable.');
