@@ -199,3 +199,8 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - `977f45f73a0f99645637ef276bc2ecfc3a710139`, Railway staging `ba0e643f-41e3-4939-bb91-a45d87dea1a3` SUCCESS. Įjungta `RENTINORBIT_PUBLIC_LISTING_INTAKE=true`; išsaugotas serverio skelbimų režimo finansinių maršrutų blokavimas ir Stripe parašų patikros imtuvas. Privačių kvietimų konfigūracija palikta grįžimui; pagrindinis puslapis jos nebereikalauja.
 - Anoniminis HTTPS: pagrindinis domenas ir www (per nukreipimą į pagrindinį) grąžino 200. Neprisijungusios naršyklės registracijos formoje pasiekiami abu vaidmenys. 390 px emuliacijoje atsidarė pradžia, paieška ir skelbimo pateikimo valdikliai. Naujos paskyros ir skelbimai viešoje bazėje patikros metu nekurti.
 - Paieškos API grąžino 0 viešų skelbimų; sintetinio gręžtuvo URL 404. Moderavimo API be paskyros 401. Rezervacijos ir mokėjimo inicijavimas 403, mokėjimo teikėjas `none`. Stripe LIVE operacijos neinicijuotos.
+
+### Pirmosios LIVE nuomos parengimas
+
+- Operatorė leido LIVE Connect ir kontroliuojamo pirmosios nuomos režimo parengimą. Pirmam mokėjimui reikia konkrečios sumos ir dalyvių patvirtinimo. Vieno nuomotojo adresas ir platformos paskyros susiejimas įrašyti Railway konfigūracijoje. Atskiras `CONNECT_ONBOARDING_SECRET_KEY` neįvestas. Esamas onboarding-only režimas uždarytų viešą prieigą, todėl jo automatiškai neperjungėme. Iki saugaus privataus piloto mokėjimų vartai lieka uždaryti.
+- Viešos pradžios informacinė juosta pašalinta. Commit `aa9ff84`, Railway `74dfcf1f-fdc6-44ca-b269-34caf81c642f` SUCCESS. Viešas HTTPS HTML juostos neberodo. `/api/config` patvirtina `paymentProvider=none` ir 15 % tarifą.
