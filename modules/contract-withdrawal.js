@@ -24,7 +24,8 @@ export function withdrawalMail(item){
   ? '<p>'+escape(copy[10])+'</p><p>'+escape(copy[entry.scope==='rental'?2:3])+'</p><p>'+escape(copy[5])+' '+escape(entry.reference)+'</p>'
   : statement(copy,entry);
  return '<!doctype html><html lang="'+escape(entry.lang)+'"><h1>'+escape(copy[9])+'</h1>'+details+
-  '<p>'+escape(copy[13])+' '+escape(entry.submittedAt)+'</p><p>'+escape(entry.id)+'</p></html>';
+  '<p>'+escape(copy[13])+' '+escape(entry.submittedAt)+'</p><p>'+escape(entry.id)+'</p>'+
+  (entry.operatorUrl?'<p><a href="'+escape(entry.operatorUrl)+'">Administruoti pareiškimą</a></p>':'')+'</html>';
 }
 
 export function installContractWithdrawal(app,{db,sessionUser,booking,agreement,trader,enqueue,kick,origin,language,limit,available}){
@@ -45,7 +46,7 @@ export function installContractWithdrawal(app,{db,sessionUser,booking,agreement,
   const subject='RentInOrbit · '+getCopy(stored.lang)[9];
   if(!enqueue({recipient:stored.email,templateKey:'contract_withdrawal_receipt',subject,payload:stored,dedupeKey:'withdrawal:receipt:'+stored.id}))throw Error('WITHDRAWAL_RECEIPT_QUEUE_FAILED');
   for(const recipient of new Set([support,stored.recipient].filter(Boolean))){
-   const payload={id:stored.id,scope:stored.scope,reference:stored.reference,lang:stored.lang,submittedAt:stored.submittedAt};
+   const payload={id:stored.id,scope:stored.scope,reference:stored.reference,lang:stored.lang,submittedAt:stored.submittedAt,...(recipient===support?{operatorUrl:origin+'/contract-withdrawal/admin/'+stored.id}:{})};
    if(!enqueue({recipient,templateKey:'contract_withdrawal_notice',subject,payload,dedupeKey:'withdrawal:notice:'+stored.id+':'+recipient}))throw Error('WITHDRAWAL_NOTICE_QUEUE_FAILED');
   }
   return stored;

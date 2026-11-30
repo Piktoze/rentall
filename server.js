@@ -182,6 +182,7 @@ import {fullPlatformPolicy} from './modules/full-platform-policy.js';
 import {supplierResponseSchedule,supplierTimezoneForListing} from './modules/supplier-response-clock-v187.js';
 import {resolveRentalStart} from './modules/cancellation-policy-v197.js';
 import {DEFAULT_COMMISSION_BPS} from './modules/pricing-v194.js';
+import {installWithdrawalAdmin} from './modules/withdrawal-admin.js';
 import {installContractWithdrawal,withdrawalCopy,withdrawalMail} from './modules/contract-withdrawal.js';
 import {registerPrivacyRequestRoutes} from './modules/privacy-subject-requests-v253.js';
 import {assertCancelledPaymentIntent} from './modules/stripe-cancellation-proof-v276.js';
@@ -2150,6 +2151,7 @@ installContractWithdrawal(app,{
  available:()=>!catalogOnly&&!onboardingOnlyEnabled,
  kick:()=>{if(process.env.EMAIL_WORKER_ENABLED==='true')void runEmailWorker().catch(()=>console.warn('Withdrawal email worker retry pending'));}
 });
+installWithdrawalAdmin(app,{db,sessionUser,origin:new URL(appUrl).origin,agreement:getRentalAgreement});
 
 app.post('/api/auth/enable-supplier', requireRole('customer','supplier','admin'), (req,res)=>{
   try{

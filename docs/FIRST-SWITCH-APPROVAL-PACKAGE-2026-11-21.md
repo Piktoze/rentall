@@ -1,5 +1,15 @@
 # Pirmas perjungimas – vienas paketas operatorės peržiūrai
 
+## Pirmojo nuomotojo priėmimas
+
+1. Pasirink vieną nuomotoją, gauk jo sutikimą dalyvauti privačiame priėmime ir patvirtink jo el. pašto adresą. Sutark, ar jis nuomoja kaip privatus asmuo ar kaip verslininkas. Tai deklaruojama pagal faktinę veiklą.
+2. Privačiame skelbimų priėmimo režime išduok individualų kvietimą jo adresui. Nuomotojas pats susikuria paskyrą, patvirtina atsakomybės sąlygas ir pateikia vieną tikrą skelbimą. Administratorė sutikrina aprašymą, būklę, saugumo informaciją, kainą ir nuotraukas. Paieškoje paskelbk tik privačiame režime po moderavimo. Rezervacijų ir mokėjimų šiame etape nejunk.
+3. Gavus atskirą operatorės leidimą, privataus Connect etapo konfigūraciją taikyk pagal toliau pateiktą paketą. Nuomotojas pats atidaro savo Stripe nuorodą ir suveda tapatybės, veiklos bei banko duomenis. Šių duomenų nesiųsti į RentInOrbit palaikymo paštą. Patikrink gavėjo paskyros susiejimą, pervedimų ir atskirai banko išmokų parengtį per Stripe readback.
+4. Su atskiru leidimu patikrink platformos ir Connect LIVE webhook pristatymą ir parašus. Rezervacijas, komisinius dokumentus bei tikrą numeraciją laikyk išjungtus iki atskirų aktyvavimo sprendimų. Pirmą ribotą LIVE rezervaciją ir banko išmokos bandymą atlik tik gavus aiškų leidimą. Užfiksuok rezervacijos, mokėjimo, pervedimo ir banko gavimo įrodymus.
+5. Kol nepatvirtintos likusios 15 punktų registro sąlygos, laikyk prieigą privačią. Jei bandymas nepavyksta, grįžk prie veikiančios privačios konfigūracijos pagal toliau aprašytą grįžimo tvarką ir išsaugok finansinio įvykio įrodymus.
+
+
+
 Būsena: PREPARED, NOT APPLIED. Pradėta nuo 5c97694, tęsta naujausia staging/v203.
 Tik Railway nurturing-strength / staging / rentall. Šis dokumentas nėra
 leidimas įjungti parametrus ar atlikti žemiau nurodytus būsimus veiksmus.

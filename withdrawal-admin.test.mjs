@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import express from 'express';
+import Database from 'better-sqlite3';
+import {installWithdrawalAdmin,withdrawalRefundTarget} from './modules/withdrawal-admin.js';
+import {createCommissionCompletion} from './modules/commission-completion.js';
+const db=new Database(':memory:');
+db.exec(`CREATE TABLE contract_withdrawal_statements(id TEXT PRIMARY KEY,reference TEXT,scope TEXT,name TEXT,email TEXT,submitted_at TEXT);
+ INSERT INTO contract_withdrawal_statements VALUES('x','RB-test','rental','Test','x@example.test','2026-12-31T22:30:00Z');
+ CREATE TABLE app_users(user_id TEXT,email TEXT,role TEXT);
+ INSERT INTO app_users VALUES('s','s@example.test','supplier'),('c','c@example.test','customer');
+ CREATE TABLE rental_listings(listing_id TEXT,owner_email TEXT);
+ INSERT INTO rental_listings VALUES('l','s@example.test');
+ CREATE TABLE rental_bookings(booking_id TEXT,listing_id TEXT,customer_email TEXT,status TEXT,return_condition TEXT,payment_status TEXT,stripe_refund_id TEXT,security_deposit_amount INTEGER);
+ INSERT INTO rental_bookings VALUES('a','l','c@example.test','returned','good','paid',NULL,0),('b','l','c@example.test','returned','good','paid',NULL,0);
+ CREATE TABLE commercial_sct_bindings(booking_id TEXT,fee_cents INTEGER,amount_cents INTEGER);
+ INSERT INTO commercial_sct_bindings VALUES('a',1500,10000),('b',1500,10000);
+ CREATE TABLE commercial_sct_enrollments(booking_id TEXT,hold_reason TEXT);
+ INSERT INTO commercial_sct_enrollments(booking_id) VALUES('a'),('b');`);
+assert.equal(withdrawalRefundTarget('2026-12-31T22:30:00Z'),'2027-01-15');
+let date=new Date('2026-12-31T21:59:59Z');
+const ledger=createCommissionCompletion({db,env:{NODE_ENV:'test',COMMISSION_ISSUANCE_ENABLED:'true'},now:()=>date});
+for(const booking of ['a','b'])for(const userId of ['s','c'])ledger.accept(booking,{userId,email:userId+'@example.test'});
+ledger.approveSeries(2026,{unused:true});
+assert.equal(ledger.invoice('a').number,'TEST-RIO-2026-000001');
+date=new Date('2026-12-31T22:00:00Z');
+assert.throws(()=>ledger.invoice('b'),{code:'COMMISSION_SERIES_NOT_APPROVED'});
+ledger.approveSeries(2027,{unused:true});
+assert.equal(ledger.invoice('b').number,'TEST-RIO-2027-000001');
+assert.equal(ledger.invoice('a').number,'TEST-RIO-2026-000001');
+const app=express(),origin='https://rentinorbit.test';
+installWithdrawalAdmin(app,{db,origin,now:()=>new Date('2027-01-16T12:00:00Z'),
+ sessionUser:req=>req.get('Cookie')==='admin=yes'?{role:'admin',userId:'operator'}:null,
+ agreement:()=>({agreementId:'AGR-test',snapshot:{terms:['Synthetic term']}})});
+const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+const base='http://127.0.0.1:'+server.address().port+'/contract-withdrawal/admin';
+const get=(url='',headers={Cookie:'admin=yes'})=>fetch(base+url,{headers});
+const post=(data,host=origin)=>fetch(base+'/x',{method:'POST',headers:{Origin:host,Cookie:'admin=yes'},body:new URLSearchParams(data),redirect:'manual'});
+try{
+ assert.equal((await get('',{})).status,403);
+ assert.match(await (await get()).text(),/PRADELSTA · 2027-01-15/);
+ assert.match(await (await get('/x')).text(),/Synthetic term/);
+ assert.equal((await post({version:0,state:'refund_due',note:'review'},'https://another.test')).status,403);
+ assert.equal((await post({version:0,state:'refund_due',note:'review'})).status,303);
+ assert.equal((await post({version:0,state:'refund_due',note:'stale'})).status,409);
+ assert.equal((await post({version:1,state:'refunded',note:'missing proof'})).status,400);
+ assert.equal((await post({version:1,state:'refunded',note:'Settlement verified',refundReference:'re_synthetic',refundPaidAt:'2027-01-16T08:00:00Z'})).status,303);
+ assert.match(await (await get('/x')).text(),/GRĄŽINTA PO KONTROLINĖS DATOS/);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM contract_withdrawal_decisions').get().n,2);
+ console.log('PASS: admin authorization, deadlines, audited decisions, refund evidence and annual TEST series cutover.');
+}finally{await new Promise(resolve=>server.close(resolve));db.close();}
