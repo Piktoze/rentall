@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const projectRoot=fileURLToPath(new URL('../',import.meta.url));
 const base='/api/supplier/issued-commission-documents',numberPattern=/^RIO-\d{4}-\d{6}$/;
+const testNumberPattern=/^TEST-RIO-\d{4}-\d{6}$/;
 const norm=v=>String(v||'').trim().toLowerCase();
 const object=s=>{try{const v=JSON.parse(s);return v&&typeof v==='object'&&!Array.isArray(v)?v:null;}catch{return null;}};
 export const issuedDeliveryEnabled=env=>env.COMMISSION_DOCUMENT_DELIVERY_ENABLED==='true'&&env.PRIVATE_TEST_ENABLED!=='true';
@@ -13,6 +14,8 @@ export function readIssuedCommissionDocuments(db,user,{preview=false}={}){
  const rows=db.prepare(`SELECT d.*,i.number original_number,i.amount_cents original_amount,i.snapshot original_snapshot,i.booking_id original_booking,i.kind original_kind
  FROM commission_documents d JOIN commission_documents i ON i.document_id=CASE WHEN d.kind='credit' THEN d.source_id ELSE d.document_id END
  WHERE d.number GLOB 'RIO-*' AND i.number GLOB 'RIO-*' AND CASE WHEN json_valid(i.snapshot) THEN json_extract(i.snapshot,'$.recipientUserId') END=? ORDER BY d.document_id DESC`).all(user.userId);
+ const settlement=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='commercial_sct_commands'").get()
+  ? db.prepare("SELECT status,provider_id FROM commercial_sct_commands WHERE booking_id=? AND kind='transfer'") : null;
  const valid=rows.flatMap(r=>{
   const s=object(r.original_snapshot),credit=object(r.snapshot);
   if(!Number.isSafeInteger(r.document_id)||r.document_id<=0||!s||s.quantity!==1||s.feePayer!=='platform'||!numberPattern.test(r.number)||!numberPattern.test(r.original_number)||r.original_kind!=='invoice'||!['invoice','credit'].includes(r.kind)||r.booking_id!==r.original_booking||s.bookingId!==r.booking_id)return [];
@@ -20,33 +23,79 @@ export function readIssuedCommissionDocuments(db,user,{preview=false}={}){
   if(![r.amount_cents,r.original_amount,s.grossRentalCents,s.commissionCents].every(n=>Number.isSafeInteger(n)&&n>=0)||s.commissionCents!==r.original_amount||s.currency!=='EUR'||s.vatStatus!=='not_vat_registered')return [];
   if(![s.issuer,s.issuerAddress,s.activityCertificate,s.recipientName,s.recipientAddress,s.description,s.serviceCompletedAt,r.issued_at].every(v=>typeof v==='string'&&v.trim())||!Number.isFinite(Date.parse(s.serviceCompletedAt))||!Number.isFinite(Date.parse(r.issued_at)))return [];
   if(r.kind==='credit'&&(!credit||credit.originalDocumentId!==r.source_id||credit.originalNumber!==r.original_number||typeof credit.reason!=='string'||!credit.reason.trim()))return [];
+  const transfer=r.kind==='invoice'&&!preview?settlement?.get(r.booking_id):null;
+  const commissionSettled=transfer?.status==='done'&&/^tr_[A-Za-z0-9]+$/.test(transfer.provider_id||'');
   return [{id:r.document_id,bookingId:r.booking_id,kind:r.kind,number:r.number,amountCents:r.amount_cents,issuedAt:r.issued_at,
    serviceCompletedAt:s.serviceCompletedAt,originalNumber:r.kind==='credit'?r.original_number:null,
    originalId:r.kind==='credit'?r.source_id:r.document_id,originalAmountCents:r.original_amount,
-   reason:r.kind==='credit'?credit.reason:null,snapshot:s,syntheticPreview:preview,url:`${base}/${r.document_id}.pdf`}];
+   reason:r.kind==='credit'?credit.reason:null,commissionSettled,snapshot:s,syntheticPreview:preview,url:`${base}/${r.document_id}.pdf`}];
  });
  // Corrupt/excessive credits fail closed for their complete document family.
  const totals=new Map();for(const d of valid)if(d.kind==='credit')totals.set(d.originalId,(totals.get(d.originalId)||0)+d.amountCents);
  return valid.filter(d=>(totals.get(d.originalId)||0)<=d.originalAmountCents);
 }
-export const issuedDocumentView=d=>{const {snapshot,reason,originalAmountCents,originalId,...visible}=d;return visible;};
+export const issuedDocumentView=d=>{const {snapshot,reason,originalAmountCents,originalId,commissionSettled,...visible}=d;return visible;};
 export async function renderIssuedCommissionPdf(d){
- const s=d.snapshot;if(!s||!numberPattern.test(d.number)||Boolean(s.syntheticPreview)!==d.syntheticPreview)throw Error('ISSUED_SNAPSHOT_REQUIRED');
+ const s=d.snapshot;
+ if(!s||!(numberPattern.test(d.number)||(d.syntheticPreview&&testNumberPattern.test(d.number)))||
+    Boolean(s.syntheticPreview)!==d.syntheticPreview)throw Error('ISSUED_SNAPSHOT_REQUIRED');
  const date=new Date(d.issuedAt),pdf=new PDFDocument({size:'A4',margin:48,info:{Title:d.number,Author:s.issuer,CreationDate:date,ModDate:date}}),parts=[];
  const done=new Promise((resolve,reject)=>{pdf.on('data',b=>parts.push(b));pdf.on('end',()=>resolve(Buffer.concat(parts)));pdf.on('error',reject);});
- pdf.registerFont('LT',path.join(projectRoot,'node_modules/dejavu-fonts-ttf/ttf/DejaVuSans.ttf')).font('LT');
- pdf.image(path.join(projectRoot,'assets/brand/rentinorbit-logo-horizontal-dark-web.png'),48,36,{fit:[220,62]});pdf.y=110;
- if(d.syntheticPreview)pdf.fillColor('#aa2424').fontSize(13).text('SINTETINĖ PERŽIŪRA – NEGALIOJA APSKAITAI').moveDown();
- pdf.fillColor('#142437').fontSize(19).text(d.kind==='credit'?'KREDITINĖ SĄSKAITA FAKTŪRA':'SĄSKAITA FAKTŪRA').moveDown(.5).fontSize(10);
- const line=(label,v)=>pdf.text(label+': '+String(v||'').replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,500));
- line('Numeris',d.number);line('Išrašymo data',d.issuedAt.slice(0,10));line('Užsakymas',d.bookingId);line('Paslaugos užbaigimo data',s.serviceCompletedAt.slice(0,10));
- pdf.moveDown();line('Išrašytoja',s.issuer);line('Adresas',s.issuerAddress);line('IV pažymos Nr.',s.activityCertificate);
- pdf.moveDown();line('Gavėjas',s.recipientName);line('Gavėjo adresas',s.recipientAddress);if(s.recipientRegistration)line('Gavėjo registracijos Nr.',s.recipientRegistration);
- pdf.moveDown();line('Paslauga',s.description);pdf.text('Kiekis: 1; valiuta: EUR. Išrašytoja ne PVM mokėtoja; PVM neskaičiuojamas.');
- if(d.originalNumber){line('Pradinė sąskaita',d.originalNumber);line('Kreditavimo priežastis',d.reason==='commission_reduced'?'Platformos komisinio sumažinimas':d.reason);}
- const money=n=>(n/100).toFixed(2).replace('.',',')+' EUR';
- pdf.moveDown().fontSize(14).text((d.kind==='credit'?'Kredituojama suma: −':'Bendra suma: ')+money(d.amountCents));
- pdf.moveDown().fontSize(9).text('Platforma išrašo dokumentą tik už savo komisinį. Stripe kaštus dengia platforma.');
+ const fontRoot=path.join(projectRoot,'node_modules/dejavu-fonts-ttf/ttf');
+ pdf.registerFont('LT',path.join(fontRoot,'DejaVuSans.ttf'));
+ pdf.registerFont('LT-Bold',path.join(fontRoot,'DejaVuSans-Bold.ttf'));
+ const ink='#142437',muted='#496175',accent='#176581',line='#cce4ee',tint='#eef8fc';
+ const left=48,right=pdf.page.width-48,width=right-left,gap=32,column=(width-gap)/2;
+ const clean=value=>String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,500);
+ const money=cents=>new Intl.NumberFormat('lt-LT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100)+' EUR';
+ const credit=d.kind==='credit';
+ const title=credit?'Kreditinė sąskaita faktūra':'Sąskaita faktūra';
+ const text=(value,x,y,w,{size=10,color=ink,bold=false,align='left'}={})=>{
+  pdf.font(bold?'LT-Bold':'LT').fontSize(size).fillColor(color).text(clean(value),x,y,{width:w,align,lineGap:2});
+  return pdf.y;
+ };
+ const rule=y=>pdf.moveTo(left,y).lineTo(right,y).lineWidth(.7).strokeColor(line).stroke();
+ pdf.image(path.join(projectRoot,'assets/brand/rentinorbit-logo-horizontal-dark-web.png'),left,49,{fit:[156,52]});
+ const titleEnd=text(title,left+width-295,51,295,{size:19,bold:true,align:'right'});
+ const numberEnd=text(d.number,left+width-240,titleEnd+5,240,{size:11,color:accent,bold:true,align:'right'});
+ let y=text('Išrašymo data '+d.issuedAt.slice(0,10),left+width-240,numberEnd+4,240,{color:muted,align:'right'})+22;
+ rule(y);
+ if(d.syntheticPreview)y=text('TEST PAVYZDYS · NEGALIOJA APSKAITAI',left,y+13,width,{size:9,color:accent,bold:true})+8;
+ y+=26;
+ function party(x,heading,name,address,registration){
+  let bottom=text(heading,x,y,column,{size:9,bold:true,color:accent});
+  bottom=text(name,x,bottom+8,column,{size:11,bold:true});
+  bottom=text(address,x,bottom+5,column);
+  if(registration)bottom=text(registration,x,bottom+5,column,{color:muted});
+  return bottom;
+ }
+ y=Math.max(
+  party(left,'IŠRAŠYTOJA',s.issuer,s.issuerAddress,'IV pažymos Nr. '+s.activityCertificate),
+  party(left+column+gap,'KLIENTAS',s.recipientName,s.recipientAddress,s.recipientRegistration?'Registracijos Nr. '+s.recipientRegistration:null)
+ )+30;
+ if(credit)y=text('Pirminė sąskaita '+d.originalNumber,left,y,width,{color:muted})+9;
+ else y=text('Paslaugos data '+s.serviceCompletedAt.slice(0,10),left,y,width,{color:muted})+9;
+ const cells=[
+  {x:left+10,w:width-264,label:'PASLAUGA',align:'left'},
+  {x:right-244,w:48,label:'KIEKIS',align:'right'},
+  {x:right-190,w:90,label:'VIENETO KAINA',align:'right'},
+  {x:right-94,w:84,label:'SUMA',align:'right'}
+ ];
+ pdf.rect(left,y,width,28).fill(tint);
+ for(const c of cells)text(c.label,c.x,y+8,c.w,{size:8,bold:true,color:accent,align:c.align});
+ y+=39;
+ const values=[credit?(d.reason==='commission_reduced'?'Platformos komisinio sumažinimas':d.reason):s.description,'1',money(credit?-d.amountCents:d.amountCents),money(credit?-d.amountCents:d.amountCents)];
+ y=Math.max(...cells.map((c,i)=>text(values[i],c.x,y,c.w,{align:c.align})))+14;
+ rule(y);
+ const summaryWidth=235,summaryX=right-summaryWidth;
+ y=text('PVM neskaičiuojamas',summaryX,y+18,summaryWidth,{size:9,color:muted,align:'right'})+12;
+ pdf.rect(summaryX,y,summaryWidth,58).fill(tint);
+ text(credit?'KREDITUOJAMA SUMA':'GALUTINĖ SUMA',summaryX+12,y+8,summaryWidth-24,{size:8,color:accent,bold:true,align:'right'});
+ text(money(credit?-d.amountCents:d.amountCents),summaryX+12,y+23,summaryWidth-24,{size:19,bold:true,align:'right'});
+ if(!credit){
+  const caption=d.commissionSettled?'Komisinis įskaitytas atsiskaitant už nuomą.':'Komisinio atsiskaitymas dar nepatvirtintas.';
+  text(caption+' Papildomai nemokėkite.',left,y+73,width,{color:muted,align:'right'});
+ }
  pdf.end();return done;
 }
 export function installIssuedCommissionDocuments(app,{enabled,requireRole,getDb,preview=false}){
