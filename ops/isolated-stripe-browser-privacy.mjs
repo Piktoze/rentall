@@ -32,7 +32,7 @@ try{
  const require=createRequire(path.join(root,'package.json'));
  const binary=require('@sparticuz/chromium');
  const {chromium,devices}=await import('playwright');
- browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args});
+ browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args.filter(arg=>arg!=='--single-process')});
  step='isolated-app';
  for(const k of ['RAILWAY_ENVIRONMENT_ID','RAILWAY_PROJECT_ID','RAILWAY_SERVICE_ID','RAILWAY_VOLUME_MOUNT_PATH','PERSISTENT_DATA_DIR','RENTINORBIT_DB_PATH','DATABASE_URL'])delete process.env[k];
  Object.assign(process.env,{
@@ -69,18 +69,21 @@ try{
   }).immediate();
   d.updateRentalBookingStatus(id,'confirmed');
   for(const [surface,email] of [['payment',customer],['connect',supplier]]){
-   step=name+'-'+surface;
+   step=name+'-'+surface+'-context';
    const context=await browser.newContext({...profile,serviceWorkers:'block'});
    const page=await context.newPage();
    const hosts=new Set();
    page.on('request',req=>{const url=new URL(req.url());if(url.protocol==='https:')hosts.add(url.hostname)});
    try{
+    step=name+'-'+surface+'-login';
     const login=await context.request.post(base+'/api/auth/login',{data:{email,password}});
     assert.equal(login.ok(),true);
+    step=name+'-'+surface+'-baseline';
     await page.goto(base+(surface==='payment'?'/?view=my-bookings':'/?view=supplier-payouts'),{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>document.readyState==='complete');
     assert.equal([...hosts].some(h=>/(^|\.)(stripe\.com|stripe\.network)$/.test(h)),false,'Unexpected Stripe request before action');
     const baselineHosts=[...hosts].sort();hosts.clear();
+    step=name+'-'+surface+'-open';
     if(surface==='payment'){
      await page.locator(`.v231-pay-booking[data-id="${id}"]`).click({timeout:15000});
      await page.frameLocator('#stripePaymentElement iframe').getByRole('textbox',{name:/card number|kortelės numeris/i}).waitFor({timeout:25000});
@@ -92,11 +95,13 @@ try{
      const status=await context.request.get(base+'/api/stripe/connect/status');
      assert.equal(status.ok(),true);
      assert.equal((await status.json()).accountId,recipient);
+     step=name+'-'+surface+'-link';
      const link=await context.request.post(base+'/api/stripe/connect/hosted-onboarding-link',{data:{}});
      assert.equal(link.ok(),true);
      assert.match(link.headers()['cache-control'],/no-store/);
      const url=new URL((await link.json()).url);
      assert.equal(url.hostname,'connect.stripe.com');
+     step=name+'-'+surface+'-navigate';
      await page.goto(url.href,{waitUntil:'domcontentloaded'});
      await page.locator('body').waitFor({state:'visible'});
      assert.match(new URL(page.url()).hostname,/(^|\.)stripe\.com$/);
