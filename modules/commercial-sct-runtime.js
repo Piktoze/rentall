@@ -6,16 +6,35 @@ import {createCommercialWebhookHandler} from './commercial-sct-webhooks.js';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
 import {assertPlatformCostConfiguration,calculatePlatformCostSplit} from './platform-cost-policy.js';
+import {isIsolatedStripeTestClient} from './isolated-stripe-test-client.js';
 import {isCommercialStripeClient} from './commercial-sct-client.js';
 import {installCommercialBindings,reserveCommercialBinding,bindCommercialPaymentIntent,getCommercialBinding} from './commercial-sct-bindings.js';
 import {planCommercialPaymentIntent,verifyCommercialPaymentIntent,reconcileCommercialPayment,inspectCommercialRecipient} from './commercial-sct-policy.js';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const idOf=v=>typeof v==='string'?v:v?.id;
 const digest=value=>createHash('sha256').update(value).digest('hex');
-export async function createCommercialSctRuntime(options){
+export const COMMERCIAL_SANDBOX_PLATFORM='acct_1UT4JCLM72MR015z';
+export const COMMERCIAL_SANDBOX_RECIPIENT='acct_1UdAsYLM72k4RDTw';
+
+export function createCommercialSctRuntime(options){
+ return openRuntime(options,true);
+}
+
+export async function createCommercialSandboxRuntime(options){
+ const {env,stripe}=options;
+ if(process.env.NODE_ENV!=='test'||env.NODE_ENV!=='test'||env.STRIPE_MODE!=='test'||
+    env.RENTINORBIT_COMMERCIAL_SANDBOX!=='true'||env.RENTINORBIT_STAGING!=='true'||
+    env.HOST!=='127.0.0.1'||env.RAILWAY_VOLUME_MOUNT_PATH||env.DATABASE_URL||
+    env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'||env.CONNECT_ONBOARDING_ONLY_ENABLED==='true'||
+    env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID!==COMMERCIAL_SANDBOX_PLATFORM||
+    !isIsolatedStripeTestClient(stripe,env.STRIPE_SECRET_KEY))fail('COMMERCIAL_SANDBOX_ISOLATION_REQUIRED');
+ return openRuntime(options,false);
+}
+
+async function openRuntime(options,live){
  const {db,stripe,env}=options;
- if(env.COMMERCIAL_SCT_RUNTIME_ENABLED!=='true'||env.STRIPE_MODE!=='live'||env.PRIVATE_TEST_ENABLED==='true'||env.RENTINORBIT_SCT_TEST_RUNTIME==='true'||env.COMMERCIAL_SCT_POLICY_VERSION!=='sct-a-15-85-v1')fail('COMMERCIAL_EXECUTION_NOT_APPROVED');
- if(!isCommercialStripeClient(stripe,env.STRIPE_SECRET_KEY))fail('COMMERCIAL_TRUSTED_CLIENT_REQUIRED');
+ if((live&&(env.COMMERCIAL_SCT_RUNTIME_ENABLED!=='true'||env.STRIPE_MODE!=='live'))||env.PRIVATE_TEST_ENABLED==='true'||env.RENTINORBIT_SCT_TEST_RUNTIME==='true'||env.COMMERCIAL_SCT_POLICY_VERSION!=='sct-a-15-85-v1')fail('COMMERCIAL_EXECUTION_NOT_APPROVED');
+ if(live&&!isCommercialStripeClient(stripe,env.STRIPE_SECRET_KEY))fail('COMMERCIAL_TRUSTED_CLIENT_REQUIRED');
  const expected=env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID;
  if(!/^acct_[A-Za-z0-9]+$/.test(expected||''))fail('COMMERCIAL_PLATFORM_ACCOUNT_REQUIRED');
  const root=env.COMMERCIAL_SCT_STORAGE_ROOT;
@@ -26,7 +45,7 @@ export async function createCommercialSctRuntime(options){
  const file=path.join(root,'commercial.sqlite'),markerFile=path.join(root,'.rentinorbit-commercial.json');
  for(const p of [file,markerFile])if(fs.lstatSync(p).isSymbolicLink()||fs.realpathSync(p)!==p)fail('COMMERCIAL_STORAGE_SYMLINK');
  const marker=JSON.parse(fs.readFileSync(markerFile,'utf8'));
- if(marker.version!==1||marker.purpose!=='fresh-commercial-live'||marker.platformAccount!==expected||marker.policy!=='sct-a-15-85-v1'||fs.realpathSync(db.name)!==file)fail('COMMERCIAL_STORAGE_BINDING_MISMATCH');
+ if(marker.version!==1||marker.purpose!==(live?'fresh-commercial-live':'temporary-commercial-sandbox')||marker.platformAccount!==expected||marker.policy!=='sct-a-15-85-v1'||fs.realpathSync(db.name)!==file)fail('COMMERCIAL_STORAGE_BINDING_MISMATCH');
  for(const table of ['sct_booking_bindings','sct_test_enrollments','sct_test_commands']){
   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())fail('COMMERCIAL_TEST_DATA_PRESENT');
  }
@@ -34,16 +53,17 @@ export async function createCommercialSctRuntime(options){
  if(db.prepare(`SELECT 1 FROM rental_bookings b WHERE COALESCE(b.stripe_payment_intent_id,'')!='' ${enrolled?'AND NOT EXISTS (SELECT 1 FROM commercial_sct_enrollments e WHERE e.booking_id=b.booking_id)':''} LIMIT 1`).get())fail('COMMERCIAL_HISTORICAL_FINANCIAL_DATA');
  // Read-only account identity check before installing tables or authorizing financial work.
  const account=await stripe.accounts.retrieve();
- if(account.id!==expected||account.charges_enabled!==true||account.payouts_enabled!==true||account.details_submitted!==true||account.capabilities?.card_payments!=='active'||account.requirements?.disabled_reason||!Array.isArray(account.requirements?.currently_due)||account.requirements.currently_due.length||!Array.isArray(account.requirements?.past_due)||account.requirements.past_due.length)fail('COMMERCIAL_PLATFORM_NOT_READY');
+ if(!live&&(await stripe.balance.retrieve()).livemode!==false)fail('COMMERCIAL_SANDBOX_MODE_MISMATCH');
+ if(account.id!==expected||(live&&(account.charges_enabled!==true||account.payouts_enabled!==true||account.details_submitted!==true||account.capabilities?.card_payments!=='active'||account.requirements?.disabled_reason||!Array.isArray(account.requirements?.currently_due)||account.requirements.currently_due.length||!Array.isArray(account.requirements?.past_due)||account.requirements.past_due.length))||(!live&&account.charges_enabled!==true))fail('COMMERCIAL_PLATFORM_NOT_READY');
  assertPlatformCostConfiguration(env);db.pragma('synchronous = FULL');
  if(db.pragma('synchronous',{simple:true})!==2)fail('COMMERCIAL_DURABLE_JOURNAL_REQUIRED');
- return createRuntime(options);
+ return createRuntime(options,live);
 }
-function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRefundSettled=()=>{}}){
- if(!isCommercialStripeClient(stripe,env.STRIPE_SECRET_KEY))fail('COMMERCIAL_TRUSTED_CLIENT_REQUIRED');
+function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRefundSettled=()=>{}},live){
  assertPlatformCostConfiguration(env);
  const feePayer='platform';
- installCommercialBindings(db);
+ const mode=live?'live':'test';
+ installCommercialBindings(db,mode);
  const commission=createCommissionCompletion({db,env,now:()=>new Date(now())});
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_recipients(
   email TEXT PRIMARY KEY COLLATE NOCASE,account_id TEXT NOT NULL UNIQUE,entity_type TEXT NOT NULL);
@@ -75,10 +95,11 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   return false;
  }
  async function recipient(accountId,entityType){
+  if(!live&&accountId!==COMMERCIAL_SANDBOX_RECIPIENT)fail('COMMERCIAL_SANDBOX_RECIPIENT_MISMATCH');
   const account=await stripe.v2.core.accounts.retrieve(accountId,{
    include:['identity','configuration.recipient','configuration.merchant','requirements','defaults']});
-  if(account.livemode!==true)fail('COMMERCIAL_RECIPIENT_NOT_LIVE');
-  const result=inspectCommercialRecipient(account,{expectedAccountId:accountId,expectedEntityType:entityType});
+  if(account.livemode!==live)fail('COMMERCIAL_RECIPIENT_NOT_LIVE');
+  const result=inspectCommercialRecipient(account,{expectedAccountId:accountId,expectedEntityType:entityType},live);
   if(result.blocked)fail(result.blocked);
   return account;
  }
@@ -91,10 +112,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const existing=db.prepare('SELECT account_id FROM commercial_sct_recipients WHERE email=? COLLATE NOCASE').get(email);
   if(existing&&existing.account_id!==accountId)fail('COMMERCIAL_RECIPIENT_REBIND_REQUIRES_REVIEW');
   const connection=db.prepare("SELECT * FROM stripe_connections WHERE user_id=? AND user_email=? COLLATE NOCASE").get(user.user_id,email);
-  if(!connection||connection.stripe_account_id!==accountId||connection.connect_api!=='v2_recipient_sct_live')fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  if(!connection||connection.stripe_account_id!==accountId||connection.connect_api!=='v2_recipient_sct_'+mode)fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
   db.prepare(`INSERT INTO commercial_sct_recipients VALUES(?,?,?) ON CONFLICT(email)
    DO UPDATE SET account_id=excluded.account_id,entity_type=excluded.entity_type`).run(email,accountId,entityType);
-  return {status:'live_recipient_verified',accountId,bankPayoutVerified:false};
+  return {status:mode+'_recipient_verified',accountId,bankPayoutVerified:false};
  }
  function newBookingRecipient(email){
   const r=db.prepare('SELECT * FROM commercial_sct_recipients WHERE email=? COLLATE NOCASE').get(email);
@@ -110,7 +131,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const cents=Math.round(b.order_value*100),fee=calculatePlatformCostSplit(cents).platformCommissionCents;
   if(!Number.isSafeInteger(cents)||cents<50)fail('SCT_INVALID_AMOUNT');
   const reserved=reserveCommercialBinding(db,{id,listingId:b.listing_id,amountCents:cents,
-   feeCents:fee,destination:r.account_id,livemode:true,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID});
+   feeCents:fee,destination:r.account_id,livemode:live,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID},mode);
   if(reserved.blocked||reserved.alreadyExists)fail('SCT_BINDING_CONFLICT');
   db.prepare('INSERT INTO commercial_sct_enrollments(booking_id,fee_payer,deadline_ms) VALUES(?,?,?)')
    .run(id,feePayer,now()+90*86400000);
@@ -163,7 +184,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   }fail('SCT_PROVIDER_LIST_LIMIT');
  }
  function savePayment(id,pi){
-  const wanted=snapshot(id),proof=verifyCommercialPaymentIntent(wanted,pi);
+  const wanted=snapshot(id),proof=verifyCommercialPaymentIntent(wanted,pi,live);
   if(proof.blocked)fail(proof.blocked);
   if(!['requires_payment_method','requires_confirmation','requires_action','processing','succeeded'].includes(pi.status))fail('SCT_PAYMENT_STATE_INVALID');
   db.transaction(()=>{
@@ -187,12 +208,12 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(b.paymentIntentId)return savePayment(id,await stripe.paymentIntents.retrieve(b.paymentIntentId));
   const recipientRow=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
   if(!recipientRow)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,recipientRow.entity_type);
-  const plan=planCommercialPaymentIntent(snapshot(id));if(plan.blocked)fail(plan.blocked);
+  const plan=planCommercialPaymentIntent(snapshot(id),live);if(plan.blocked)fail(plan.blocked);
   const key=claim(id,'payment',plan.paymentIntent);
   const pi=await stripe.paymentIntents.create(plan.paymentIntent,{idempotencyKey:key});
   return savePayment(id,await stripe.paymentIntents.retrieve(pi.id));
  }
- async function proof(id,expectedRefund){const p=await reconcileCommercialPayment({stripe,stripeMode:'live',binding:binding(id),expectedRefund});
+ async function proof(id,expectedRefund){const p=await reconcileCommercialPayment({stripe,stripeMode:mode,binding:binding(id),expectedRefund,allowSandbox:!live});
   if(p.blocked)fail(p.blocked);return p;}
  async function settle(id){
   const b=row(id);binding(id);
@@ -215,7 +236,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const p=await proof(id,refundCommand?{id:refundCommand.provider_id,amount:c.refund_cents}:undefined),r=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
   if(!r)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,r.entity_type);
   const charge=await stripe.charges.retrieve(p.chargeId,{expand:['balance_transaction']});
-  if(charge.id!==p.chargeId||charge.livemode!==true||idOf(charge.payment_intent)!==p.paymentIntentId)fail('SCT_CHARGE_READBACK_MISMATCH');
+  if(charge.id!==p.chargeId||charge.livemode!==live||idOf(charge.payment_intent)!==p.paymentIntentId)fail('SCT_CHARGE_READBACK_MISMATCH');
   const txn=typeof charge.balance_transaction==='object'?charge.balance_transaction:
    await stripe.balanceTransactions.retrieve(charge.balance_transaction);
   if(!txn||txn.currency!=='eur'||txn.amount!==p.amountCents||!Number.isSafeInteger(txn.fee)||txn.fee<0||
@@ -240,7 +261,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  function finish(id,kind,object){
   const c=command(id,kind);if(!c)fail('SCT_COMMAND_MISSING');if(c.payload_digest!==digest(c.payload_json))fail('COMMERCIAL_COMMAND_PAYLOAD_CHANGED');const wanted=JSON.parse(c.payload_json);
   if(c.status==='done')return {status:kind==='transfer'?'transferred':'refunded',duplicate:true};
-  if((kind==='transfer'?object?.livemode!==true:object?.livemode===false)||!object.id||object.amount!==wanted.amount||object.currency!=='eur'||
+  if((kind==='transfer'||!live?object?.livemode!==live:object?.livemode===false)||!object.id||object.amount!==wanted.amount||object.currency!=='eur'||
    object.metadata?.platformAccount!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID||object.metadata?.costPolicy!=='sct-a-15-85-v1'||object.metadata?.bookingId!==id||object.metadata?.paymentIntentId!==wanted.metadata.paymentIntentId||
    object.metadata?.purpose!==wanted.metadata.purpose)fail('SCT_PROVIDER_READBACK_MISMATCH');
   if(kind==='transfer'&&(!/^tr_[A-Za-z0-9]+$/.test(object.id)||idOf(object.destination)!==wanted.destination||
@@ -296,7 +317,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(payment&&payment.status!=='done')fail('SCT_COMMAND_RECONCILIATION_REQUIRED');
   if(bound.paymentIntentId){
    const pi=await stripe.paymentIntents.retrieve(bound.paymentIntentId);
-   if(verifyCommercialPaymentIntent(snapshot(id),pi).blocked||
+   if(verifyCommercialPaymentIntent(snapshot(id),pi,live).blocked||
     !['requires_payment_method','requires_confirmation','requires_action','canceled'].includes(pi.status))fail('SCT_PAYMENT_MAY_HAVE_SUCCEEDED');
   }
   const payload={paymentIntentId:bound.paymentIntentId};
@@ -312,7 +333,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const {paymentIntentId}=JSON.parse(c.payload_json);
   if(paymentIntentId){
    const pi=await stripe.paymentIntents.retrieve(paymentIntentId);
-   if(verifyCommercialPaymentIntent(snapshot(id),pi).blocked||pi.status!=='canceled'||Number(pi.amount_received||0)!==0)fail('SCT_CANCEL_NOT_CONFIRMED');
+   if(verifyCommercialPaymentIntent(snapshot(id),pi,live).blocked||pi.status!=='canceled'||Number(pi.amount_received||0)!==0)fail('SCT_CANCEL_NOT_CONFIRMED');
   }
   return db.transaction(()=>{
    db.prepare("UPDATE commercial_sct_commands SET status='done' WHERE booking_id=? AND kind='cancel'").run(id);
@@ -349,7 +370,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(kind==='payment'){
    const r=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
    if(!r)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,r.entity_type);
-   const plan=planCommercialPaymentIntent(snapshot(id));
+   const plan=planCommercialPaymentIntent(snapshot(id),live);
    if(plan.blocked||JSON.stringify(plan.paymentIntent)!==c.payload_json)fail('COMMERCIAL_RETRY_SNAPSHOT_CHANGED');
   }else{
    const cancel=cancellation(id);
@@ -390,7 +411,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     finally{db.prepare('INSERT INTO commercial_sct_worker_checks VALUES(?,?,?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms').run(c.booking_id,c.kind,now());}
    }
    // Recover paid provider truth even when the original webhook arrived during a crash.
-   for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b JOIN commercial_sct_bindings p USING(booking_id)
+   if(live)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b JOIN commercial_sct_bindings p USING(booking_id)
     LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='payment_poll'
     WHERE b.status='confirmed' AND b.payment_status IN ('unpaid','requires_payment_method') AND p.payment_intent_id IS NOT NULL
     ORDER BY COALESCE(w.checked_ms,0),b.created_at,b.booking_id LIMIT 10`).all()){
@@ -409,7 +430,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode:'live',owned,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
- runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID});
+ const runtime={commission,mode,owned,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }

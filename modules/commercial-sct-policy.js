@@ -1,13 +1,13 @@
 // Commercial LIVE policies. Tests use local provider doubles only. No startup I/O.
 import {inspectIsolatedSctRecipientAccount} from './isolated-sct-recipient-account-gate.js';
-export function inspectCommercialRecipient(account,expected){
- if(account?.livemode!==true)return {blocked:'commercial_recipient_not_live'};
+export function inspectCommercialRecipient(account,expected,live=true){
+ if(account?.livemode!==live)return {blocked:'commercial_recipient_not_live'};
  const result=inspectIsolatedSctRecipientAccount(account,expected);
  return result.blocked?result:{status:'live_recipient_transfer_capability_verified',accountId:account.id,bankPayoutReadiness:'not_verified'};
 }
-export function planCommercialPaymentIntent(booking) {
+export function planCommercialPaymentIntent(booking, live=true) {
   if(!/^acct_[A-Za-z0-9]+$/.test(booking?.platformAccount||''))return {blocked:'commercial_platform_binding_required'};
-  if (booking?.livemode !== true) return {blocked:'commercial_live_only'};
+  if (booking?.livemode !== live) return {blocked:'commercial_live_only'};
   if (booking?.paymentFlow !== 'separate_charges_and_transfers')
     return {blocked:'unsupported_payment_flow'};
   if (booking.status !== 'confirmed' || booking.paymentStatus !== 'unpaid' ||
@@ -39,12 +39,12 @@ export function planCommercialPaymentIntent(booking) {
   };
 }
 
-export function verifyCommercialPaymentIntent(booking, intent) {
-  const plan=planCommercialPaymentIntent(booking);
+export function verifyCommercialPaymentIntent(booking, intent, live=true) {
+  const plan=planCommercialPaymentIntent(booking,live);
   if(plan.blocked)return plan;
   const wanted=plan.paymentIntent;
   if(!/^pi_[A-Za-z0-9]+$/.test(intent?.id||'') ||
-      intent.livemode!==true ||
+      intent.livemode!==live ||
       intent.amount!==wanted.amount || intent.currency!=='eur' ||
       intent.capture_method!=='automatic' ||
       intent.metadata?.platformAccount!==booking.platformAccount || intent.metadata?.costPolicy!=='sct-a-15-85-v1' || intent.metadata?.bookingId!==booking.id ||
@@ -100,9 +100,9 @@ export async function readCompleteCommercialTransferHistory(stripe,{maxPages=20}
   return {blocked:'platform_transfer_history_page_limit'};
 }
 
-export function verifyCommercialPaymentEvidence(binding,evidence){
+export function verifyCommercialPaymentEvidence(binding,evidence,live=true){
   if(!/^acct_[A-Za-z0-9]+$/.test(binding?.platformAccount||''))return {blocked:'commercial_platform_binding_required'};
-  if(!binding||binding.livemode!==true||!/^RB-[A-Za-z0-9-]+$/.test(binding.id||'')||
+  if(!binding||binding.livemode!==live||!/^RB-[A-Za-z0-9-]+$/.test(binding.id||'')||
      !id(binding.paymentIntentId,'pi_')||!id(binding.destination,'acct_')||
      !Number.isSafeInteger(binding.amountCents)||binding.amountCents<50||
      !Number.isSafeInteger(binding.feeCents)||binding.feeCents!==Math.round(binding.amountCents*0.15)||
@@ -111,7 +111,7 @@ export function verifyCommercialPaymentEvidence(binding,evidence){
   if(!intent||!charge||!completeList(refunds)||!completeList(disputes)||
      !completeList(transfers)||!completeList(platformTransfers))
     return {blocked:'provider_evidence_incomplete'};
-  if(intent.livemode!==true||charge.livemode!==true||
+  if(intent.livemode!==live||charge.livemode!==live||
      intent.id!==binding.paymentIntentId||intent.status!=='succeeded'||
      intent.currency!=='eur'||intent.amount!==binding.amountCents||
      intent.amount_received!==binding.amountCents||
@@ -126,14 +126,14 @@ export function verifyCommercialPaymentEvidence(binding,evidence){
      !id(charge.id,'ch_')||objectId(intent.latest_charge)!==charge.id||
      objectId(charge.payment_intent)!==intent.id||
      charge.status!=='succeeded'||charge.paid!==true||
-     charge.captured!==true||charge.livemode!==true||
+     charge.captured!==true||charge.livemode!==live||
      charge.currency!=='eur'||charge.amount!==binding.amountCents||
      charge.amount_captured!==binding.amountCents)
     return {blocked:'provider_payment_binding_mismatch'};
   const expected=evidence.expectedRefund;
   const matches=expected ? refunds.data.length===1 && refunds.data.some(r=>
     r.id===expected.id && r.amount===expected.amount && r.currency==='eur' &&
-    r.livemode===true && r.status==='succeeded' && objectId(r.charge)===charge.id &&
+    r.livemode===live && r.status==='succeeded' && objectId(r.charge)===charge.id &&
     objectId(r.payment_intent)===intent.id) : refunds.data.length===0;
   if(charge.refunded!==false||charge.disputed!==false||
      charge.amount_refunded!==(expected?.amount??0)||!matches||disputes.data.length!==0)
@@ -158,12 +158,13 @@ export function verifyCommercialPaymentEvidence(binding,evidence){
     feeCents:binding.feeCents,supplierCents:binding.amountCents-binding.feeCents};
 }
 
-export async function reconcileCommercialPayment({stripe,stripeMode,binding,expectedRefund}={}){
-  if(stripeMode!=='live'||!stripe?.paymentIntents?.retrieve||
+export async function reconcileCommercialPayment({stripe,stripeMode,binding,expectedRefund,allowSandbox=false}={}){
+  const live=stripeMode==='live';
+  if((!live&&!(allowSandbox&&stripeMode==='test'))||!stripe?.paymentIntents?.retrieve||
      !stripe?.charges?.retrieve||!stripe?.refunds?.list||
      !stripe?.disputes?.list||!stripe?.transfers?.list)
     return {blocked:'test_platform_provider_required'};
-  if(binding?.livemode!==true||!id(binding.paymentIntentId,'pi_'))
+  if(binding?.livemode!==live||!id(binding.paymentIntentId,'pi_'))
     return {blocked:'invalid_booking_binding'};
   try{
     // All requests run in the PLATFORM account context: no stripeAccount option.
@@ -181,7 +182,7 @@ export async function reconcileCommercialPayment({stripe,stripeMode,binding,expe
     if(platformTransfers.blocked)return platformTransfers;
     return verifyCommercialPaymentEvidence(binding,{
       intent,charge,refunds,disputes,transfers,platformTransfers,expectedRefund,
-    });
+    },live);
   }catch{
     return {blocked:'provider_reconciliation_unavailable'};
   }

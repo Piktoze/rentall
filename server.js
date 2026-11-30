@@ -20,7 +20,7 @@ import {createSctTestRuntime,createPersistentSctTestRuntime} from './modules/sct
 import {installSctOnboardingRoutes} from './modules/sct-onboarding-routes.js';
 import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js';
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
-import {createCommercialSctRuntime} from './modules/commercial-sct-runtime.js';
+import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
 import {createCommercialStripeClient} from './modules/commercial-sct-client.js';
 import {createIsolatedStripeTestClient} from './modules/isolated-stripe-test-client.js';
 import {recordStripeRentalDispute,hasStripeRentalDisputeHold} from './modules/stripe-rental-disputes.js';
@@ -395,8 +395,14 @@ const PUBLIC_BASE_URL = new URL(process.env.PUBLIC_BASE_URL||appUrl).origin;
 function onboardingOnlyRequested(){return process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true';}
 const stripeKey = process.env.STRIPE_SECRET_KEY || '';
 const stripe = !listingIntakeOnly && !onboardingOnlyRequested() && !catalogOnly && stripeKey ? new Stripe(stripeKey,{apiVersion:'2026-08-26.dahlia',appInfo:{name:'RentInOrbit',version:runtimeConfig.appVersion}}) : null;
-const commercialRuntime=!listingIntakeOnly&&process.env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'
- ? await createCommercialSctRuntime({db,stripe:createCommercialStripeClient(stripeKey),env:process.env,...commercialSctNotifications({db,enqueue:enqueueTransactionalEmail})}):null;
+const commercialSandbox=process.env.RENTINORBIT_COMMERCIAL_SANDBOX==='true';
+if(commercialSandbox&&(listingIntakeOnly||catalogOnly||onboardingOnlyRequested()))throw Error('COMMERCIAL_SANDBOX_MODE_CONFLICT');
+const commercialNotifications=commercialSandbox||process.env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'
+ ? commercialSctNotifications({db,enqueue:enqueueTransactionalEmail}):{};
+const commercialRuntime=commercialSandbox
+ ? await createCommercialSandboxRuntime({db,stripe:createIsolatedStripeTestClient(stripeKey),env:process.env,...commercialNotifications})
+ : !listingIntakeOnly&&process.env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'
+ ? await createCommercialSctRuntime({db,stripe:createCommercialStripeClient(stripeKey),env:process.env,...commercialNotifications}):null;
 const sctRuntime=commercialRuntime||(!listingIntakeOnly&&!onboardingOnlyRequested()&&process.env.RENTINORBIT_SCT_TEST_RUNTIME==='true'
  ? (process.env.PRIVATE_TEST_STORAGE_MODE==='persistent'?createPersistentSctTestRuntime:createSctTestRuntime)({db,stripe:createIsolatedStripeTestClient(stripeKey),env:process.env}):null);
 const onboardingOnlyEnabled=process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true';
@@ -409,7 +415,7 @@ function getSctOnboarding(){
  }
  if(!sctRuntime)throw new Error('SCT_RUNTIME_REQUIRED');
  if(!sctOnboardingPromise)sctOnboardingPromise=createSctSupplierOnboarding({db,env:process.env,runtime:sctRuntime,
-  stripe:commercialRuntime?createCommercialStripeClient(stripeKey):createIsolatedStripeTestClient(stripeKey)}).catch(err=>{sctOnboardingPromise=null;throw err;});
+  stripe:commercialRuntime?.mode==='live'?createCommercialStripeClient(stripeKey):createIsolatedStripeTestClient(stripeKey)}).catch(err=>{sctOnboardingPromise=null;throw err;});
  return sctOnboardingPromise;
 }
 app.use('/api',onboardingOnlyWriteGuard(onboardingOnlyEnabled));

@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {createIsolatedStripeTestClient} from '../modules/isolated-stripe-test-client.js';
+import {COMMERCIAL_SANDBOX_PLATFORM as platform,COMMERCIAL_SANDBOX_RECIPIENT as recipient} from '../modules/commercial-sct-runtime.js';
+import {createCommissionCompletion,commissionSeriesYear} from '../modules/commission-completion.js';
+
+const run=process.env.RENTINORBIT_COMMERCIAL_SANDBOX_RUN_ID;
+const base='http://127.0.0.1:32897';
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const report={type:'commercial_sandbox_acceptance',steps:[]};
+let step='gate',root,listener,server,db;
+const mark=value=>{step=value;report.steps.push(value);};
+async function waitFor(lookup,attempts=180){
+ for(let i=0;i<attempts;i++){const found=await lookup();if(found)return found;await sleep(250);}
+ throw Error('PROBE_TIMEOUT');
+}
+try{
+ assert.match(run||'',/^[a-f0-9]{32}$/);
+ assert.equal(process.env.RAILWAY_ENVIRONMENT_ID,'ca5aa000-83a9-40b9-b9b6-74b3602f3dde');
+ assert.equal(process.env.RENTINORBIT_STAGING,'true');
+ assert.equal(process.env.STRIPE_MODE,'test');
+ const stripe=createIsolatedStripeTestClient(process.env.STRIPE_SECRET_KEY);
+ assert.equal((await stripe.balance.retrieve()).livemode,false);
+ assert.equal((await stripe.accounts.retrieve()).id,platform);
+ assert.equal((await stripe.v2.core.accounts.retrieve(recipient)).livemode,false);
+ report.platform=platform;report.recipient=recipient;
+ mark('webhook-forwarder');
+ listener=spawn('npm',['exec','--yes','--package=@stripe/cli@1.55.12','--','stripe','listen','--forward-to',base+'/api/stripe/webhook','--events','payment_intent.succeeded'],{
+  detached:true,stdio:['ignore','pipe','pipe'],env:{...process.env,STRIPE_API_KEY:process.env.STRIPE_SECRET_KEY}
+ });
+ let tail='',secret;
+ const capture=bytes=>{tail=(tail+bytes.toString()).slice(-4096);secret||=tail.match(/whsec_[A-Za-z0-9]+/)?.[0];};
+ listener.stdout.on('data',capture);listener.stderr.on('data',capture);
+ await waitFor(()=>{if(listener.exitCode!==null)throw Error('TEST_FORWARDER_EXITED');return secret;},300);
+ mark('temporary-app');
+ root=fs.mkdtempSync(path.join(os.tmpdir(),'rio-commercial-sandbox-'));
+ const uploads=path.join(root,'uploads');fs.mkdirSync(uploads);
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2y0AAAAASUVORK5CYII=','base64');
+ const photos=['/uploads/synthetic-a.png','/uploads/synthetic-b.png'];
+ for(const photo of photos)fs.writeFileSync(path.join(uploads,path.basename(photo)),png);
+ for(const k of ['RAILWAY_ENVIRONMENT_ID','RAILWAY_PROJECT_ID','RAILWAY_SERVICE_ID','RAILWAY_VOLUME_MOUNT_PATH','PERSISTENT_DATA_DIR','RENTINORBIT_DB_PATH','DATABASE_URL'])delete process.env[k];
+ Object.assign(process.env,{
+  NODE_ENV:'test',DB_PATH:path.join(root,'commercial.sqlite'),UPLOADS_DIR:uploads,HOST:'127.0.0.1',PORT:'32897',
+  APP_URL:base,PUBLIC_BASE_URL:base,SESSION_SECRET:randomBytes(32).toString('hex'),
+  PRIVATE_TEST_ENABLED:'false',PRIVATE_TEST_REQUIRED:'false',PRIVATE_TEST_STORAGE_MODE:'',
+  RENTINORBIT_LISTING_INTAKE_ONLY:'false',RENTINORBIT_CATALOG_ONLY:'false',RENTINORBIT_DEMO_PAYMENTS:'false',
+  RENTINORBIT_COMMERCIAL_SANDBOX:'true',COMMERCIAL_SCT_RUNTIME_ENABLED:'false',CONNECT_ONBOARDING_ONLY_ENABLED:'false',
+  RENTINORBIT_SCT_TEST_RUNTIME:'false',COMMERCIAL_CANCELLATION_REHEARSAL:'false',
+  COMMERCIAL_SCT_POLICY_VERSION:'sct-a-15-85-v1',COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:platform,COMMERCIAL_SCT_STORAGE_ROOT:root,
+  COMMISSION_ISSUANCE_ENABLED:'true',COMMISSION_NUMBERING_ACTIVATION_APPROVED:'false',
+  RENTINORBIT_ISOLATED_RECOVERY_PROBE:'false',SCT_STRIPE_FEE_PAYER:'platform',PLATFORM_FEE_PERCENT:'15',
+  DB_BACKUP_ENABLED:'false',BACKUP_SCHEDULER_ENABLED:'false',ENCRYPTED_BACKUP_SCHEDULER_ENABLED:'false',
+  EMAIL_WORKER_ENABLED:'false',EMAIL_PROVIDER:'disabled',STRIPE_WEBHOOK_SECRET:secret,STRIPE_CONNECT_WEBHOOK_SECRET:''
+ });
+ fs.writeFileSync(path.join(root,'.rentinorbit-commercial.json'),JSON.stringify({
+  version:1,purpose:'temporary-commercial-sandbox',platformAccount:platform,policy:'sct-a-15-85-v1'
+ }));
+ const d=await import('../db.js');db=d.db;assert.equal(db.name,process.env.DB_PATH);
+ const password=randomBytes(24).toString('hex');
+ const admin='admin@example.test',supplier='supplier@example.test',renter='renter@example.test';
+ d.createAppUser({email:admin,password,role:'admin'});
+ const commission=createCommissionCompletion({db,env:process.env});
+ commission.approveSeries(commissionSeriesYear(new Date()),{unused:true});
+ server=spawn(process.execPath,['server.js'],{stdio:'ignore'});
+ await waitFor(async()=>{if(server.exitCode!==null)throw Error('TEST_SERVER_EXITED');return (await fetch(base+'/healthz').catch(()=>null))?.ok;},80);
+ const session={};
+ async function request(route,{email,data,expectStatus=200}={}){
+  const response=await fetch(base+route,{method:data===undefined?'GET':'POST',headers:{
+   ...(session[email]?{Cookie:session[email]}:{}),...(data===undefined?{}:{Origin:base,'Content-Type':'application/json'})
+  },body:data===undefined?undefined:JSON.stringify(data)});
+  const body=await response.json().catch(()=>null);
+  if(response.status!==expectStatus){
+   report.http={route,status:response.status,code:body?.code};
+   throw Error('TEST_HTTP_UNEXPECTED_STATUS');
+  }
+  const cookie=response.headers.get('set-cookie');if(email&&cookie)session[email]=cookie.split(';')[0];
+  return body;
+ }
+ const accepted=terms=>({version:terms.version,answers:terms.statements.map(()=>true)});
+ mark('accounts-and-listing');
+ await request('/api/auth/login',{email:admin,data:{email:admin,password}});
+ const accountRisk=accepted(await request('/api/supplier/account-risk-terms'));
+ const registered=await request('/api/auth/register',{email:supplier,data:{email:supplier,password,role:'supplier',termsAccepted:true,supplierAccountRisk:accountRisk}});
+ await request('/api/auth/register',{email:renter,data:{email:renter,password,role:'customer',termsAccepted:true,displayName:'Synthetic renter'}});
+ // Fixture attaches the already verified Sandbox account to this disposable supplier.
+ d.saveStripeConnection({userId:registered.user.userId,userEmail:supplier,stripeAccountId:recipient,connectApi:'v2_recipient_sct_test',transferCapabilityStatus:'active',requirements:[]});
+ await request('/api/admin/sct-commercial/recipients',{email:admin,data:{email:supplier,accountId:recipient,entityType:'individual'}});
+ await request('/api/supplier/trader-status',{email:supplier,data:{status:'private',confirmed:true}});
+ const listingRiskConsent=accepted(await request('/api/supplier/listing-risk-terms',{email:supplier}));
+ const {listing}=await request('/api/supplier/listings',{email:supplier,data:{listingRiskConsent,listing:{
+  id:'sandbox-'+run,title:'Synthetic Sandbox rental',city:'Klaipėda',country:'LT',category:'tools',quantity:1,priceDay:100,photos
+ }}});
+ const queue=await request('/api/admin/listing-reviews',{email:admin});
+ const review=queue.listings.find(item=>item.listingId===listing.id);assert.ok(review);
+ await request('/api/admin/listings/'+listing.id+'/review',{email:admin,data:{status:'approved',revision:review.revision}});
+ mark('booking');
+ const day=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
+ const {booking}=await request('/api/rentals/bookings',{email:renter,data:{
+  listingId:listing.id,startDate:day(7),endDate:day(8),rentalStartTime:'10:00',termsAccepted:true,quantity:1
+ }});
+ const id=booking.bookingId,route='/api/rentals/bookings/'+id;
+ assert.equal(booking.orderValue,100);
+ report.bookingId=id;
+ const risk=await request(route+'/supplier-risk-consent',{email:supplier});
+ await request(route+'/status',{email:supplier,data:{status:'confirmed',supplierRiskConsent:{...accepted(risk),digest:risk.digest}}});
+ mark('payment-webhook');
+ const balance=()=>stripe.balance.retrieve({},{stripeAccount:recipient});
+ const eur=b=>[...b.available,...b.pending].filter(x=>x.currency==='eur').reduce((sum,x)=>sum+x.amount,0);
+ const before=eur(await balance());
+ const intent=await request('/api/payments/create-intent',{email:renter,data:{bookingId:id}});
+ const pi=await stripe.paymentIntents.confirm(intent.paymentIntentId,{payment_method:'pm_card_bypassPending',return_url:'https://rentinorbit.com/'});
+ assert.equal(pi.livemode,false);assert.equal(pi.status,'succeeded');assert.equal(pi.amount,10000);
+ report.paymentIntent=pi.id;
+ const event=await waitFor(()=>db.prepare("SELECT event_id FROM commercial_sct_events WHERE object_id=? AND status='processed'").get(pi.id),200);
+ assert.equal(d.getRentalBookingById(id).paymentStatus,'paid');
+ report.webhook=event.event_id;
+ mark('agreements-pickup-return');
+ for(const email of [renter,supplier])await request(route+'/agreement/accept',{email,data:{accepted:true}});
+ const {code}=await request(route+'/transfer-code',{email:renter,data:{purpose:'pickup'}});
+ const handover=await request(route+'/transfer-confirm',{email:supplier,data:{purpose:'pickup',code}});
+ assert.equal(handover.booking.status,'active');
+ await request(route+'/return-confirm',{email:supplier,data:{returnCondition:'good'}});
+ const first=await request(route+'/return-acceptance',{email:supplier,data:{condition:'good'}});
+ assert.equal(first.bothAccepted,false);
+ assert.equal((await stripe.transfers.list({transfer_group:id})).data.length,0);
+ const second=await request(route+'/return-acceptance',{email:renter,data:{condition:'good'}});
+ assert.equal(second.bothAccepted,true);
+ mark('invoice-transfer');
+ const transferCommand=await waitFor(()=>db.prepare("SELECT provider_id FROM commercial_sct_commands WHERE booking_id=? AND kind='transfer' AND status='done'").get(id),250);
+ const [transfer]= (await stripe.transfers.list({transfer_group:id})).data;
+ assert.equal(transfer.id,transferCommand.provider_id);
+ assert.equal(transfer.livemode,false);assert.equal(transfer.amount,8500);assert.equal(transfer.destination,recipient);
+ assert.equal(eur(await balance())-before,8500);
+ const invoices=db.prepare("SELECT number,amount_cents FROM commission_documents WHERE booking_id=? AND kind='invoice'").all(id);
+ assert.equal(invoices.length,1);assert.match(invoices[0].number,/^TEST-RIO-/);assert.equal(invoices[0].amount_cents,1500);
+ const ledger=db.prepare('SELECT fee_payer,processor_fee_cents,supplier_transfer_cents FROM commercial_sct_enrollments WHERE booking_id=?').get(id);
+ assert.equal(ledger.fee_payer,'platform');assert.equal(ledger.supplier_transfer_cents,8500);
+ const final=d.getRentalBookingById(id);assert.equal(final.status,'returned');assert.equal(final.paymentStatus,'paid');
+ assert.equal(final.payoutStatus,'transferred');
+ await request(route+'/return-acceptance',{email:renter,data:{condition:'good'}});
+ const transfers=await stripe.transfers.list({transfer_group:id});assert.equal(transfers.data.length,1);assert.equal(transfers.has_more,false);
+ assert.equal(db.prepare("SELECT count(*) n FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id).n,1);
+ Object.assign(report,{result:'PASS',transfer:transfer.id,invoice:invoices[0],ledger,bookingStatus:final.status,paymentStatus:final.paymentStatus,payoutStatus:final.payoutStatus});
+}catch(error){
+ Object.assign(report,{result:'FAIL',step,code:error.code||(/^[A-Z0-9_]+$/.test(error.message)?error.message:error.name)});
+ process.exitCode=1;
+}finally{
+ server?.kill();
+ if(listener?.pid)try{process.kill(-listener.pid,'SIGTERM');}catch{}
+ if(db?.open)db.close();
+ if(root)fs.rmSync(root,{recursive:true,force:true});
+ console.log(JSON.stringify(report));
+}

@@ -2,7 +2,7 @@
 // are re-read in the pinned platform account; webhook bodies cannot authorize money.
 const oid=v=>typeof v==='string'?v:v?.id;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
-export function createCommercialWebhookHandler({db,stripe,runtime,platformAccount}){
+export function createCommercialWebhookHandler({db,stripe,runtime,platformAccount,live=true}){
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_events(event_id TEXT PRIMARY KEY,event_type TEXT NOT NULL,object_id TEXT NOT NULL,status TEXT NOT NULL)`);
  const inFlight=new Set();
  return async function handleVerifiedEvent(event){
@@ -14,7 +14,7 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
   const byMetadata=object.metadata?.bookingId;
   const bookingId=matches.length===1?matches[0].booking_id:byMetadata;
   if(!bookingId||!runtime.owned(bookingId))return {handled:false};
-  if(event.account!=null||event.livemode!==true||object.livemode===false)fail('COMMERCIAL_PLATFORM_LIVE_EVENT_REQUIRED');
+  if(event.account!=null||event.livemode!==live||(live?object.livemode===false:object.livemode!==false))fail('COMMERCIAL_PLATFORM_LIVE_EVENT_REQUIRED');
   if(matches.length!==1||matches[0].booking_id!==bookingId||
    (byMetadata&&byMetadata!==bookingId))fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
   const prior=db.prepare('SELECT * FROM commercial_sct_events WHERE event_id=?').get(event.id);
@@ -33,9 +33,9 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
     const dispute=await stripe.disputes.retrieve(object.id);
     const charge=await stripe.charges.retrieve(oid(dispute.charge));
     const binding=db.prepare('SELECT * FROM commercial_sct_bindings WHERE booking_id=?').get(bookingId);
-    if(dispute.id!==object.id||dispute.livemode===false||dispute.currency!=='eur'||
+    if(dispute.id!==object.id||(live?dispute.livemode===false:dispute.livemode!==false)||dispute.currency!=='eur'||
      !Number.isSafeInteger(dispute.amount)||dispute.amount<=0||dispute.amount>binding.amount_cents||
-     oid(dispute.payment_intent)!==intentId||charge.livemode!==true||
+     oid(dispute.payment_intent)!==intentId||charge.livemode!==live||
      oid(charge.payment_intent)!==intentId||charge.id!==oid(dispute.charge)||
      binding.platform_account!==platformAccount)fail('COMMERCIAL_DISPUTE_READBACK_MISMATCH');
     // Even closed/won disputes retain the hold until an independently reviewed ledger reconciliation.
@@ -44,7 +44,7 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
     // Neither a failed webhook nor a failed attempt proves the absence of a later payment.
     // Keep the unpaid intent reusable; no cancellation or refund is inferred here.
     const intent=await stripe.paymentIntents.retrieve(intentId);
-    if(intent.id!==intentId||intent.livemode!==true)fail('COMMERCIAL_INTENT_READBACK_MISMATCH');
+    if(intent.id!==intentId||intent.livemode!==live)fail('COMMERCIAL_INTENT_READBACK_MISMATCH');
    }else return {handled:false};
    db.prepare("UPDATE commercial_sct_events SET status='processed' WHERE event_id=?").run(event.id);
    return {handled:true};

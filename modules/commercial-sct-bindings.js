@@ -1,6 +1,7 @@
 // Immutable commercial LIVE binding, in a distinct namespace. No legacy migrations.
 // This module never changes legacy rental_bookings or sends funds to Stripe.
-export function installCommercialBindings(db) {
+export function installCommercialBindings(db, mode = 'live') {
+  if (!['test', 'live'].includes(mode)) throw Error('COMMERCIAL_BINDING_MODE_INVALID');
   db.exec(`
     CREATE TABLE IF NOT EXISTS commercial_sct_bindings (
       booking_id TEXT PRIMARY KEY,
@@ -10,7 +11,7 @@ export function installCommercialBindings(db) {
       currency TEXT NOT NULL CHECK(currency = 'eur'),
       destination TEXT NOT NULL,
       platform_account TEXT NOT NULL,
-      stripe_mode TEXT NOT NULL CHECK(stripe_mode = 'live'),
+      stripe_mode TEXT NOT NULL CHECK(stripe_mode = '${mode}'),
       payment_intent_id TEXT UNIQUE,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -18,9 +19,9 @@ export function installCommercialBindings(db) {
 }
 const validId = x => typeof x==='string' && /^RB-[A-Za-z0-9-]+$/.test(x);
 const validStripeId = (x,prefix) => typeof x==='string' && new RegExp('^'+prefix+'[A-Za-z0-9]+$').test(x);
-export function reserveCommercialBinding(db, booking) {
+export function reserveCommercialBinding(db, booking, mode = 'live') {
   const {id,listingId,amountCents,feeCents,destination,platformAccount,livemode}=booking||{};
-  if(!validStripeId(platformAccount,'acct_') || livemode!==true || !validId(id) || !/^[A-Za-z0-9-]+$/.test(listingId||'') ||
+  if(!validStripeId(platformAccount,'acct_') || !['live','test'].includes(mode) || livemode!==(mode==='live') || !validId(id) || !/^[A-Za-z0-9-]+$/.test(listingId||'') ||
      !Number.isSafeInteger(amountCents) || amountCents<50 ||
      !Number.isSafeInteger(feeCents) || feeCents!==Math.round(amountCents*0.15) || feeCents>=amountCents || destination===platformAccount ||
      !validStripeId(destination,'acct_')) return {blocked:'invalid_sct_booking_binding'};
@@ -29,7 +30,7 @@ export function reserveCommercialBinding(db, booking) {
     if(current) {
       if(current.listing_id!==listingId || current.amount_cents!==amountCents ||
         current.fee_cents!==feeCents || current.destination!==destination ||
-        current.platform_account!==platformAccount || current.currency!=='eur' || current.stripe_mode!=='live')
+        current.platform_account!==platformAccount || current.currency!=='eur' || current.stripe_mode!==mode)
         return {blocked:'immutable_booking_binding_conflict'};
       return {status:'reserved',paymentIntentId:current.payment_intent_id||null,alreadyExists:true};
     }
@@ -37,7 +38,7 @@ export function reserveCommercialBinding(db, booking) {
     // the booking exists, is confirmed/unpaid and is eligible for SCT.
     db.prepare(`INSERT INTO commercial_sct_bindings
       (booking_id,listing_id,amount_cents,fee_cents,currency,destination,platform_account,stripe_mode)
-      VALUES (?,?,?,?,? ,?,?,'live')`).run(id,listingId,amountCents,feeCents,'eur',destination,platformAccount);
+      VALUES (?,?,?,?,?,?,?,?)`).run(id,listingId,amountCents,feeCents,'eur',destination,platformAccount,mode);
     return {status:'reserved',paymentIntentId:null,alreadyExists:false};
   }).immediate();
 }
@@ -66,6 +67,6 @@ export function getCommercialBinding(db, bookingId) {
   const row=db.prepare('SELECT * FROM commercial_sct_bindings WHERE booking_id=?').get(bookingId);
   if(!row)return null;
   return {id:row.booking_id,listingId:row.listing_id,amountCents:row.amount_cents,
-    feeCents:row.fee_cents,destination:row.destination,platformAccount:row.platform_account,livemode:true,
+    feeCents:row.fee_cents,destination:row.destination,platformAccount:row.platform_account,livemode:row.stripe_mode==='live',
     paymentIntentId:row.payment_intent_id};
 }
