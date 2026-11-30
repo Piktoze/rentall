@@ -42,7 +42,7 @@ try{
   for(const role of ['supplier','customer']){
    const email=`blizgut+rio-${run.slice(0,12)}-${role}@gmail.com`;
    const response=await fetch(base+'/api/auth/register',{method:'POST',
-    headers:{'Content-Type':'application/json',Origin:base},
+    headers:{'Content-Type':'application/json',Origin:'https://rentinorbit.com'},
     body:JSON.stringify({role,email,password:randomBytes(24).toString('hex'),termsAccepted:true,
      supplierAccountRisk:{version:terms.version,answers:terms.statements.map(()=>true)}})});
    if(!response.ok)throw Error('REGISTRATION_'+role.toUpperCase()+'_HTTP_'+response.status);
