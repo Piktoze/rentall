@@ -20,6 +20,9 @@ if(process.env.RENTINORBIT_NOTIFICATION_TEST_RUN_ID){
 execFileSync(process.execPath,['--test','full-platform-policy.test.mjs','email-delivery-receipt.test.mjs','invoice-issuer-plan.test.mjs','operator-tax-profile.test.mjs','persistent-storage-rehearsal.test.mjs'],{stdio:'inherit',env:{...rentalTestEnv,NODE_ENV:'test',DB_PATH:':memory:',DATABASE_URL:'',RENTINORBIT_DB_PATH:'',RAILWAY_VOLUME_MOUNT_PATH:'',RAILWAY_ENVIRONMENT_ID:'',RAILWAY_PROJECT_ID:'',RAILWAY_SERVICE_ID:''}});
 // Only an explicitly requested Railway staging build may run real TEST APIs.
 // Ordinary release/CI tests below use provider doubles and disposable storage.
+if(process.env.RENTINORBIT_STRIPE_BROWSER_PROBE_ID){
+  execFileSync(process.execPath,['ops/isolated-stripe-browser-privacy.mjs'],{stdio:'inherit',timeout:280000,env:{...process.env,NODE_OPTIONS:''}});
+}
 if(process.env.RENTINORBIT_SCT_CANCELLATION_PROBE_RUN_ID){
   execFileSync(process.execPath,['ops/isolated-sct-cancellation-probe.mjs'],{stdio:'inherit',timeout:180000,env:{...process.env,NODE_OPTIONS:''}});
 }
