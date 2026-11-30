@@ -182,6 +182,7 @@ import {fullPlatformPolicy} from './modules/full-platform-policy.js';
 import {supplierResponseSchedule,supplierTimezoneForListing} from './modules/supplier-response-clock-v187.js';
 import {resolveRentalStart} from './modules/cancellation-policy-v197.js';
 import {DEFAULT_COMMISSION_BPS} from './modules/pricing-v194.js';
+import {installContractWithdrawal,withdrawalCopy,withdrawalMail} from './modules/contract-withdrawal.js';
 import {registerPrivacyRequestRoutes} from './modules/privacy-subject-requests-v253.js';
 import {assertCancelledPaymentIntent} from './modules/stripe-cancellation-proof-v276.js';
 import {assertPaymentCancellationConsistency} from './modules/stripe-cancellation-consistency-v277.js';
@@ -1328,7 +1329,7 @@ function pageShell({req,title,description,body,canonicalPath}){
   const origin=publicOrigin(req),canonical=origin+canonicalPath,lang=pageLanguage(req),c=PAGE_SHELL_COPY[lang]||PAGE_SHELL_COPY.en;
   const langNames={lt:'LT',en:'EN',es:'ES',de:'DE',ru:'RU'};
   const langLinks=Object.entries(langNames).map(([code,label])=>`<a class="legal-lang${code===lang?' active':''}" href="${canonicalPath}?lang=${code}" lang="${code}">${label}</a>`).join('');
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeEmailHtml(title)}</title><meta name="description" content="${escapeEmailHtml(description)}"><link rel="canonical" href="${escapeEmailHtml(canonical)}"><meta property="og:title" content="${escapeEmailHtml(title)}"><meta property="og:description" content="${escapeEmailHtml(description)}"><meta property="og:url" content="${escapeEmailHtml(canonical)}"><meta property="og:type" content="website"><link rel="stylesheet" href="/styles.css?v=225"><link rel="stylesheet" href="/light-premium-v161.css?v=225"><link rel="stylesheet" href="/brand-v193.css?v=225"></head><body class="theme-aurora legal-shell"><header class="topbar legal-topbar"><div class="container nav"><a class="brand legal-brand brand-logo" href="/" aria-label="RentInOrbit"><img src="/assets/brand/rentinorbit-logo-horizontal-dark-web.png?v=203" alt="RentInOrbit" width="248" height="66"></a><nav class="navlinks"><a href="/">${c.marketplace}</a><a href="/help?lang=${lang}">${c.help}</a><div class="legal-lang-switch" aria-label="Language">${langLinks}</div></nav></div></header><main class="section legal-main"><div class="container">${body}</div></main><footer><div class="container footer-grid"><div><b>RentInOrbit</b><p>${c.tagline}</p></div><div><a href="/help?lang=${lang}">${c.help}</a><a href="/fees?lang=${lang}">${c.fees}</a><a href="/terms?lang=${lang}">${c.terms}</a></div><div><a href="/privacy?lang=${lang}">${c.privacy}</a><a href="/cookies?lang=${lang}">${c.cookies}</a><small>RentInOrbit · ${c.marketplace}</small></div></div></footer></body></html>`;
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeEmailHtml(title)}</title><meta name="description" content="${escapeEmailHtml(description)}"><link rel="canonical" href="${escapeEmailHtml(canonical)}"><meta property="og:title" content="${escapeEmailHtml(title)}"><meta property="og:description" content="${escapeEmailHtml(description)}"><meta property="og:url" content="${escapeEmailHtml(canonical)}"><meta property="og:type" content="website"><link rel="stylesheet" href="/styles.css?v=225"><link rel="stylesheet" href="/light-premium-v161.css?v=225"><link rel="stylesheet" href="/brand-v193.css?v=225"></head><body class="theme-aurora legal-shell"><header class="topbar legal-topbar"><div class="container nav"><a class="brand legal-brand brand-logo" href="/" aria-label="RentInOrbit"><img src="/assets/brand/rentinorbit-logo-horizontal-dark-web.png?v=203" alt="RentInOrbit" width="248" height="66"></a><nav class="navlinks"><a href="/">${c.marketplace}</a><a href="/help?lang=${lang}">${c.help}</a><div class="legal-lang-switch" aria-label="Language">${langLinks}</div></nav></div></header><main class="section legal-main"><div class="container">${body}</div></main><footer><div class="container footer-grid"><div><b>RentInOrbit</b><p>${c.tagline}</p></div><div><a href="/help?lang=${lang}">${c.help}</a><a href="/fees?lang=${lang}">${c.fees}</a><a href="/terms?lang=${lang}">${c.terms}</a><a href="/contract-withdrawal?lang=${lang}">${withdrawalCopy[lang][0]}</a></div><div><a href="/privacy?lang=${lang}">${c.privacy}</a><a href="/cookies?lang=${lang}">${c.cookies}</a><small>RentInOrbit · ${c.marketplace}</small></div></div></footer></body></html>`;
 }
 
 app.get('/listing/:listingId/:slug?',(req,res)=>{
@@ -2142,6 +2143,13 @@ app.post('/api/admin/sct-commercial/bookings/:id/:action',requireRole('admin'),a
  }catch(err){res.status(409).json({code:err.code||'COMMERCIAL_RECONCILIATION_REQUIRED'});}
 });
 registerPrivacyRequestRoutes(app, db, requireAuth, enqueueTransactionalEmail);
+installContractWithdrawal(app,{
+ db,sessionUser,booking:getRentalBookingById,agreement:getRentalAgreement,trader:getSupplierTraderDisclosure,
+ enqueue:enqueueTransactionalEmail,origin:new URL(appUrl).origin,language:pageLanguage,
+ limit:simpleRateLimit({windowMs:60000,max:20,keyPrefix:'contract-withdrawal'}),
+ available:()=>!catalogOnly&&!onboardingOnlyEnabled,
+ kick:()=>{if(process.env.EMAIL_WORKER_ENABLED==='true')void runEmailWorker().catch(()=>console.warn('Withdrawal email worker retry pending'));}
+});
 
 app.post('/api/auth/enable-supplier', requireRole('customer','supplier','admin'), (req,res)=>{
   try{
@@ -2261,6 +2269,7 @@ function queueBookingStatusEmail(booking,status,{message=''}={}){
 // V139 production transactional email worker. Explicitly disabled unless enabled by deployment config.
 function renderTransactionalEmail(item){
   const key=String(item?.templateKey||''), payload=item?.payload||{};
+  if(key==='contract_withdrawal_receipt'||key==='contract_withdrawal_notice')return withdrawalMail(item);
   if(key==='listing_intake_invite')return '<!doctype html><html lang="lt"><h1>RentInOrbit kvietimas</h1><p><a href="'+escapeEmailHtml(payload.url)+'">Atidaryti RentInOrbit</a></p><p>Nuoroda vienkartinė ir galioja 15 minučių.</p></html>';
   if(key==='private_test_access')return '<!doctype html><html lang="lt"><h1>Privati RentInOrbit TEST prieiga</h1><p>Kodas: <strong>'+escapeEmailHtml(payload.code)+'</strong></p><p>Galioja 10 minučių. Kodo niekam neperduokite.</p></html>';
   if(key==='privacy_request_notify'){
@@ -2290,7 +2299,7 @@ function renderTransactionalEmail(item){
   throw new Error(`Unsupported email template: ${key}`);
 }
 async function deliverTransactionalEmail(item,{isolatedRecovery=false}={}){
-  if(listingIntakeOnly&&!['password_reset','listing_intake_welcome','listing_intake_invite'].includes(item.templateKey))throw new Error('LISTING_INTAKE_EMAIL_TEMPLATE_BLOCKED');
+  if(listingIntakeOnly&&!['password_reset','listing_intake_welcome','listing_intake_invite','contract_withdrawal_receipt','contract_withdrawal_notice'].includes(item.templateKey))throw new Error('LISTING_INTAKE_EMAIL_TEMPLATE_BLOCKED');
   const recoveryRun=process.env.RECOVERY_PROBE_RUN_ID||'';
   const permittedProbe=isolatedRecovery===true&&privateTestRequested()&&privateTestSettings().valid&&process.env.PRIVATE_TEST_STORAGE_MODE!=='persistent'&&process.env.RENTINORBIT_ISOLATED_RECOVERY_PROBE==='true'&&/^[a-f0-9]{32}$/.test(recoveryRun)&&process.env.RECOVERY_PROBE_RECIPIENT==='info@rentinorbit.com'&&item.recipient==='info@rentinorbit.com'&&item.templateKey==='password_reset'&&item.id==='isolated-recovery-'+recoveryRun&&item.deliveryIdempotencyKey==='recovery-probe-'+recoveryRun&&item.subject.startsWith('[TEST] ');
   if(privateTestRequested()&&!permittedProbe&&!privateTestSettings().emails.includes(String(item.recipient||'').toLowerCase()))throw new Error('PRIVATE_TEST_RECIPIENT_NOT_ALLOWED');
@@ -3390,6 +3399,8 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
       customerAcceptedAt:null,
       snapshot:{
         platform:'RentInOrbit',bookingId,listingId,listingTitle:listingForBooking.title,
+        customerUserId:authenticatedUser?.userId||null,
+        supplierTraderStatus:getSupplierTraderDisclosure(listingForBooking.ownerEmail).status,
         supplierEmail:listingForBooking.ownerEmail||null,customerName:effectiveCustomerName||null,customerEmail:effectiveCustomerEmail||null,
         customerLegalKind:legalKind, customerCompanyName:legalKind==='company'?String(customerCompanyName).trim():null,
         startDate,endDate,rentalStartAt,rentalStartTime:rentalStartTime||null,rentalTimeZone:supplierTimezone,quantity:qty,currency:'EUR',rentalAmount:authoritativePrice.rental,deliveryFee:authoritativePrice.delivery,

@@ -6039,6 +6039,7 @@ async function loadUnifiedCustomerBookings(){
     const canPayNow=bookingStatus==='confirmed' && ['unpaid','requires_payment_method','requires_confirmation'].includes(paymentStatus);
     return `<div class="customer-booking-card" data-rio-authenticated-customer-booking="${currentServerUser?'true':'false'}" data-booking-id="${escapeHtml(b.bookingId)}" data-booking-status="${escapeHtml(bookingStatus)}" data-payment-status="${escapeHtml(String(b.paymentStatus||'').toLowerCase())}" data-listing-id="${escapeHtml(b.listingId||'')}">
       <div class="customer-booking-head"><div><small>${escapeHtml(b.bookingId)}</small><h3>${escapeHtml(b.title||b.listingTitle||'Rental item')} × ${Number(b.quantity||1)}</h3></div><span class="status ${escapeHtml(b.status||'pending')}">${escapeHtml(uiText(b.status||'pending'))}</span></div>
+      ${currentServerUser?`<p><a data-contract-withdrawal href="/contract-withdrawal?reference=${encodeURIComponent(b.bookingId)}">${escapeHtml(window.contractWithdrawalLabel?.()||'Atsisakyti sutarties čia')}</a></p>`:''}
       <div class="customer-booking-grid">
         <div><span>${escapeHtml(uiText('Rental dates'))}</span><b>${escapeHtml(b.startDate||'—')} → ${escapeHtml(b.endDate||'—')}</b></div>
         <div><span>${escapeHtml(uiText('Delivery'))}</span><b>${escapeHtml(b.accommodationName||b.deliveryCity||'—')}</b></div>
