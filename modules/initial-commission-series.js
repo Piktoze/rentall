@@ -1,0 +1,25 @@
+import {commissionSeriesYear,createCommissionCompletion} from './commission-completion.js';
+import {inspectListingIntakeStorage} from './listing-intake-storage.js';
+
+export function prepareInitialCommissionSeries({db,env,now=new Date(),inspect=inspectListingIntakeStorage}){
+ const approvedYear=env.RENTINORBIT_APPROVED_INITIAL_SERIES_YEAR;
+ if(!approvedYear)return null;
+ const storage=inspect(env);
+ const year=commissionSeriesYear(now);
+ if(approvedYear!==String(year)||db.name!==storage.db)throw Error('INITIAL_SERIES_BINDING_MISMATCH');
+ const plans=db.prepare('SELECT code,monthly_fee_cents,commission_bps FROM supplier_plans WHERE active=1').all();
+ if(plans.length!==1||plans[0].code!=='STARTER'||plans[0].monthly_fee_cents!==0||plans[0].commission_bps!==1500)
+  throw Error('INITIAL_SERIES_STARTER_PLAN_REQUIRED');
+ const ledger=createCommissionCompletion({db,env:{...env,COMMISSION_NUMBERING_ACTIVATION_APPROVED:'true'}});
+ return db.transaction(()=>{
+  const existing=db.prepare('SELECT last_number,approval FROM commission_series WHERE year=?').get(year);
+  if(existing){
+   if(existing.last_number!==0||existing.approval!=='confirmed_unused')throw Error('INITIAL_SERIES_ALREADY_USED');
+   return {year,status:'already_prepared',lastNumber:0,activePlan:'STARTER'};
+  }
+  if(db.prepare('SELECT 1 FROM commission_documents WHERE number GLOB ? LIMIT 1').get('RIO-'+year+'-*'))
+   throw Error('INITIAL_SERIES_EXISTING_DOCUMENTS');
+  ledger.approveSeries(year,{unused:true});
+  return {year,status:'prepared',lastNumber:0,activePlan:'STARTER'};
+ }).immediate();
+}

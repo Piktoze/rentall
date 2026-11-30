@@ -1,3 +1,5 @@
+import {prepareInitialCommissionSeries} from './modules/initial-commission-series.js';
+import {installPricingAdmin} from './modules/pricing-admin.js';
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
 import {bootstrapListingIntakeAdmin} from './modules/listing-intake-admin.js';
@@ -362,6 +364,8 @@ function sameOriginWriteGuard(req,res,next){
 
 const catalogOnly=process.env.RENTINORBIT_CATALOG_ONLY==='true';
 const listingIntakeOnly=process.env.RENTINORBIT_LISTING_INTAKE_ONLY==='true';
+const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialCommissionSeries({db,env:process.env});
+if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
 app.use('/api',listingIntakeGuard(listingIntakeOnly));
 const catalogNotice='Skelbimų katalogas. Rezervacijos ir mokėjimai dar neaktyvūs.';
 
@@ -2144,6 +2148,7 @@ app.post('/api/admin/sct-commercial/bookings/:id/:action',requireRole('admin'),a
  }catch(err){res.status(409).json({code:err.code||'COMMERCIAL_RECONCILIATION_REQUIRED'});}
 });
 registerPrivacyRequestRoutes(app, db, requireAuth, enqueueTransactionalEmail);
+installPricingAdmin(app,{db,sessionUser,origin:new URL(appUrl).origin});
 installContractWithdrawal(app,{
  db,sessionUser,booking:getRentalBookingById,agreement:getRentalAgreement,trader:getSupplierTraderDisclosure,
  enqueue:enqueueTransactionalEmail,origin:new URL(appUrl).origin,language:pageLanguage,
@@ -3386,6 +3391,14 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
       securityDepositAmount:authoritativePrice.securityDeposit,
       holdMinutes:Number(process.env.BOOKING_HOLD_MINUTES || 30)
     });
+    if(commercialRuntime){
+      const pricing=calculateBookingPricingForSupplier(db,{
+        supplierEmail:listingForBooking.ownerEmail,bookingAmountCents:Math.round(authoritativePrice.total*100)
+      });
+      if(pricing.snapshot.planCode!=='STARTER'||pricing.snapshot.commissionBps!==1500||pricing.snapshot.monthlyFeeCents!==0)
+        throw Object.assign(Error('Komerciniam paleidimui galimas tik STARTER planas.'),{code:'COMMERCIAL_STARTER_PLAN_REQUIRED'});
+      saveBookingPricingSnapshot(db,{bookingId,pricing});
+    }
     if(sctRuntime)sctRuntime.enrollNewBooking(bookingId,listingForBooking.ownerEmail);
     const capturedAt=new Date().toISOString();
     const binding={bookingId,listingId,revision,listingSha256,capturedAt,declarations,
