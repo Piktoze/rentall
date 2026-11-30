@@ -12,7 +12,7 @@ const run=process.env.RENTINORBIT_WITHDRAWAL_PROBE_RUN_ID;
 const report={type:'withdrawal_delivery_evidence',profiles:[],deliveries:[]};
 const recipient='blizgut@gmail.com';
 const origin='http://127.0.0.1:32896';
-let root,browser,db,server;
+let root,browser,db,server,step='setup';
 try{
  assert.match(run||'',/^[a-f0-9]{32}$/);
  assert.equal(process.env.RAILWAY_ENVIRONMENT_ID,'ca5aa000-83a9-40b9-b9b6-74b3602f3dde');
@@ -41,13 +41,16 @@ try{
   try{
    await context.addCookies([{name:'fixture',value:'withdrawal',url:origin}]);
    const page=await context.newPage(),copy=withdrawalCopy[lang];
+   step=name+'-page';
    await page.goto(origin+'/contract-withdrawal?lang='+lang);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
    await page.locator('[name="scope"]').selectOption(scope);
    if(scope==='rental')await page.locator('[name="reference"]').fill('RB-synthetic-withdrawal');
    await page.getByLabel(copy[4]).fill('Synthetic TEST Renter');
-   await page.getByRole('button',{name:copy[7],exact:true}).click();
-   await page.getByRole('button',{name:copy[8],exact:true}).click();
+   step=name+'-preview';
+   await Promise.all([page.waitForResponse(r=>r.request().method()==='POST').then(r=>assert.equal(r.status(),200)),page.getByRole('button',{name:copy[7],exact:true}).click()]);
+   step=name+'-confirm';
+   await Promise.all([page.waitForResponse(r=>r.request().method()==='POST').then(r=>assert.equal(r.status(),200)),page.getByRole('button',{name:copy[8],exact:true}).click()]);
    await page.getByText(copy[9],{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
    report.profiles.push({name,lang,scope});
@@ -56,6 +59,7 @@ try{
  assert.equal(db.prepare('SELECT count(*) n FROM contract_withdrawal_statements').get().n,2);
  const receipts=mail.filter(item=>item.templateKey==='contract_withdrawal_receipt');
  assert.equal(receipts.length,2);assert.equal(mail.filter(item=>item.templateKey==='contract_withdrawal_notice').length,3);
+ step='resend';
  const headers={Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json'};
  for(const item of receipts){
   assert.equal(item.recipient,recipient);
@@ -79,7 +83,7 @@ try{
  assert.equal(report.deliveries.every(entry=>entry.status==='delivered'),true);
  report.result='PASS';
 }catch(error){
- report.result='FAIL';report.code=error.code||error.name;
+ report.result='FAIL';report.step=step;report.code=error.code||error.name;
  process.exitCode=1;
 }finally{
  await browser?.close();

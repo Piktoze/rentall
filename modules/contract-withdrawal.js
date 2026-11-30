@@ -54,7 +54,7 @@ export function installContractWithdrawal(app,{db,sessionUser,booking,agreement,
  function render(res,lang,body,status=200){
   const nonce=randomBytes(18).toString('base64');
   const copy=getCopy(lang);
-  res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow',
+  res.set({'Cache-Control':'private, no-store','Referrer-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow',
    'Content-Security-Policy':`default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`});
   const langs=Object.entries(labels).map(([code,label])=>'<a lang="'+code+'" href="?lang='+code+'">'+escape(label)+'</a>').join(' ');
   res.status(status).type('html').send(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(copy[0])} | RentInOrbit</title><style nonce="${nonce}">body{margin:0;background:#f1f5f9;color:#12263a;font:1rem/1.5 system-ui}main{background:#fff;max-width:37rem;margin:1rem auto;padding:clamp(1rem,4vw,2rem);overflow-wrap:anywhere}label,input,button,select{display:block}input,button,select{box-sizing:border-box;width:100%;min-height:44px;padding:.65rem;font:inherit;margin:.35rem 0 1rem}a{color:#174b80}button{background:#174b80;color:white;border:0}</style><main><nav>${langs}</nav><h1>${escape(copy[0])}</h1>${body}<p><a href="/?lang=${lang}">${escape(copy[15])}</a></p></main></html>`);
