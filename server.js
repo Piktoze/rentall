@@ -398,8 +398,9 @@ const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialC
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
 const publicConnectPilot=publicConnectPilotConfig(process.env);
 const guardListingIntake=listingIntakeGuard(listingIntakeOnly);
-app.use('/api',(req,res,next)=>{
+app.use('/api',function guardPublicConnectPilot(req,res,next){
   if(publicConnectPilot&&publicConnectPilotRoute(req.method,req.path)){
+    res.set('Cache-Control','private, no-store');
     const user=sessionUser(req);
     if(!user)return res.sendStatus(401);
     if(!publicConnectPilotAllows(publicConnectPilot,user))return res.sendStatus(403);
