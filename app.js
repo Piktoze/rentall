@@ -3898,57 +3898,119 @@ function mountAdminEvidenceArchive(){
   });
   panel.append(heading,label,input,actions,status,retention);host.before(panel);
 }
+const moderationLabels={
+  lt:'Laukia patvirtinimo|Pavadinimas|Nuomotojas|Kategorija|Miestas|Aprašymas|Paros kaina|Savaitės kaina|Užstatas|Kiekis|Prieinamumas|Atsiėmimas|Pristatymas|Rezervavimas|Patvirtinti skelbimą|Atmesti skelbimą|Atmetimo priežastis|Patvirtinti atmetimą|Atšaukti|Uždaryti|Taip|Ne|Nenurodyta|Pagal užklausą|Momentinis|Padidinti nuotrauką|Veiksmo atlikti nepavyko|Skelbimas peržiūrėtas',
+  en:'Pending approval|Title|Supplier|Category|City|Description|Daily price|Weekly price|Deposit|Quantity|Availability|Pickup|Delivery|Booking|Approve listing|Reject listing|Rejection reason|Confirm rejection|Cancel|Close|Yes|No|Not specified|On request|Instant|Enlarge photo|Action failed|Listing reviewed',
+  es:'Pendiente de aprobación|Título|Arrendador|Categoría|Ciudad|Descripción|Precio diario|Precio semanal|Depósito|Cantidad|Disponibilidad|Recogida|Entrega|Reserva|Aprobar anuncio|Rechazar anuncio|Motivo del rechazo|Confirmar rechazo|Cancelar|Cerrar|Sí|No|Sin especificar|Bajo solicitud|Inmediata|Ampliar foto|No se pudo completar la acción|Anuncio revisado',
+  de:'Wartet auf Freigabe|Titel|Vermieter|Kategorie|Stadt|Beschreibung|Tagespreis|Wochenpreis|Kaution|Menge|Verfügbarkeit|Abholung|Lieferung|Buchung|Anzeige freigeben|Anzeige ablehnen|Ablehnungsgrund|Ablehnung bestätigen|Abbrechen|Schließen|Ja|Nein|Nicht angegeben|Auf Anfrage|Sofort|Foto vergrößern|Aktion fehlgeschlagen|Anzeige geprüft',
+  ru:'Ожидает одобрения|Название|Арендодатель|Категория|Город|Описание|Цена за сутки|Цена за неделю|Залог|Количество|Доступность|Самовывоз|Доставка|Бронирование|Одобрить объявление|Отклонить объявление|Причина отклонения|Подтвердить отклонение|Отмена|Закрыть|Да|Нет|Не указано|По запросу|Мгновенное|Увеличить фото|Не удалось выполнить действие|Объявление проверено'
+};
+
 async function loadAdminListingReviewQueue(){
-  const reviewQueue=document.getElementById('adminListingReviewQueue');
-  if(reviewQueue){
-    const {listings}=await apiJson('/api/admin/listing-reviews');
-    reviewQueue.replaceChildren();
-    const count=document.createElement('p');
-    count.textContent='Laukia patvirtinimo: '+listings.length;
-    reviewQueue.append(count);
-    const requested=new URLSearchParams(location.search).get('reviewListing');
-    if(!listings.length)count.textContent+='.';
-    for(const {listingId,revision,listing} of listings){
-      const item=document.createElement('details');
-      item.dataset.reviewListing=listingId;
-      const heading=document.createElement('summary');
-      heading.textContent=listing.title;
-      const details=document.createElement('pre');
-      details.textContent=JSON.stringify(listing,null,2);
-      details.style.whiteSpace='pre-wrap';
-      item.append(heading,details);
-      for(const url of listing.photos||[]){
-        if(!/^\/uploads\/[a-zA-Z0-9_-]+\.(png|jpe?g|webp)$/.test(url))continue;
-        const img=document.createElement('img');
-        img.src=url;img.alt=listing.title;img.loading='lazy';img.width=180;
-        item.append(img);
-      }
-      const reason=document.createElement('textarea');
-      reason.placeholder='Atmetimo priežastis';
-      reason.setAttribute('aria-label','Atmetimo priežastis');
-      reason.maxLength=1000;
-      const result=document.createElement('p');
-      result.setAttribute('role','status');
-      item.append(reason,result);
-      for(const [status,label] of [['approved','Patvirtinti'],['rejected','Atmesti']]){
-        const button=document.createElement('button');
-        button.type='button';button.textContent=label;
-        button.addEventListener('click',async()=>{
-          try{
-            if(status==='rejected'&&!reason.value.trim()){reason.focus();result.textContent='Nurodykite priežastį.';return;}
-            await apiJson('/api/admin/listings/'+encodeURIComponent(listingId)+'/review',{
-              method:'POST',body:JSON.stringify({revision,status,reason:reason.value})
-            });
-            await loadAdminDashboard();
-          }catch(error){result.textContent=error.message;}
+  const queue=document.getElementById('adminListingReviewQueue');
+  if(!queue)return;
+  const {listings}=await apiJson('/api/admin/listing-reviews');
+  const lang=window.RentInOrbitI18n?.getLanguage()||document.documentElement.lang;
+  const [pending,,supplier,category,city,description,daily,weekly,deposit,quantity,availability,pickup,delivery,booking,approve,reject,reasonLabel,confirmReject,cancel,close,yes,no,unknown,request,instant,zoom,failed,reviewed]=(moderationLabels[lang]||moderationLabels.en).split('|');
+  const elem=(tag,value,className)=>{
+    const node=document.createElement(tag);
+    if(value!=null)node.textContent=value;
+    if(className)node.className=className;
+    return node;
+  };
+  const button=(label,className)=>Object.assign(elem('button',label,className),{type:'button'});
+  const euros=new Intl.NumberFormat(lang,{style:'currency',currency:'EUR'});
+  const money=value=>value==null||value===''?unknown:euros.format(value);
+  const flag=value=>value==null?unknown:value?yes:no;
+  const count=elem('p',pending+': '+listings.length,'rio-review-count');
+  count.setAttribute('role','status');
+  queue.replaceChildren(count);
+  const requested=new URLSearchParams(location.search).get('reviewListing');
+  for(const {listingId,revision,listing,ownerEmail} of listings){
+    const card=elem('article',null,'rio-review-card');
+    card.dataset.reviewListing=listingId;
+    const header=elem('header');
+    header.append(elem('h4',listing.title),elem('span',pending,'rio-review-badge'));
+    card.append(header);
+    const gallery=elem('div',null,'rio-review-gallery');
+    for(const url of listing.photos||[]){
+      if(!/^\/uploads\/[a-zA-Z0-9_-]+\.(png|jpe?g|webp)$/.test(url))continue;
+      const thumbnail=button(null,'rio-review-photo');
+      thumbnail.setAttribute('aria-label',zoom);
+      thumbnail.append(Object.assign(elem('img'),{src:url,alt:listing.title,loading:'lazy'}));
+      thumbnail.addEventListener('click',()=>{
+        const dialog=elem('dialog',null,'rio-review-dialog');
+        const dismiss=button(close);
+        dismiss.addEventListener('click',()=>dialog.close());
+        dialog.addEventListener('close',()=>{dialog.remove();thumbnail.focus();},{once:true});
+        dialog.append(dismiss,Object.assign(elem('img'),{src:url,alt:listing.title}));
+        document.body.append(dialog);
+        dialog.showModal();
+      });
+      gallery.append(thumbnail);
+    }
+    if(gallery.childElementCount)card.append(gallery);
+    const facts=elem('dl',null,'rio-review-facts');
+    const categoryName=Array.from(document.querySelectorAll('#categorySelect option')).find(option=>option.value===listing.category)?.textContent;
+    for(const [label,value] of [
+      [supplier,ownerEmail||listing.ownerEmail],[category,categoryName],[city,listing.city],
+      [daily,money(listing.priceDay)],[weekly,money(listing.priceWeek||null)],[deposit,money(listing.deposit)],
+      [quantity,listing.quantity],[availability,listing.availabilityConfirmedAt?new Date(listing.availabilityConfirmedAt).toLocaleDateString(lang):unknown],
+      [pickup,flag(listing.pickupEnabled)],[delivery,flag(listing.deliveryEnabled??listing.delivery)],
+      [booking,listing.bookingMode==='instant'?instant:request]
+    ]){
+      const field=elem('div');
+      field.append(elem('dt',label),elem('dd',value??unknown));
+      facts.append(field);
+    }
+    const copy=elem('section',null,'rio-review-description');
+    copy.append(elem('h5',description),elem('p',listing.description||unknown));
+    const actions=elem('div',null,'rio-review-actions');
+    const accept=button(approve,'rio-review-approve'), decline=button(reject,'rio-review-reject');
+    actions.append(accept,decline);
+    const rejection=elem('form',null,'rio-review-rejection');
+    rejection.hidden=true;
+    const label=elem('label',reasonLabel), reason=elem('textarea');
+    Object.assign(reason,{required:true,maxLength:1000,rows:3});
+    reason.addEventListener('input',()=>reason.setCustomValidity(''));
+    label.append(reason);
+    const submit=Object.assign(button(confirmReject,'rio-review-reject'),{type:'submit'}), back=button(cancel);
+    const rejectionActions=elem('div',null,'rio-review-actions');
+    rejectionActions.append(submit,back);
+    rejection.append(label,rejectionActions);
+    const result=elem('p');
+    result.setAttribute('role','status');
+    async function decide(status){
+      const controls=[accept,decline,submit,back];
+      controls.forEach(control=>control.disabled=true);
+      try{
+        await apiJson('/api/admin/listings/'+encodeURIComponent(listingId)+'/review',{
+          method:'POST',body:JSON.stringify({revision,status,reason:status==='rejected'?reason.value.trim():''})
         });
-        item.append(button);
+      }catch(error){
+        result.textContent=error.message||failed;
+        controls.forEach(control=>control.disabled=false);
+        return;
       }
-      reviewQueue.append(item);
-      if(requested===listingId){item.open=true;requestAnimationFrame(()=>item.scrollIntoView({block:'center'}));}
+      card.remove();
+      count.textContent=pending+': '+queue.querySelectorAll('.rio-review-card').length+' · '+reviewed;
+      await loadAdminDashboard().catch(()=>{});
+    }
+    accept.addEventListener('click',()=>decide('approved'));
+    decline.addEventListener('click',()=>{rejection.hidden=false;reason.focus();});
+    back.addEventListener('click',()=>{rejection.hidden=true;decline.focus();});
+    rejection.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(!reason.value.trim()){reason.setCustomValidity(reasonLabel);reason.reportValidity();return;}
+      decide('rejected');
+    });
+    card.append(facts,copy,actions,rejection,result);
+    queue.append(card);
+    if(requested===listingId){
+      card.classList.add('rio-review-target');
+      requestAnimationFrame(()=>card.scrollIntoView({block:'start'}));
     }
   }
-
 }
 
 async function loadAdminDashboard(){
