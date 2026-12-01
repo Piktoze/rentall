@@ -13,6 +13,7 @@
   <meta property="og:type" content="website">
   <script src="modules/preboot-route-v197.js?v=197"></script>
   <link rel="stylesheet" href="styles.css?v=231"/>
+  <link rel="stylesheet" href="password-controls.css?v=1"/>
   <link rel="stylesheet" href="light-premium-v161.css?v=223"/>
   <link rel="stylesheet" href="brand-v193.css?v=227"/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -449,10 +450,10 @@
       <h2 id="loginDialogTitle" data-i18n-text="Log in to RentInOrbit">Log in to RentInOrbit</h2>
       <form id="supplierLoginForm" class="auth-form">
         <label><span data-i18n-text="Email">Email</span><input type="email" id="loginEmail" name="login-email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="name@example.com"></label>
-        <label><span data-i18n-text="Password">Password</span><input type="password" id="loginPassword" name="login-password" autocomplete="current-password" required placeholder="••••••••"></label>
+        <div class="password-group"><label for="loginPassword"><span data-i18n-text="Password">Password</span></label><span class="password-field"><input type="password" id="loginPassword" name="login-password" autocomplete="current-password" required placeholder="••••••••"><button class="password-toggle" type="button" data-password-toggle="loginPassword" aria-controls="loginPassword" aria-label="Show password"></button></span></div>
         <button class="primary" type="submit" data-i18n-text="Log in">Log in</button>
         <small id="loginMsg"></small>
-        <a href="/password-reset">Pamiršote slaptažodį?</a>
+        <a href="/password-reset" data-password-reset-link data-password-copy="forgot">Forgot your password?</a>
       </form>
       
     </div>
@@ -494,7 +495,10 @@
           </label>
           <label><span data-i18n-text="City">City</span><input id="regArea" required placeholder="e.g. Klaipėda" data-i18n-placeholder="e.g. Klaipėda"></label>
           
-          <label><span data-i18n-text="Password">Password</span><input type="password" id="regPassword" name="registration-password" autocomplete="new-password" readonly required minlength="8"></label>
+          <div class="password-group"><label for="regPassword"><span data-i18n-text="Password">Password</span></label><span class="password-field"><input type="password" id="regPassword" name="registration-password" autocomplete="new-password" readonly required minlength="8" aria-describedby="registrationPasswordHint"><button class="password-toggle" type="button" data-password-toggle="regPassword" aria-controls="regPassword" aria-label="Show password"></button></span>
+            <small id="registrationPasswordHint" data-password-copy="minimum">Use at least 8 characters.</small></div>
+          <div class="password-group"><label for="regPasswordConfirmation"><span data-password-copy="repeat">Repeat password</span></label><span class="password-field"><input type="password" id="regPasswordConfirmation" name="registration-password-confirmation" autocomplete="new-password" readonly required aria-describedby="registrationPasswordError"><button class="password-toggle" type="button" data-password-toggle="regPasswordConfirmation" aria-controls="regPasswordConfirmation" aria-label="Show password"></button></span>
+            <small id="registrationPasswordError" aria-live="polite"></small></div>
           
           
         </div>
@@ -1722,7 +1726,8 @@
 <script defer src="modules/brand-migration-v186.js?v=203"></script>
 <script defer src="modules/i18n-v161.js?v=228"></script>
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
-<script defer src="app.js?v=260"></script>
+<script defer src="password-controls.js?v=1"></script>
+<script defer src="app.js?v=261"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>

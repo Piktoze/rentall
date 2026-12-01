@@ -4,23 +4,24 @@ const form=document.querySelector('form');
 const status=document.querySelector('[role="status"]');
 const requestAgain=document.getElementById('requestAgain');
 const complete=document.querySelector('main').dataset.resetMode==='complete';
-const invalidLink='Nuoroda nebegalioja arba jau panaudota. Paprašykite naujos nuorodos.';
+const passwords=window.RentInOrbitPasswords;
+const {t}=passwords;
 function showInvalidLink(){
- status.textContent=invalidLink;
+ status.textContent=t('invalid');
  form.hidden=true;
  requestAgain.hidden=false;
 }
 if(!complete&&/^[a-f0-9]{64}$/.test(token??'')){
  form.hidden=true;
- location.replace('/password-reset/complete#token='+token);
+ location.replace('/password-reset/complete'+location.search+'#token='+token);
 }else{
- history.replaceState(null,'',location.pathname);
+ history.replaceState(null,'',location.pathname+location.search);
  if(complete&&!/^[a-f0-9]{64}$/.test(token??'')) showInvalidLink();
 }
 form.addEventListener('submit',async event=>{
  event.preventDefault();
  if(form.hidden)return;
- const button=form.querySelector('button');
+ const button=form.querySelector('button[type="submit"]');
  button.disabled=true;
  status.textContent='';
  try{
@@ -28,11 +29,11 @@ form.addEventListener('submit',async event=>{
   const response=await fetch(complete?'/api/auth/reset-password':'/api/auth/forgot-password',{
    method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',
    body:JSON.stringify(complete?{token,password:field.value}:{email:field.value})});
-  if(response.status===429){status.textContent='Per daug bandymų. Palaukite ir bandykite dar kartą.';return;}
+  if(response.status===429){status.textContent=t('limited');return;}
   const result=await response.json();
-  if(result.code==='RESET_LINK_INVALID'){field.value='';showInvalidLink();return;}
-  status.textContent=result.message||result.error||'Nepavyko. Bandykite vėliau.';
-  if(response.ok&&complete){field.value='';form.hidden=true;}
- }catch{status.textContent='Ryšio klaida. Bandykite vėliau.';}
+  if(result.code==='RESET_LINK_INVALID'){field.value='';passwords.hide(form);showInvalidLink();return;}
+  status.textContent=t(response.ok?(complete?'changed':'sent'):'failed');
+  if(response.ok&&complete){field.value='';passwords.hide(form);form.hidden=true;}
+ }catch{status.textContent=t('network');}
  finally{button.disabled=false;}
 });

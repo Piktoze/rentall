@@ -2166,13 +2166,31 @@ app.post('/api/auth/reset-password',simpleRateLimit({windowMs:900000,max:10,keyP
 app.get(['/password-reset','/password-reset/complete'],(req,res)=>{
  if(catalogOnly)return res.status(403).send(catalogNotice);
  const complete=req.path==='/password-reset/complete';
+ const lang=pageLanguage(req);
  const nonce=crypto.randomBytes(16).toString('base64');
  res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive',
-  'Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`});
+  'Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'self' 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`});
  const field=complete?
-  '<label for="resetPassword">Naujas slaptažodis</label><input id="resetPassword" type="password" autocomplete="new-password" minlength="8" maxlength="256" required><small>Naudokite bent 8 simbolius.</small>':
-  '<label for="resetEmail">Paskyros el. paštas</label><input id="resetEmail" type="email" autocomplete="email" maxlength="254" required>';
- res.type('html').send(`<!doctype html><html lang="lt"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Slaptažodžio atkūrimas | RentInOrbit</title><style nonce="${nonce}">body{background:#f1f5f9;color:#12263a;font:16px/1.5 system-ui,sans-serif;margin:0;padding:24px}main{max-width:420px;margin:8vh auto 0;background:white;border:1px solid #d4dce5;border-radius:16px;padding:24px}h1{font-size:1.6rem;line-height:1.2}label,input,small,button{display:block}input,button{box-sizing:border-box;min-height:46px;width:100%;font:inherit;border-radius:8px;padding:10px;margin:8px 0}input{border:1px solid #65758a}button{border:0;background:#16416b;color:#fff;font-weight:600;cursor:pointer}a{color:#16416b}small{margin-bottom:12px}</style><main data-reset-mode="${complete?'complete':'request'}"><b>RentInOrbit</b><h1>${complete?'Nustatykite naują slaptažodį':'Atkurkite slaptažodį'}</h1><form>${field}<button>${complete?'Išsaugoti slaptažodį':'Siųsti atkūrimo nuorodą'}</button></form><p role="status" aria-live="polite"></p>${complete?'<p><a href="/password-reset" id="requestAgain" hidden>Paprašyti naujos nuorodos</a></p>':''}<a href="/">Grįžti ir prisijungti</a></main><script src="/password-reset.js" defer></script></html>`);
+  `<label for="resetPassword" data-password-copy="newPassword">Naujas slaptažodis</label>
+   <div class="password-field">
+    <input id="resetPassword" type="password" autocomplete="new-password" minlength="8" maxlength="256" aria-describedby="resetPasswordHint" required>
+    <button class="password-toggle" type="button" data-password-toggle="resetPassword" aria-controls="resetPassword" aria-label="Rodyti slaptažodį"></button>
+   </div>
+   <small id="resetPasswordHint" data-password-copy="resetLength">Naudokite nuo 8 iki 256 simbolių.</small>`:
+  '<label for="resetEmail" data-password-copy="email">Paskyros el. paštas</label><input id="resetEmail" type="email" autocomplete="email" maxlength="254" required>';
+ res.type('html').send(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title data-password-copy="resetTitle">Slaptažodžio atkūrimas | RentInOrbit</title>
+  <link rel="stylesheet" href="/password-controls.css?v=1">
+  <style nonce="${nonce}">body{background:#f1f5f9;color:#12263a;font:16px/1.5 system-ui,sans-serif;margin:0;padding:24px}main{max-width:420px;margin:8vh auto 0;background:white;border:1px solid #d4dce5;border-radius:16px;padding:24px}h1{font-size:1.6rem;line-height:1.2}label,input,small,button{display:block}input,button{box-sizing:border-box;min-height:46px;width:100%;font:inherit;border-radius:8px;padding:10px;margin:8px 0}input{border:1px solid #65758a}button{border:0;background:#16416b;color:#fff;font-weight:600;cursor:pointer}a{color:#16416b}small{margin-bottom:12px}</style>
+  <main data-reset-mode="${complete?'complete':'request'}"><b>RentInOrbit</b>
+   <h1 data-password-copy="${complete?'completeTitle':'requestTitle'}">${complete?'Nustatykite naują slaptažodį':'Atkurkite slaptažodį'}</h1>
+   <form>${field}<button type="submit" data-password-copy="${complete?'save':'send'}">${complete?'Išsaugoti slaptažodį':'Siųsti atkūrimo nuorodą'}</button></form>
+   <p role="status" aria-live="polite"></p>
+   ${complete?`<p><a href="/password-reset?lang=${lang}" id="requestAgain" data-password-copy="again" hidden>Paprašyti naujos nuorodos</a></p>`:''}
+   <a href="/" data-password-copy="back">Grįžti ir prisijungti</a>
+  </main>
+  <script src="/password-controls.js?v=1" defer></script><script src="/password-reset.js?v=2" defer></script>
+ </html>`);
 });
 app.post('/api/admin/sct-test/recipients',requireRole('admin'),async(req,res)=>{
  if(!sctRuntime||commercialRuntime)return res.status(404).end();
@@ -5006,7 +5024,7 @@ app.post('/api/uploads/image', simpleRateLimit({windowMs:60000,max:30,keyPrefix:
 // Serve only browser entry points and assets. The application directory also
 // contains backend code, test fixtures and deployment files.
 const publicRootFiles=new Set([
-  '/', '/index.html', '/app.js', '/password-reset.js', '/service-worker.js', '/manifest.webmanifest',
+  '/', '/index.html', '/app.js', '/password-reset.js', '/password-controls.js', '/password-controls.css', '/service-worker.js', '/manifest.webmanifest',
   '/styles.css', '/light-premium-v161.css', '/brand-v193.css', '/icon-192.svg', '/icon-512.svg'
 ]);
 const publicBrowserModules=new Set(

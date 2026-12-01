@@ -362,6 +362,7 @@ function openAuth(tab='login'){
   switchAuthTab(tab);
 }
 function closeAuth(){
+  window.RentInOrbitPasswords?.hide(authModal);
   authModal.classList.remove('open');
   authModal.setAttribute('aria-hidden','true');
   const form=document.getElementById('supplierRegisterForm');
@@ -370,6 +371,7 @@ function closeAuth(){
   updateRegistrationRoleUI();
 }
 function switchAuthTab(tab){
+  window.RentInOrbitPasswords?.hide(authModal);
   authModal.dataset.authMode=tab;
   authModal.setAttribute('aria-labelledby',tab==='register'?'registerDialogTitle':'loginDialogTitle');
   document.querySelectorAll('.auth-tab').forEach(b=>b.classList.toggle('active',b.dataset.authTab===tab));
@@ -5020,7 +5022,7 @@ function wireAuthoritativeAuth(){
     form.addEventListener('submit',async e=>{
       e.preventDefault();
       const email=form.querySelector('input[type="email"]')?.value?.trim()||'';
-      const password=form.querySelector('input[type="password"]')?.value||'';
+      const password=form.querySelector('#loginPassword')?.value||'';
       try{
         await serverLogin(email,password);
         closeAuth();
@@ -5052,6 +5054,10 @@ function wireAuthoritativeAuth(){
       if(untouched){
         untouched.focus();
         untouched.reportValidity();
+        return;
+      }
+      if(!window.RentInOrbitPasswords.checkRegistration(form)){
+        form.querySelector('#regPasswordConfirmation').reportValidity();
         return;
       }
       const email=form.querySelector('#regEmail').value.trim();

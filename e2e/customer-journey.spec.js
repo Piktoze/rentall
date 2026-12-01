@@ -188,7 +188,9 @@ for(const width of [1280,390])test(`supplier ${width}px registers and submits ph
  await page.locator('#regRole').selectOption('supplier');
  await page.locator('#regBusinessName').focus();await page.locator('#regBusinessName').fill('Synthetic TEST owner');await page.locator('#regContactName').focus();await page.locator('#regContactName').fill('Synthetic owner');
  await page.locator('#regEmail').focus();await page.locator('#regEmail').fill(email);await page.locator('#regArea').fill('Klaipėda');
- await page.locator('#regPassword').focus();await page.locator('#regPassword').fill(password);await page.locator('#regTerms').check();
+ await page.locator('#regPassword').focus();await page.locator('#regPassword').fill(password);
+ await page.locator('#regPasswordConfirmation').focus();await page.locator('#regPasswordConfirmation').fill(password);
+ await page.locator('#regTerms').check();
  const registered=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/auth/register'));
  await page.locator('#supplierRegisterForm button[type="submit"]').click();
  await confirmSupplierDialog(page,'Nuomotojo atsakomybės patvirtinimas');
