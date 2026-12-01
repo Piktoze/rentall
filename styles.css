@@ -2128,3 +2128,17 @@ body:not(.supplier-drawer-open) {overscroll-behavior-y:auto;}
 .registration-terms-copy a {
   text-decoration: underline;
 }
+
+@media (max-width: 760px) {
+  #partnerForm .partner-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #partnerLead > * {
+    min-width: 0;
+  }
+
+  #partnerLead button {
+    white-space: normal;
+  }
+}
