@@ -2087,3 +2087,44 @@ body:not(.supplier-drawer-open) {overscroll-behavior-y:auto;}
 #rioTraderPanel button{white-space:normal}
 #rioTraderPanel .panel-head{flex-wrap:wrap}
 #rioTraderPanel .panel-head>div{min-width:0}
+
+#authModal .auth-close-row {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: 8px;
+  background: #fff;
+}
+
+#authModal #closeAuth {
+  position: static;
+  width: 44px !important;
+  height: 44px !important;
+}
+
+#supplierRegisterForm [data-supplier-register-field][hidden] {
+  display: none;
+}
+
+#supplierRegisterForm .checkline {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  line-height: 1.5;
+}
+
+#supplierRegisterForm #regTerms {
+  appearance: auto;
+  inline-size: 18px;
+  block-size: 18px;
+  min-height: 0;
+  padding: 0;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.registration-terms-copy a {
+  text-decoration: underline;
+}

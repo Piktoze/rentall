@@ -364,8 +364,14 @@ function openAuth(tab='login'){
 function closeAuth(){
   authModal.classList.remove('open');
   authModal.setAttribute('aria-hidden','true');
+  const form=document.getElementById('supplierRegisterForm');
+  form.reset();
+  form.querySelectorAll('[data-registration-autofill-guard]').forEach(input=>{input.readOnly=true;});
+  updateRegistrationRoleUI();
 }
 function switchAuthTab(tab){
+  authModal.dataset.authMode=tab;
+  authModal.setAttribute('aria-labelledby',tab==='register'?'registerDialogTitle':'loginDialogTitle');
   document.querySelectorAll('.auth-tab').forEach(b=>b.classList.toggle('active',b.dataset.authTab===tab));
   document.querySelectorAll('.auth-view').forEach(v=>v.classList.toggle('active',v.dataset.authView===tab));
 }
@@ -4350,7 +4356,7 @@ async function collectSupplierAccountRisk(endpoint='/api/supplier/account-risk-t
 async function serverRegister(payload){
   if(payload.role!=='customer'){
     const supplierAccountRisk=await collectSupplierAccountRisk();
-    if(!supplierAccountRisk)throw Error('Registracija nepatvirtinta.');
+    if(!supplierAccountRisk)return null;
     payload={...payload,supplierAccountRisk};
   }
   const data=await apiJson('/api/auth/register',{
@@ -5031,28 +5037,46 @@ function wireAuthoritativeAuth(){
   if(oldRegister){
     const form=oldRegister.cloneNode(true);
     oldRegister.replaceWith(form);
+    const guardedInputs=[...form.querySelectorAll('input[readonly]')];
+    guardedInputs.forEach(input=>{
+      input.dataset.registrationAutofillGuard='';
+      input.addEventListener('focus',()=>{input.readOnly=false;});
+    });
+    form.querySelector('#regRole').addEventListener('change',updateRegistrationRoleUI);
+    const submit=form.querySelector('button[type="submit"]');
     form.addEventListener('submit',async e=>{
       e.preventDefault();
-      const email=form.querySelector('input[type="email"]')?.value?.trim()||'';
-      const password=form.querySelector('input[type="password"]')?.value||'';
+      if(submit.disabled)return;
+      // Browsers exclude read-only controls from required-field validation.
+      const untouched=guardedInputs.find(input=>input.readOnly && !input.value);
+      if(untouched){
+        untouched.focus();
+        untouched.reportValidity();
+        return;
+      }
+      const email=form.querySelector('#regEmail').value.trim();
+      const password=form.querySelector('#regPassword').value;
       const role=document.getElementById('regRole')?.value==='supplier'?'supplier':'customer';
       const profileName=document.getElementById('regBusinessName')?.value?.trim()
         || document.getElementById('regContactName')?.value?.trim()
         || 'RentInOrbit user';
       const contactName=document.getElementById('regContactName')?.value?.trim()||profileName;
+      submit.disabled=true;
       try{
-        await serverRegister({
+        const user=await serverRegister({
           email,password,role,
           displayName:contactName,businessName:role==='supplier'?profileName:null,
           country:document.getElementById('regCountry')?.value||null,
           city:document.getElementById('regArea')?.value?.trim()||null,
           termsAccepted:document.getElementById('regTerms')?.checked===true
         });
+        if(!user)return;
         closeAuth();
         await hydrateListingsFromServer();
         if(typeof showToast==='function') showToast(uiText('Account created — you are now signed in.'),'success',2600);
         if(role==='supplier') document.getElementById('supplier-dashboard')?.scrollIntoView({behavior:'smooth'});
       }catch(err){alert(err.message);}
+      finally{submit.disabled=false;}
     });
   }
 }
@@ -5192,9 +5216,12 @@ function updateRegistrationRoleUI(){
   const role=document.getElementById('regRole')?.value||'customer';
   document.querySelectorAll('[data-supplier-register-field]').forEach(el=>el.hidden=role!=='supplier');
   const note=document.getElementById('registerNextNote');
-  if(note) note.textContent=role==='supplier'?'Next: publish your first rental item and configure availability.':'Next: browse rentals, save bookings and message suppliers.';
+  if(note){
+    const key=role==='supplier'?'Next: publish your first rental item and configure availability.':'Next: browse rentals, save bookings and message suppliers.';
+    note.dataset.i18nText=key;
+    note.textContent=uiText(key);
+  }
 }
-document.getElementById('regRole')?.addEventListener('change',updateRegistrationRoleUI);
 setTimeout(updateRegistrationRoleUI,0);
 
 // V33 final boot.
@@ -6303,7 +6330,7 @@ document.getElementById('loadCustomerBookingsBtn')?.addEventListener('click',loa
 document.getElementById('refreshCustomerBookingsBtn')?.addEventListener('click',loadUnifiedCustomerBookings);
 
 // --- V52: authentication ergonomics ---
-for(const id of ['authEmail','loginEmail','registerEmail']){
+for(const id of ['authEmail','registerEmail']){
   const el=document.getElementById(id);
   if(el){ el.autocomplete='email'; el.inputMode='email'; el.autocapitalize='none'; el.spellcheck=false; }
 }

@@ -16,7 +16,11 @@ const win={liveSupplierBookings:bookings,v94SupplierListings:[
  {id:'item-a',title:'Item A',priceDay:25},
  {id:'item-b',title:'Item B',priceDay:45}
 ],addEventListener:()=>{},RentInOrbitI18n:{getLanguage:()=> 'lt'}};
-vm.runInNewContext(src,{document,window:win,Date,Intl,Number,String,Array,Object,console});
+// Render the month containing the fixture dates regardless of the build date.
+class FixtureDate extends Date {
+ constructor(...args){super(...(args.length?args:[2026,10,4]));}
+}
+vm.runInNewContext(src,{document,window:win,Date:FixtureDate,Intl,Number,String,Array,Object,console});
 assert.equal(typeof win.refreshSupplierProV144,'function');
 win.refreshSupplierProV144();
 assert.ok(nodes.v144Calendar.innerHTML.includes('id="v144CalendarListingFilter"'));

@@ -52,11 +52,11 @@
       const close=e.target.closest('.close-modal');
       if(close){const modal=close.closest('.availability-modal,.account-modal,.auth-modal,.listing-modal');if(modal){e.preventDefault();closeModal(modal);}}
       const modal=e.target.matches?.('.availability-modal,.account-modal,.auth-modal,.listing-modal')?e.target:null;
-      if(modal)closeModal(modal);
+      if(modal && modal.dataset.authMode!=='register')closeModal(modal);
     },true);
     document.addEventListener('keydown',e=>{
       if(e.key!=='Escape')return;
-      document.querySelectorAll('.availability-modal.open,.account-modal.open,.auth-modal.open,.listing-modal.open').forEach(closeModal);
+      document.querySelectorAll('.availability-modal.open,.account-modal.open,.auth-modal.open:not([data-auth-mode="register"]),.listing-modal.open').forEach(closeModal);
     });
   }
 

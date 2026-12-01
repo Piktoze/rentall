@@ -12,7 +12,7 @@
   <meta property="og:url" content="https://rentinorbit.com/">
   <meta property="og:type" content="website">
   <script src="modules/preboot-route-v197.js?v=197"></script>
-  <link rel="stylesheet" href="styles.css?v=229"/>
+  <link rel="stylesheet" href="styles.css?v=230"/>
   <link rel="stylesheet" href="light-premium-v161.css?v=223"/>
   <link rel="stylesheet" href="brand-v193.css?v=227"/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -431,9 +431,11 @@
   </div>
 </div>
 
-<div class="auth-modal" id="authModal" aria-hidden="true">
+<div class="auth-modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="loginDialogTitle" aria-hidden="true">
   <div class="auth-panel">
-    <button class="close-modal" id="closeAuth" aria-label="Close" data-i18n-aria-label="Close">×</button>
+    <div class="auth-close-row">
+      <button type="button" class="close-modal" id="closeAuth" aria-label="Close" data-i18n-aria-label="Close">×</button>
+    </div>
     
 
 
@@ -444,10 +446,10 @@
 
     <div class="auth-view active" data-auth-view="login">
       <div class="eyebrow" data-i18n-text="Account access">Account access</div>
-      <h2 data-i18n-text="Log in to RentInOrbit">Log in to RentInOrbit</h2>
+      <h2 id="loginDialogTitle" data-i18n-text="Log in to RentInOrbit">Log in to RentInOrbit</h2>
       <form id="supplierLoginForm" class="auth-form">
-        <label><span data-i18n-text="Email">Email</span><input type="email" id="loginEmail" required placeholder="name@example.com"></label>
-        <label><span data-i18n-text="Password">Password</span><input type="password" id="loginPassword" required placeholder="••••••••"></label>
+        <label><span data-i18n-text="Email">Email</span><input type="email" id="loginEmail" name="login-email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="name@example.com"></label>
+        <label><span data-i18n-text="Password">Password</span><input type="password" id="loginPassword" name="login-password" autocomplete="current-password" required placeholder="••••••••"></label>
         <button class="primary" type="submit" data-i18n-text="Log in">Log in</button>
         <small id="loginMsg"></small>
         <a href="/password-reset">Pamiršote slaptažodį?</a>
@@ -457,10 +459,10 @@
 
     <div class="auth-view" data-auth-view="register">
       <div class="eyebrow" data-i18n-text="Create an account">Create an account</div>
-      <h2 data-i18n-text="Create your RentInOrbit account">Create your RentInOrbit account</h2>
+      <h2 id="registerDialogTitle" data-i18n-text="Create your RentInOrbit account">Create your RentInOrbit account</h2>
       <p class="v110-onboarding-lead" data-i18n-text="Create one RentInOrbit account. You can rent items now and enable renting-out tools later without creating another account.">Create one RentInOrbit account. You can rent items now and enable renting-out tools later without creating another account.</p>
       <div class="v110-onboarding-steps" aria-label="Account setup steps" data-i18n-aria-label="Account setup steps"><span class="active" data-i18n-text="1 · Account">1 · Account</span><span data-i18n-text="2 · Profile">2 · Profile</span><span data-i18n-text="3 · Start using RentInOrbit">3 · Start using RentInOrbit</span></div>
-      <form id="supplierRegisterForm" class="auth-form">
+      <form id="supplierRegisterForm" class="auth-form" autocomplete="off">
         <div class="form-grid two">
           <label><span data-i18n-text="How do you want to start?">How do you want to start?</span>
             <select id="regRole" required>
@@ -474,9 +476,9 @@
               <option value="business" data-i18n-text="Business">Business</option>
             </select>
           </label>
-          <label><span data-i18n-text="Profile name">Profile name</span><input id="regBusinessName" required placeholder="e.g. Jonas or Klaipėda Rentals" data-i18n-placeholder="e.g. Jonas or Klaipėda Rentals"></label>
-          <label><span data-i18n-text="Contact person">Contact person</span><input id="regContactName" required placeholder="Anna Smith"></label>
-          <label><span data-i18n-text="Email">Email</span><input type="email" id="regEmail" required></label>
+          <label><span data-i18n-text="Profile name">Profile name</span><input id="regBusinessName" name="registration-profile" autocomplete="off" readonly required placeholder="e.g. Jonas or Klaipėda Rentals" data-i18n-placeholder="e.g. Jonas or Klaipėda Rentals"></label>
+          <label><span data-i18n-text="Contact person">Contact person</span><input id="regContactName" name="registration-contact" autocomplete="off" readonly required placeholder="Anna Smith"></label>
+          <label><span data-i18n-text="Email">Email</span><input type="email" id="regEmail" name="registration-email" autocomplete="off" autocapitalize="none" spellcheck="false" readonly required></label>
           <label data-supplier-register-field><span data-i18n-text="Phone / WhatsApp">Phone / WhatsApp</span><input id="regPhone" placeholder="+370..."></label>
           
           <label><span data-i18n-text="Country">Country</span>
@@ -490,13 +492,13 @@
               <option value="FR" data-i18n-text="France">France</option>
             </select>
           </label>
-          <label><span data-i18n-text="City">City</span><input id="regArea" required placeholder="e.g. Klaipėda"></label>
+          <label><span data-i18n-text="City">City</span><input id="regArea" required placeholder="e.g. Klaipėda" data-i18n-placeholder="e.g. Klaipėda"></label>
           
-          <label><span data-i18n-text="Password">Password</span><input type="password" id="regPassword" required minlength="8"></label>
+          <label><span data-i18n-text="Password">Password</span><input type="password" id="regPassword" name="registration-password" autocomplete="new-password" readonly required minlength="8"></label>
           
           
         </div>
-        <label class="checkline"><input type="checkbox" id="regTerms" required> <span data-i18n-text="I agree to the">I agree to the</span> <a href="/terms" data-legal-link="/terms" target="_blank" rel="noopener" data-i18n-text="platform terms">platform terms</a> <span data-i18n-text="and confirm that my account information is correct.">and confirm that my account information is correct.</span> <a href="/privacy" data-legal-link="/privacy" target="_blank" rel="noopener" data-i18n-text="Privacy">Privacy</a></label>
+        <label class="checkline"><input type="checkbox" id="regTerms" required> <span class="registration-terms-copy"><span data-i18n-text="I agree to the">I agree to the</span> <a href="/terms" data-legal-link="/terms" target="_blank" rel="noopener" data-i18n-text="platform terms">platform terms</a> <span data-i18n-text="and confirm that my account information is correct.">and confirm that my account information is correct.</span> <a href="/privacy" data-legal-link="/privacy" target="_blank" rel="noopener" data-i18n-text="Privacy">Privacy</a></span></label>
         <button class="primary" type="submit" data-i18n-text="Create account">Create account</button><small class="v110-next-note" id="registerNextNote" data-i18n-text="Next: browse rentals, save bookings and message suppliers.">Next: browse rentals, save bookings and message suppliers.</small>
         <small id="registerMsg"></small>
       </form>
@@ -1718,9 +1720,9 @@
 </footer>
 
 <script defer src="modules/brand-migration-v186.js?v=203"></script>
-<script defer src="modules/i18n-v161.js?v=227"></script>
+<script defer src="modules/i18n-v161.js?v=228"></script>
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
-<script defer src="app.js?v=259"></script>
+<script defer src="app.js?v=260"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
@@ -1749,7 +1751,7 @@
   <script defer src="modules/issued-commission-documents-ui.js?v=1"></script>
   <script defer src="modules/return-completion-ui.js?v=1"></script>
   <script defer src="modules/marketplace-trust-v172.js?v=249"></script>
-  <script defer src="modules/supplier-ux-v178.js?v=onboarding-203.2"></script>
+  <script defer src="modules/supplier-ux-v178.js?v=onboarding-203.3"></script>
   <script defer src="modules/ux-focus-v212.js?v=212"></script>
   <script defer src="modules/listing-translator-v215.js?v=215"></script>
 
@@ -1771,7 +1773,7 @@
 
 
 <div class="v102-notification-panel" id="v102NotificationPanel" hidden aria-hidden="true"><div class="v102-notification-head"><div><div class="eyebrow" data-i18n-text="Updates">Updates</div><h3 data-i18n-text="Notifications">Notifications</h3></div><button type="button" class="close-modal" id="v102CloseNotifications" aria-label="Close notifications" data-i18n-aria-label="Close notifications">×</button></div><div id="v102NotificationList" class="v102-notification-list"></div></div>
-  <script defer src="modules/supplier-ux-v179.js?v=203"></script>
+  <script defer src="modules/supplier-ux-v179.js?v=203.1"></script>
   <script defer src="modules/privacy-requests-ui-v254.js?v=254"></script>
 <script src="/modules/withdrawal-links.js" defer></script>
 </body>
