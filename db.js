@@ -1820,6 +1820,9 @@ export function decideListingReview({listingId,revision,status,reason,adminId,va
       type:'listing.'+status,title:status==='approved'?'Skelbimas patvirtintas':'Skelbimas atmestas',
       message:draft.title+(reason?' · '+reason:'')
     });
+    enqueueTransactionalEmail({recipient:current.ownerEmail,templateKey:'listing_review_decision',
+      subject:status==='approved'?'RentInOrbit – skelbimas patvirtintas':'RentInOrbit – skelbimas atmestas',
+      payload:{title:draft.title,status,reason},dedupeKey:'listing-review-decision:'+decidedRevision});
     return {listingId,status,decidedAt};
   }).immediate();
 }
@@ -2383,7 +2386,7 @@ export function bindTransactionalEmailPayload(id,key,digest,now=Date.now()){
 export function claimTransactionalEmails({limit=20,maxAttempts=5,now=Date.now(),listingIntakeOnly=false}={}){
   const safeLimit=Math.max(1,Math.min(100,Number(limit)||20));
   const safeAttempts=Math.max(1,Math.min(20,Number(maxAttempts)||5));
-  const candidates=listingIntakeOnly?db.prepare(`SELECT id,recipient,template_key AS templateKey,subject,payload_json AS payloadJson,status,attempts,created_at AS createdAt FROM email_outbox WHERE status='pending' AND attempts < ? AND template_key IN ('password_reset','listing_intake_welcome','contract_withdrawal_receipt','contract_withdrawal_notice') ORDER BY CASE WHEN template_key='contract_withdrawal_receipt' THEN 0 ELSE 1 END,id ASC LIMIT ?`).all(safeAttempts,safeLimit):claimPendingEmailStmt.all(safeAttempts,safeLimit);
+  const candidates=listingIntakeOnly?db.prepare(`SELECT id,recipient,template_key AS templateKey,subject,payload_json AS payloadJson,status,attempts,created_at AS createdAt FROM email_outbox WHERE status='pending' AND attempts < ? AND template_key IN ('password_reset','listing_intake_welcome','listing_review_submitted','listing_review_decision','contract_withdrawal_receipt','contract_withdrawal_notice') ORDER BY CASE WHEN template_key='contract_withdrawal_receipt' THEN 0 ELSE 1 END,id ASC LIMIT ?`).all(safeAttempts,safeLimit):claimPendingEmailStmt.all(safeAttempts,safeLimit);
   const claimed=[];
   const claim=db.transaction(()=>{
     for(const row of candidates){

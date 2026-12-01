@@ -2365,6 +2365,22 @@ function renderTransactionalEmail(item){
       <p>Nuoroda nėra prisijungimo ar prieigos suteikimo būdas – reikalinga administratoriaus paskyra.</p>
       <p>Neatsakinėkite į šį pranešimą pateikdami asmens duomenis.</p></body></html>`;
   }
+  if(key==='listing_review_submitted'||key==='listing_review_decision'){
+    const esc=escapeEmailHtml;
+    const logo=new URL('/assets/brand/rentinorbit-logo-horizontal-dark-web.png',PUBLIC_BASE_URL);
+    const reviewUrl=new URL('/',PUBLIC_BASE_URL);
+    reviewUrl.searchParams.set('reviewListing',payload.listingId||'');
+    const when=payload.submittedAt?new Intl.DateTimeFormat('lt-LT',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Vilnius'}).format(new Date(payload.submittedAt)):'';
+    const approved=payload.status==='approved';
+    return `<!doctype html><html lang="lt"><body style="font-family:Arial,sans-serif;color:#15354f">
+      <img src="${esc(logo.href)}" width="160" alt="RentInOrbit">
+      <h1>${key==='listing_review_submitted'?'Skelbimas pateiktas moderuoti':approved?'Skelbimas patvirtintas':'Skelbimas atmestas'}</h1>
+      <p><strong>${esc(payload.title||'')}</strong></p>
+      ${key==='listing_review_submitted'
+        ?`<p>Nuomotojas: ${esc(payload.supplier)}<br>Kaina: ${esc(String(payload.priceDay))} €/para<br>Miestas: ${esc(payload.city)}<br>Pateikta: ${esc(when)} (Lietuvos laiku)</p><p><a href="${esc(reviewUrl.href)}">Atidaryti skelbimo moderavimą</a></p>`
+        :approved?'':`<p>Atmetimo priežastis: ${esc(payload.reason||'')}</p>`}
+      </body></html>`;
+  }
   if(key==='listing_intake_welcome')return '<!doctype html><html lang="lt"><h1>Sveiki prisijungę prie RentInOrbit</h1><p>Jūsų nuomotojo paskyra sukurta. Prisijungę galite pateikti daiktų skelbimus administratoriaus peržiūrai. Rezervacijos ir mokėjimai dar neaktyvūs.</p></html>';
   if(key==='commercial_registration_welcome'){
     const message=payload.role==='supplier'?'Jūsų nuomotojo paskyra sukurta. Prisijungę pateikite daiktų skelbimus administratoriaus peržiūrai ir užbaikite Stripe paskyros prijungimą, kad galėtumėte priimti apmokamas rezervacijas.':'Jūsų nuomininko paskyra sukurta. Ieškokite daiktų, pateikite rezervacijos užklausą ir, nuomotojui ją patvirtinus, saugiai apmokėkite užsakymą.';
@@ -2383,7 +2399,7 @@ function renderTransactionalEmail(item){
   throw new Error(`Unsupported email template: ${key}`);
 }
 async function deliverTransactionalEmail(item,{isolatedRecovery=false}={}){
-  if(listingIntakeOnly&&!['password_reset','listing_intake_welcome','listing_intake_invite','contract_withdrawal_receipt','contract_withdrawal_notice'].includes(item.templateKey))throw new Error('LISTING_INTAKE_EMAIL_TEMPLATE_BLOCKED');
+  if(listingIntakeOnly&&!['password_reset','listing_intake_welcome','listing_intake_invite','listing_review_submitted','listing_review_decision','contract_withdrawal_receipt','contract_withdrawal_notice'].includes(item.templateKey))throw new Error('LISTING_INTAKE_EMAIL_TEMPLATE_BLOCKED');
   const recoveryRun=process.env.RECOVERY_PROBE_RUN_ID||'';
   const permittedProbe=isolatedRecovery===true&&privateTestRequested()&&privateTestSettings().valid&&process.env.PRIVATE_TEST_STORAGE_MODE!=='persistent'&&process.env.RENTINORBIT_ISOLATED_RECOVERY_PROBE==='true'&&/^[a-f0-9]{32}$/.test(recoveryRun)&&process.env.RECOVERY_PROBE_RECIPIENT==='info@rentinorbit.com'&&item.recipient==='info@rentinorbit.com'&&item.templateKey==='password_reset'&&item.id==='isolated-recovery-'+recoveryRun&&item.deliveryIdempotencyKey==='recovery-probe-'+recoveryRun&&item.subject.startsWith('[TEST] ');
   if(privateTestRequested()&&!permittedProbe&&!privateTestSettings().emails.includes(String(item.recipient||'').toLowerCase()))throw new Error('PRIVATE_TEST_RECIPIENT_NOT_ALLOWED');
@@ -2617,6 +2633,17 @@ function approvedListingRiskEvidence(listingId,ownerEmail){
  const currentDeclarations=declarations.filter(ev=>validListingRisk(ev)&&Array.isArray(ev.statements)&&JSON.stringify(ev.statements)===JSON.stringify(LISTING_RISK_STATEMENTS));
  return {revision,listingSha256,declarations,currentDeclarations};
 }
+function queueListingSubmission(listing,revision,supplier,submittedAt){
+  return enqueueTransactionalEmail({recipient:'info@rentinorbit.com',templateKey:'listing_review_submitted',
+    subject:'RentInOrbit – skelbimas pateiktas moderuoti',
+    payload:{listingId:listing.id,title:listing.title,priceDay:listing.priceDay,city:listing.city,supplier,submittedAt},
+    dedupeKey:'listing-review-submitted:'+revision});
+}
+function kickListingEmailWorker(){
+  if(process.env.EMAIL_WORKER_ENABLED==='true'&&process.env.EMAIL_PROVIDER==='resend')
+    runEmailWorker().catch(err=>console.error(JSON.stringify({type:'email_worker_error',error:safeOperationalError(err)})));
+}
+
 app.post('/api/supplier/listings', requireRole('supplier','admin'), requireSupplierAccountRisk, (req,res)=>{
   try{
     const safeListing=validateSupplierListingInput({...req.body?.listing,bookingMode:'request'},req.appUser);
@@ -2629,6 +2656,7 @@ app.post('/api/supplier/listings', requireRole('supplier','admin'), requireSuppl
     if(!validListingRisk(req.body?.listingRiskConsent))return res.status(409).json({code:'LISTING_RISK_CONSENT_REQUIRED',error:'Patvirtinkite atsakomybę už konkretų daiktą.'});
     const listing=db.transaction(()=>{
       ensureSupplierOnboarding(req.appUser.email,{active:true});
+      const previousRevision=safeListing.id?db.prepare('SELECT revision FROM listing_reviews WHERE listing_id=?').get(safeListing.id)?.revision:null;
       const submitted=submitListingReview({...safeListing,lifecycleStatus:'active'},req.appUser.email);
       const review=db.prepare('SELECT revision,draft_json FROM listing_reviews WHERE listing_id=?').get(submitted.id);
       if(!review?.revision)throw Error('Skelbimo redakcija nerasta.');
@@ -2638,8 +2666,10 @@ app.post('/api/supplier/listings', requireRole('supplier','admin'), requireSuppl
         answers:req.body.listingRiskConsent.answers,listingSha256:crypto.createHash('sha256').update(review.draft_json).digest('hex'),acceptedAt};
       db.prepare('INSERT INTO supplier_listing_risk_evidence_v1 (event_id,listing_id,revision,actor_user_id,evidence_json,accepted_at) VALUES(?,?,?,?,?,?)')
         .run(eventId,submitted.id,review.revision,String(req.appUser.userId),JSON.stringify(evidence),acceptedAt);
+      if(previousRevision!==review.revision)queueListingSubmission(submitted,review.revision,req.appUser.displayName||req.appUser.businessName||req.appUser.email,acceptedAt);
       return submitted;
     }).immediate();
+    kickListingEmailWorker();
     res.json({listing});
   }catch(err){res.status(400).json({error:err.message});}
 });
@@ -4655,7 +4685,8 @@ app.post('/api/admin/listings/:listingId/review',requireRole('admin'),(req,res)=
     return res.status(400).json({error:'Atmetant būtina nurodyti priežastį (iki 1000 simbolių).'});
   try{
     const decision=decideListingReview({listingId:req.params.listingId,revision,status,
-      reason:reason||null,adminId:req.appUser.userId,validate:validateSupplierListingInput});
+      reason:reason||null,adminId:req.appUser.userId,validate:draft=>validateSupplierListingInput(draft,{email:draft.ownerEmail})});
+    kickListingEmailWorker();
     res.json({decision});
   }catch(err){res.status(err.status||400).json({error:err.message});}
 });
@@ -5131,6 +5162,14 @@ function runEmailWorker(){
   return emailWorkerPromise;
 }
 if((listingIntakeOnly||!catalogOnly)&&process.env.EMAIL_WORKER_ENABLED==='true'&&(!listingIntakeOnly||String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend')){
+  for(const review of listPendingListingReviews()){
+    const listing=review.listing;
+    if(review.ownerEmail?.toLowerCase()!=='vilius.piktozis@gmail.com'||!review.revision||
+       !/oro sausintuvas|yogar/i.test(listing.title||''))continue;
+    const evidence=db.prepare('SELECT MIN(accepted_at) AS submittedAt FROM supplier_listing_risk_evidence_v1 WHERE listing_id=? AND revision=?')
+      .get(review.listingId,review.revision);
+    if(evidence?.submittedAt)queueListingSubmission(listing,review.revision,'Vilius',evidence.submittedAt);
+  }
   const recovered=recoverInterruptedTransactionalEmails();
   const interval=Math.max(5000,Math.min(300000,Number(process.env.EMAIL_WORKER_INTERVAL_MS)||15000));
   emailWorkerTimer=setInterval(()=>runEmailWorker().catch(err=>console.error(JSON.stringify({type:'email_worker_error',error:safeOperationalError(err)}))),interval);

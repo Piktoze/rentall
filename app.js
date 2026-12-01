@@ -3903,7 +3903,11 @@ async function loadAdminListingReviewQueue(){
   if(reviewQueue){
     const {listings}=await apiJson('/api/admin/listing-reviews');
     reviewQueue.replaceChildren();
-    if(!listings.length)reviewQueue.textContent='Skelbimų, laukiančių patvirtinimo, nėra.';
+    const count=document.createElement('p');
+    count.textContent='Laukia patvirtinimo: '+listings.length;
+    reviewQueue.append(count);
+    const requested=new URLSearchParams(location.search).get('reviewListing');
+    if(!listings.length)count.textContent+='.';
     for(const {listingId,revision,listing} of listings){
       const item=document.createElement('details');
       item.dataset.reviewListing=listingId;
@@ -3941,6 +3945,7 @@ async function loadAdminListingReviewQueue(){
         item.append(button);
       }
       reviewQueue.append(item);
+      if(requested===listingId){item.open=true;requestAnimationFrame(()=>item.scrollIntoView({block:'center'}));}
     }
   }
 
