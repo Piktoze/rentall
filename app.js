@@ -1233,24 +1233,6 @@ refreshWebhookLog = async function(){
 
 
 // --- V11: global destination selector + multilingual shell ---
-const destinationMap = {
-  ES: ['Palma de Mallorca','Magaluf','Palma Nova','Santa Ponça','Alcúdia','Barcelona','Málaga','Marbella','Ibiza Town'],
-  PT: ['Lisbon','Porto','Albufeira','Faro','Lagos','Funchal'],
-  GR: ['Athens','Thessaloniki','Rhodes','Heraklion','Chania','Corfu'],
-  CY: ['Paphos','Limassol','Larnaca','Ayia Napa','Protaras'],
-  IT: ['Rome','Milan','Naples','Palermo','Cagliari','Olbia'],
-  FR: ['Paris','Nice','Cannes','Marseille','Bordeaux']
-};
-
-function populateCities(){
-  const country=document.getElementById('countrySelect')?.value || 'ES';
-  const city=document.getElementById('citySelect');
-  if(!city) return;
-  city.innerHTML=(destinationMap[country]||[]).map(c=>`<option>${c}</option>`).join('');
-}
-document.getElementById('countrySelect')?.addEventListener('change',populateCities);
-populateCities();
-
 Object.assign(translations, {
   de:{
     nav_browse:'Entdecken',nav_how:'So funktioniert’s',nav_partners:'Für Partner',
@@ -1367,14 +1349,27 @@ const universalDestinations = {
   FR:['Paris','Nice','Cannes','Marseille','Bordeaux']
 };
 
-function populateUniversalCities(){
+function populateUniversalCities({preserve=false}={}){
   const country=document.getElementById('countrySelect')?.value||'LT';
   const city=document.getElementById('citySelect');
-  if(!city) return;
-  city.innerHTML=(universalDestinations[country]||[]).map(c=>`<option>${c}</option>`).join('');
+  if(!city)return;
+  const previous=preserve?city.value:'';
+  const lang=window.RentInOrbitI18n?.getLanguage()||document.documentElement.lang;
+  const label={lt:'Visi miestai',en:'All cities',es:'Todas las ciudades',de:'Alle Städte',ru:'Все города'}[lang]||'All cities';
+  const newest=document.querySelector('#listingSort option[value="relevance"]');
+  if(newest)newest.textContent={lt:'Naujausi pirmiausia',en:'Newest first',es:'Más recientes primero',de:'Neueste zuerst',ru:'Сначала новые'}[lang]||'Newest first';
+  const cities=new Set(universalDestinations[country]||[]);
+  for(const listing of loadUniversalListings()){
+    if(listing.country===country&&listing.city)cities.add(listing.city);
+  }
+  city.replaceChildren(new Option(label,''),...[...cities].sort((a,b)=>a.localeCompare(b,lang)).map(name=>new Option(name,name)));
+  if(cities.has(previous))city.value=previous;
 }
-document.getElementById('countrySelect')?.addEventListener('change',populateUniversalCities);
-populateUniversalCities();
+document.addEventListener('rentinorbit:language-changed',()=>populateUniversalCities({preserve:true}));
+document.getElementById('countrySelect')?.addEventListener('change',()=>{
+  populateUniversalCities();
+  renderGeoAwareListings(loadUniversalListings());
+});
 
 const LEGACY_DEMO_LISTINGS = new Map([
   ['1','10 Folding Chairs'],
@@ -1397,6 +1392,7 @@ function purgeLegacyDemoListings(items){
 }
 
 let reviewedCatalog=[];
+populateUniversalCities();
 function loadUniversalListings(){
   return purgeLegacyDemoListings(reviewedCatalog);
 }
@@ -1562,7 +1558,7 @@ document.getElementById('searchForm')?.addEventListener('submit',e=>{
   e.preventDefault();
   localSearchSubmitted=true;
   renderUniversalListings(filterLocalSearchListings(loadUniversalListings()));
-  document.getElementById('list-item')?.scrollIntoView({behavior:'smooth'});
+  document.getElementById('browse')?.scrollIntoView({behavior:'smooth'});
 }, true);
 
 // Persist Individual / Business choice on registration.
@@ -4519,6 +4515,7 @@ async function hydrateListingsFromServer(){
     const listings=purgeLegacyDemoListings(Array.isArray(data.listings)?data.listings:[]);
     if(request!==catalogRequestSequence)return loadUniversalListings();
     saveUniversalListings(listings);
+    populateUniversalCities({preserve:true});
     const catalog=loadUniversalListings();
     const localMode=document.querySelector('.search-mode-tab.active')?.dataset.searchMode!=='trip';
     const visible=localSearchSubmitted&&localMode?filterLocalSearchListings(catalog):catalog;
@@ -5509,7 +5506,7 @@ renderUniversalListings=function(items=loadUniversalListings()){
   grid.innerHTML=cleanItems.map(l=>{
     const preview=calculateListingPreview(l,ctx);
     const zones=normalizeDeliveryZones(l.deliveryZones);
-    const cover=safeImageUrl(l.coverPhoto);
+    const cover=safeImageUrl(l.coverPhoto||l.photos?.[0]);
     const favorite=isFavorite(l.id);
     const ownerLabel=l.ownerType==='business'?uiText('Business'):uiText('Individual');
     const leadTime=uiText(l.deliveryLeadTime||'Same day');
@@ -5650,17 +5647,12 @@ function listingDistanceKm(listing){
 }
 
 function getGeoFilteredSortedListings(items){
-  let result=[...items];
-  const radius=Number(document.getElementById('radiusFilter')?.value||0);
+  const country=document.getElementById('countrySelect')?.value||'LT';
+  const city=document.getElementById('citySelect')?.value||'';
+  let result=items.filter(listing=>listing.country===country&&(!city||listing.city===city));
   const sort=document.getElementById('listingSort')?.value||'relevance';
 
   result=result.map(l=>({...l,_distanceKm:listingDistanceKm(l)}));
-
-  // An automatic city-center fallback is useful for sorting, but must not
-  // silently narrow initial browsing before the user submits a search.
-  if(userGeo && radius>0 && (userGeoFromDevice||localSearchSubmitted)){
-    result=result.filter(l=>l._distanceKm==null || l._distanceKm<=radius);
-  }
 
   if(sort==='distance'){
     result.sort((a,b)=>(a._distanceKm??Infinity)-(b._distanceKm??Infinity));
@@ -5785,9 +5777,7 @@ renderUniversalListings=function(items=loadUniversalListings()){
   renderGeoAwareListings(items);
 };
 
-['radiusFilter','listingSort'].forEach(id=>{
-  document.getElementById(id)?.addEventListener('change',()=>renderGeoAwareListings(loadUniversalListings()));
-});
+document.getElementById('listingSort')?.addEventListener('change',()=>renderGeoAwareListings(filterLocalSearchListings(loadUniversalListings())));
 
 document.querySelectorAll('[data-results-view]').forEach(btn=>{
   btn.addEventListener('click',()=>{
@@ -5917,7 +5907,8 @@ function renderEmptyListingState(){
   grid.innerHTML='';
   grid.appendChild(tpl.content.cloneNode(true));
   document.getElementById('resetSearchFromEmpty')?.addEventListener('click',()=>{
-    document.getElementById('radiusFilter').value='0';
+    document.getElementById('citySelect').value='';
+    setGeoFromSelectedCity();
     document.getElementById('listingSort').value='relevance';
     document.querySelectorAll('.quick-category').forEach(b=>b.classList.remove('active'));
     renderGeoAwareListings(loadUniversalListings());
@@ -5996,15 +5987,13 @@ if('serviceWorker' in navigator){
 function currentSearchSnapshot(){
   return {
     city:document.getElementById('citySelect')?.value||'',
-    radius:document.getElementById('radiusFilter')?.value||'0',
     sort:document.getElementById('listingSort')?.value||'relevance',
     mode:document.querySelector('.search-mode-tab.active')?.dataset.searchMode||'local',
     category:document.querySelector('.quick-category.active')?.dataset.quickCategory||''
   };
 }
 function applySearchSnapshot(q={}){
-  if(q.city && document.getElementById('citySelect')) document.getElementById('citySelect').value=q.city;
-  if(q.radius!=null && document.getElementById('radiusFilter')) document.getElementById('radiusFilter').value=String(q.radius);
+  if(document.getElementById('citySelect')) document.getElementById('citySelect').value=q.city||'';
   if(q.sort && document.getElementById('listingSort')) document.getElementById('listingSort').value=q.sort;
   document.querySelectorAll('.quick-category').forEach(b=>b.classList.toggle('active',b.dataset.quickCategory===q.category));
   document.querySelector(`[data-search-mode="${q.mode||'local'}"]`)?.click();

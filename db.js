@@ -1583,7 +1583,7 @@ db.exec(`
   );
 `);
 
-const publicListingFilter=`EXISTS (SELECT 1 FROM listing_reviews r WHERE r.listing_id=rental_listings.listing_id
+const publicListingFilter=`listing_id NOT LIKE 'synthetic-launch-%' AND EXISTS (SELECT 1 FROM listing_reviews r WHERE r.listing_id=rental_listings.listing_id
       AND r.status='approved' AND r.revision=r.approved_revision)
     AND COALESCE(moderation_status,'active')='active'
     AND COALESCE(lifecycle_status,'active')='active'
@@ -1591,7 +1591,7 @@ const publicListingFilter=`EXISTS (SELECT 1 FROM listing_reviews r WHERE r.listi
 
 const listPublicFullListingsStmt=db.prepare(`
   SELECT data_json FROM rental_listings WHERE ${publicListingFilter}
-  ORDER BY COALESCE(updated_at,created_at) DESC
+  ORDER BY created_at DESC, listing_id DESC
 `);
 const getPublicFullListingStmt=db.prepare(`
   SELECT data_json FROM rental_listings WHERE listing_id=? AND ${publicListingFilter}

@@ -91,11 +91,6 @@
     </div>
     <div class="hero-search-column">
       <div class="search-mode-wrap">
-      <div class="search-mode-tabs" role="tablist">
-        <button class="search-mode-tab active" type="button" data-search-mode="local" data-i18n-text="Near me">Near me</button>
-        <button class="search-mode-tab" type="button" data-search-mode="trip" data-i18n-text="For my trip">For my trip</button>
-      </div>
-
       <form class="search-card universal-search search-mode-form active" id="searchForm" data-mode="local">
         <label>
           <span data-i18n-text="Country">Country</span>
@@ -219,7 +214,6 @@
           <span>✓ <b data-i18n="trust_2">Pickup, meet or delivery</b></span>
           <span>✓ <b data-i18n="trust_3">Rent or rent out</b></span>
         </div>
-        <p class="coverage-note" data-i18n="coverage_note">RentInOrbit is launching market by market. Search results depend on active local suppliers.</p>
 
 <div class="quick-category-row" aria-label="Popular rental categories">
   <button type="button" class="quick-category" data-quick-category="furniture">
@@ -295,19 +289,9 @@
       <div class="browse-tools-panel">
 <div class="geo-search-controls">
   <button class="secondary" type="button" id="useMyLocationBtn" data-i18n-text="Use my location">Use my location</button>
-  <label><span data-i18n-text="Radius">Radius</span>
-    <select id="radiusFilter">
-      <option value="5">5 km</option>
-      <option value="10">10 km</option>
-      <option value="25" selected>25 km</option>
-      <option value="50">50 km</option>
-      <option value="100">100 km</option>
-      <option value="0" data-i18n-text="Any distance">Any distance</option>
-    </select>
-  </label>
   <label><span data-i18n-text="Sort">Sort</span>
     <select id="listingSort">
-      <option value="relevance" data-i18n-text="Recommended">Recommended</option>
+      <option value="relevance" >Newest first</option>
       <option value="distance" data-i18n-text="Distance">Distance</option>
       <option value="price_asc" data-i18n-text="Price: low to high">Price: low to high</option>
       <option value="price_desc" data-i18n-text="Price: high to low">Price: high to low</option>
@@ -1727,7 +1711,7 @@
 <script defer src="modules/i18n-v161.js?v=228"></script>
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
-<script defer src="app.js?v=262"></script>
+<script defer src="app.js?v=263"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
