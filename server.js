@@ -5164,11 +5164,11 @@ function runEmailWorker(){
 if((listingIntakeOnly||!catalogOnly)&&process.env.EMAIL_WORKER_ENABLED==='true'&&(!listingIntakeOnly||String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend')){
   for(const review of listPendingListingReviews()){
     const listing=review.listing;
-    if(review.ownerEmail?.toLowerCase()!=='vilius.piktozis@gmail.com'||!review.revision||
-       !/oro sausintuvas|yogar/i.test(listing.title||''))continue;
+    if(review.listingId!=='80a63b77-e54d-4940-a624-c3712e27e79b'||!review.revision)continue;
     const evidence=db.prepare('SELECT MIN(accepted_at) AS submittedAt FROM supplier_listing_risk_evidence_v1 WHERE listing_id=? AND revision=?')
       .get(review.listingId,review.revision);
-    if(evidence?.submittedAt)queueListingSubmission(listing,review.revision,'Vilius',evidence.submittedAt);
+    const supplier=db.prepare('SELECT display_name, business_name FROM app_users WHERE email=? COLLATE NOCASE').get(review.ownerEmail);
+    queueListingSubmission(listing,review.revision,supplier?.display_name||supplier?.business_name||review.ownerEmail,evidence?.submittedAt);
   }
   const recovered=recoverInterruptedTransactionalEmails();
   const interval=Math.max(5000,Math.min(300000,Number(process.env.EMAIL_WORKER_INTERVAL_MS)||15000));
