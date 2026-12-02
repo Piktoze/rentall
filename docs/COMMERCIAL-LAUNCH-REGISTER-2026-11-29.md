@@ -230,3 +230,5 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - Penkių kalbų mobiliosios naršyklės bei vaidmenų ir paskyrų persijungimo patikros, faktinis Resend pristatymas apmokėtos TEST rezervacijos scenarijuje ir bendras priėmimas lieka atviri. LIVE etapas nepradėtas.
 
 - Paieška su datomis ir kiekiu dabar prašo serverio įvertinti tą patį likutį kaip rezervuojant. Pridėta minimali nuomos trukmė skelbimo formoje, paieškoje ir rezervavimo API. Diegimo bei faktinio priėmimo būsena tikrinama.
+
+- GitHub `9520f48`, Railway `a55eda37-0edd-4e7e-987b-7a9be34e04e0` SUCCESS. Viešoje svetainėje patvirtinta nauja versija ir tai, kad pasirinkus datas bei du vienetus vieno vieneto YOGAR skelbimas nerodomas. Išlaikytos izoliuotos likučio bei vertimų aprėpties patikros. Trijų parų skelbimo E2E, nuomotojo užblokuotų datų scenarijus, vaidmenų ir mobiliųjų naršyklių matrica bei faktinis Resend pristatymas lieka atviri. LIVE etapas nepradėtas.
