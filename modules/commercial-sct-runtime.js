@@ -401,14 +401,16 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(!['unpaid','requires_payment_method'].includes(b.payment_status))fail('SCT_UNPAID_CANCELLATION_ONLY');
   const payment=command(id,'payment');
   if(payment&&payment.status!=='done')fail('SCT_COMMAND_RECONCILIATION_REQUIRED');
+  let alreadyCancelled=false;
   if(bound.paymentIntentId){
    const pi=await stripe.paymentIntents.retrieve(bound.paymentIntentId);
+   alreadyCancelled=pi.status==='canceled';
    if(verifyCommercialPaymentIntent(snapshot(id),pi,live).blocked||
     !['requires_payment_method','requires_confirmation','requires_action','canceled'].includes(pi.status))fail('SCT_PAYMENT_MAY_HAVE_SUCCEEDED');
   }
   const payload={paymentIntentId:bound.paymentIntentId};
   const key=claim(id,'cancel',payload);
-  if(bound.paymentIntentId){
+  if(bound.paymentIntentId&&!alreadyCancelled){
    await stripe.paymentIntents.cancel(bound.paymentIntentId,{}, {idempotencyKey:key});
   }
   return finishCancel(id);
@@ -504,6 +506,18 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     try{results.push({bookingId:b.booking_id,...workerResult(await settle(b.booking_id))});}
     catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'payment_poll',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
+   }
+   if(depositTestEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
+    JOIN commercial_sct_enrollments e USING(booking_id)
+    LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='deposit_timeout'
+    WHERE b.status='confirmed' AND b.payment_status IN ('unpaid','requires_payment_method')
+      AND b.security_deposit_payment_intent_id IS NOT NULL
+      AND julianday(COALESCE(b.rental_start_at,b.start_date))<=julianday(?)
+      AND NOT EXISTS (SELECT 1 FROM commercial_sct_commands c WHERE c.booking_id=b.booking_id AND c.kind='cancel')
+    ORDER BY COALESCE(w.checked_ms,0),b.booking_id LIMIT 10`).all(new Date(now()).toISOString())){
+    try{results.push({bookingId:b.booking_id,...await cancelUnpaid(b.booking_id)});}
+    catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
+    finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'deposit_timeout',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
    }
    if(depositTestEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
     JOIN commercial_sct_enrollments e USING(booking_id)
