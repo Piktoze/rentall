@@ -4,6 +4,8 @@
  const selections=new Map();
  const nextDate=(iso,days=1)=>{const date=new Date(iso+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10)};
  const invalidRange={lt:'Pasirinkite nuomos pabaigą po pradžios datos.',en:'Choose an end date after the start date.',es:'Elige una fecha de fin posterior a la fecha de inicio.',de:'Wähle ein Enddatum nach dem Startdatum.',ru:'Выберите дату окончания позже даты начала.'};
+ const daysLabel={lt:'Paros',en:'Days',es:'Días',de:'Tage',ru:'Дни'};
+ const bookingUnavailable={lt:'Rezervacijos ir mokėjimai dar neaktyvūs.',en:'Bookings and payments are not active yet.',es:'Las reservas y los pagos aún no están activos.',de:'Buchungen und Zahlungen sind noch nicht aktiv.',ru:'Бронирование и оплата пока недоступны.'};
  const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Vilnius",dateStyle:"short"}).format(new Date());
  const t=(key)=>window.RentInOrbitI18n?.t?.(key)||key;
  window.rentinorbitAvailabilityClass=day=>day.remainingQuantity<=0?'soldout':day.remainingQuantity<day.totalQuantity?'limited':'free';
@@ -40,7 +42,7 @@
     const money=new Intl.NumberFormat(document.documentElement.lang,{style:'currency',currency:'EUR'});
     const preview=calculateListingPreview(listing,{from,to,qty:quantity,mode:'local'});
     const deposit=Number(listing.deposit||0)*quantity;
-    result.textContent+=' · '+t('Days')+': '+rentalDays(from,to)+' · '+t('Rental')+': '+money.format(preview.rental)+' · '+t('Deposit')+': '+money.format(deposit)+' · '+t('Total')+': '+money.format(preview.total+deposit);
+    result.textContent+=' · '+(daysLabel[document.documentElement.lang]||daysLabel.en)+': '+rentalDays(from,to)+' · '+t('Rental')+': '+money.format(preview.rental)+' · '+t('Deposit')+': '+money.format(deposit)+' · '+t('Total')+': '+money.format(preview.total+deposit);
    }
    result.dataset.state=data.available?'success':'error';proceed.disabled=!data.available;
    await renderAvailabilityCalendar();
@@ -80,6 +82,12 @@
  ['availabilityTo','availabilityQuantity'].forEach(id=>document.getElementById(id)?.addEventListener('change',checkSelection));
  document.getElementById('v145AvailabilityContinue')?.addEventListener('click',()=>{
   if(!activeAvailabilityListing||!checked?.available)return;
+  if(document.body.classList.contains('listing-intake-only')){
+   const result=document.getElementById('v145AvailabilityResult');
+   result.textContent=bookingUnavailable[document.documentElement.lang]||bookingUnavailable.en;
+   result.dataset.state='notice';
+   return;
+  }
   const prior=getTripContext()||{};
   localStorage.setItem('rentinorbit_trip_search',JSON.stringify({...prior,listingId:activeAvailabilityListing.id,country:activeAvailabilityListing.country||prior.country||'',city:prior.city||activeAvailabilityListing.city||'',from:checked.from,to:checked.to,qty:checked.quantity,keyword:'',category:'all'}));
   cart=[{name:activeAvailabilityListing.title,price:calculateListingPreview(activeAvailabilityListing,{from:checked.from,to:checked.to,qty:checked.quantity,mode:'local'}).rental}];renderCart();
