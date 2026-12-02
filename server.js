@@ -1379,8 +1379,9 @@ function pageShell({req,title,description,body,canonicalPath}){
 }
 
 app.get('/listing/:listingId/:slug?',(req,res)=>{
-  const listing=getPublicRentalListing(req.params.listingId);
-  if(!listing)return res.status(404).send('Listing not found');
+  const stored=getPublicRentalListing(req.params.listingId);
+  if(!stored)return res.status(404).send('Listing not found');
+  const listing=safePublicListing(stored);
   const origin=publicOrigin(req),canonicalPath=`/listing/${encodeURIComponent(listing.id)}/${seoSlug(listing.title)}`;
   const lang=pageLanguage(req),seoCopy=LISTING_SEO_COPY[lang]||LISTING_SEO_COPY.en;
   const location=[listing.city,listing.country].filter(Boolean).join(', '),description=String(listing.description||seoCopy.fallbackDescription).slice(0,160);
@@ -2365,6 +2366,13 @@ function renderTransactionalEmail(item){
       <p>Nuoroda nėra prisijungimo ar prieigos suteikimo būdas – reikalinga administratoriaus paskyra.</p>
       <p>Neatsakinėkite į šį pranešimą pateikdami asmens duomenis.</p></body></html>`;
   }
+  if(key==='rental_message_received'){
+    const url=new URL('/',PUBLIC_BASE_URL);
+    url.searchParams.set('conversation',payload.conversationId);
+    return `<!doctype html><html lang="lt"><h1>Nauja RentInOrbit žinutė</h1>
+      <p>Gavote žinutę apie savo rezervaciją.</p>
+      <p><a href="${escapeEmailHtml(url.href)}">Atidaryti apsaugotą pokalbį</a></p></html>`;
+  }
   if(key==='listing_review_submitted'||key==='listing_review_decision'){
     const esc=escapeEmailHtml;
     const logo=new URL('/assets/brand/rentinorbit-logo-horizontal-dark-web.png',PUBLIC_BASE_URL);
@@ -2503,6 +2511,8 @@ function validateSupplierListingInput(listing,user){
   if(!Number.isFinite(priceDay) || priceDay<0 || priceDay>1000000) throw new Error('Invalid daily price');
   if(listing.latitude!=null && (Number(listing.latitude)<-90 || Number(listing.latitude)>90)) throw new Error('Invalid latitude');
   if(listing.longitude!=null && (Number(listing.longitude)<-180 || Number(listing.longitude)>180)) throw new Error('Invalid longitude');
+  if([title,city,listing.description,listing.deliveryWindow,listing.deliveryLeadTime].some(containsOffPlatformContact))
+    throw Object.assign(new Error('Pašalinkite kontaktinius duomenis ir raginimus tartis už platformos ribų.'),{code:'LISTING_CONTACT_DETAILS_BLOCKED'});
   const photos=Array.isArray(listing.photos)?listing.photos:[];
   // New public listings require 2-5 successfully uploaded images. The
   // validation applies to real supplier API requests, not pre-existing rows.
@@ -2543,12 +2553,12 @@ app.get('/api/listings', simpleRateLimit({windowMs:60000,max:180,keyPrefix:'publ
     const ownsListing=user?.role==='supplier'&&String(user.email||'').toLowerCase()===ownerEmail;
     const disclosure=getSupplierTraderDisclosure(ownerEmail);
     return {
-      ...listing,
-      ...(commercialRuntime?{cancellationPolicy:'full-before-start'}:{}),
+      ...safePublicListing(listing),
+      cancellationPolicy:'full-before-start',
       ...(ownsListing||user?.role==='admin'?{ownerEmail}:{}),
       supplierTraderStatus:disclosure.status,
       supplierTraderVerified:disclosure.verified,
-      supplierPublicIdentity:getVerifiedMarketplaceTraderPublicProfile(ownerEmail)
+      supplierPublicIdentity:publicTraderIdentity(ownerEmail)
     };
   })});
 });
@@ -2564,7 +2574,7 @@ app.get('/api/listings/:listingId/trader-disclosure',
  const trader=getSupplierTraderDisclosure(listing.ownerEmail);
  res.set('Cache-Control','no-store');
  res.json({listingId:String(listing.id),status:trader.status,verified:trader.verified,
-  publicIdentity:getVerifiedMarketplaceTraderPublicProfile(listing.ownerEmail)});
+  publicIdentity:publicTraderIdentity(listing.ownerEmail)});
 });
 
 app.get('/api/supplier/trader-status',requireRole('supplier','admin'),(req,res)=>{
@@ -4422,16 +4432,71 @@ function conversationParticipant(user,conversation){
   return user.role==='admin'||e===String(conversation.customerEmail||'').toLowerCase()||e===String(conversation.supplierEmail||'').toLowerCase();
 }
 function containsOffPlatformContact(text){
-  const v=String(text||'');
-  if(/https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/i.test(v)) return true;
-  // Do not treat ISO dates such as 2026-10-30 as phone numbers.
-  const withoutDates=v.replace(/\b\d{4}-\d{2}-\d{2}\b/g,'');
-  return /(?:\+?\d[\s().-]*){7,}/.test(withoutDates);
+  const value=String(text||'').normalize('NFKC').replace(/[\u200B-\u200F\uFEFF]/g,'');
+  const withoutDates=value.replace(/\b\d{4}-\d{2}-\d{2}\b/g,'');
+  return /https?:\/\/|www\.|[\w.+-]+\s*@\s*[\w.-]+\.[a-z]{2,}|\b(?:whatsapp|telegram|messenger|instagram|facebook|signal|viber)\b|\b(?:skambink\p{L}*|tiesiogiai susisiek\p{L}*|apeinant platformą|be platformos|off.platform|contact me directly)\b|(?:^|\s)(?:g\.|pr\.|al\.|gatvė|prospektas)\s*\d/iu.test(value)
+    || /(?:\+?\d[\s().-]*){7,}/.test(withoutDates);
 }
+const paidConversationStatuses=new Set(['confirmed','active','returned','completed']);
+function paidConversationBooking(booking){
+  return booking?.paymentStatus==='paid'&&paidConversationStatuses.has(booking.status);
+}
+function canSendRentalMessage(user,conversation){
+  const email=String(user?.email||'').toLowerCase();
+  const booking=conversation.bookingId&&getRentalBookingById(conversation.bookingId);
+  if(!paidConversationBooking(booking)||String(booking.listingId)!==String(conversation.listingId))return false;
+  const customer=String(booking.customerEmail||'').toLowerCase();
+  const supplier=String(getRentalListing(booking.listingId)?.ownerEmail||'').toLowerCase();
+  return user.role!=='admin'&&customer&&supplier&&customer!==supplier&&
+    customer===String(conversation.customerEmail||'').toLowerCase()&&
+    supplier===String(conversation.supplierEmail||'').toLowerCase()&&(email===customer||email===supplier);
+}
+const conversationPaymentRequired={code:'PAID_BOOKING_REQUIRED',error:'Žinutės galimos tik apmokėtos ir patvirtintos rezervacijos dalyviams.'};
+function publicConversation(conversation,user){
+  const {customerEmail,supplierEmail,lastMessage,...details}=conversation;
+  const canSend=!!canSendRentalMessage(user,conversation);
+  return {...details,canSend,lastMessage:!canSend&&containsOffPlatformContact(lastMessage)?null:lastMessage};
+}
+function safePublicListing(listing){
+  const publicFields=['id','title','description','city','country','category','quantity','priceDay','priceWeek',
+    'deposit','photos','coverPhoto','pickupEnabled','deliveryEnabled','accommodationDelivery','minOrder',
+    'hotelDeliveryFee','deliveryLeadTime','deliveryWindow','bookingMode','supplierResponseHours','supplierTimezone',
+    'sourceLanguage','ownerType','createdAt','availabilityConfirmedAt'];
+  const publicValue=value=>['string','number','boolean'].includes(typeof value)||value===null;
+  const result=Object.fromEntries(publicFields.filter(key=>publicValue(listing[key])).map(key=>[key,listing[key]]));
+  const isPhoto=value=>typeof value==='string'&&/^\/uploads\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp)$/.test(value);
+  result.photos=Array.isArray(listing.photos)?listing.photos.filter(isPhoto):[];
+  result.coverPhoto=isPhoto(listing.coverPhoto)?listing.coverPhoto:result.photos[0];
+  for(const key of ['title','description','city','deliveryLeadTime','deliveryWindow']){
+    if(containsOffPlatformContact(result[key]))delete result[key];
+  }
+  if(!result.title)result.title='RentInOrbit';
+  return result;
+}
+function publicTraderIdentity(email){
+  const identity=getVerifiedMarketplaceTraderPublicProfile(email);
+  if(!identity)return null;
+  const {contactEmail,contactPhone,contactAddress,...details}=identity;
+  if(containsOffPlatformContact(details.legalName))delete details.legalName;
+  return details;
+}
+db.exec(`CREATE TABLE IF NOT EXISTS rental_conversation_reads (
+  conversation_id TEXT NOT NULL, user_email TEXT NOT NULL COLLATE NOCASE,
+  last_read_row INTEGER NOT NULL, PRIMARY KEY(conversation_id,user_email)
+)`);
+const unreadConversationMessages=db.prepare(`SELECT COUNT(*) AS count FROM rental_messages m
+  WHERE conversation_id=? AND sender_email<>? COLLATE NOCASE AND m.rowid>COALESCE(
+    (SELECT last_read_row FROM rental_conversation_reads WHERE conversation_id=? AND user_email=?),0)`);
+const markConversationRead=db.prepare(`INSERT INTO rental_conversation_reads VALUES (?,?,
+  COALESCE((SELECT MAX(rowid) FROM rental_messages WHERE conversation_id=?),0))
+  ON CONFLICT(conversation_id,user_email) DO UPDATE SET last_read_row=excluded.last_read_row`);
 app.get('/api/conversations',requireRole('customer','supplier','admin'),(req,res)=>{
   try{
     const email=String(req.appUser.email||'').toLowerCase();
-    const conversations=listRentalConversationsForUser(email);
+    const conversations=listRentalConversationsForUser(email).map(row=>({
+      ...publicConversation(row,req.appUser),
+      unreadCount:unreadConversationMessages.get(row.conversationId,email,row.conversationId,email).count
+    }));
     // Show booking-specific starters in Messages even if neither party has
     // initiated a conversation yet. Limit results to the logged-in member.
     const supplierBookings=req.appUser.role==='supplier'
@@ -4441,7 +4506,7 @@ app.get('/api/conversations',requireRole('customer','supplier','admin'),(req,res
     const bookingCandidates=[...supplierBookings.map(b=>({...b,side:'supplier'})),
       ...customerBookings.map(b=>({...b,side:'customer'}))]
       .filter(b=>{
-        if(!b.bookingId||!b.listingId||seen.has(String(b.bookingId)))return false;
+        if(!paidConversationBooking(b)||!b.bookingId||!b.listingId||seen.has(String(b.bookingId)))return false;
         seen.add(String(b.bookingId));return true;
       })
       .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')))
@@ -4459,34 +4524,14 @@ app.get('/api/conversations',requireRole('customer','supplier','admin'),(req,res
 app.post('/api/conversations',requireRole('customer','supplier','admin'),simpleRateLimit({windowMs:60000,max:30,keyPrefix:'conversation-create'}),(req,res)=>{
   try{
     const listingId=String(req.body?.listingId||'');
-    // Historical confirmed bookings may reference listings without data_json.
-    // Always use the persisted owner record, not a publicly visible catalog requirement.
-    const listing=getFullRentalListing(listingId)||getRentalListing(listingId);
-    if(!listing)return res.status(404).json({error:'Listing not found'});
-    let customerEmail=null,supplierEmail=String(listing.ownerEmail||'').toLowerCase(),bookingId=req.body?.bookingId?String(req.body.bookingId):null;
-    const actorEmail=String(req.appUser.email||'').toLowerCase();
-    const actorOwnsListing=supplierEmail===actorEmail;
-    if(!bookingId&&!actorOwnsListing&&req.appUser.role!=='admin'&&!getPublicRentalListing(listingId))
-      return res.status(404).json({error:'Listing not found'});
-    if(req.appUser.role==='admin'){
-      customerEmail=String(req.body?.customerEmail||'').toLowerCase();
-    }else if(actorOwnsListing){
-      if(!bookingId)return res.status(400).json({error:'bookingId is required when messaging a renter about your own listing'});
-      const booking=getRentalBookingById(bookingId);if(!booking)return res.status(404).json({error:'Booking not found'});
-      customerEmail=booking.customerEmail;
-    }else{
-      // A general listing enquiry is allowed, but a booking-bound conversation
-      // must be initiated only by that booking's actual renter.
-      if(bookingId){
-        const renterBooking=getRentalBookingById(bookingId);
-        if(!renterBooking || String(renterBooking.customerEmail||'').toLowerCase()!==actorEmail)
-          return res.status(403).json({error:'Rezervacija nepriklauso šiai paskyrai.',code:'BOOKING_ACCESS_DENIED'});
-      }
-      customerEmail=req.appUser.email;
-    }
-    if(!customerEmail||!supplierEmail)return res.status(400).json({error:'Conversation participants are unavailable'});
-    if(bookingId){const b=getRentalBookingById(bookingId);if(!b||String(b.listingId)!==listingId)return res.status(400).json({error:'Booking does not match listing'});}
-    res.json({conversation:createOrGetRentalConversation({listingId,bookingId,customerEmail,supplierEmail})});
+    const bookingId=String(req.body?.bookingId||'');
+    const booking=bookingId&&getRentalBookingById(bookingId);
+    if(!paidConversationBooking(booking)||String(booking.listingId)!==listingId)return res.status(403).json(conversationPaymentRequired);
+    const customerEmail=booking.customerEmail;
+    const supplierEmail=getRentalListing(listingId)?.ownerEmail;
+    if(!canSendRentalMessage(req.appUser,{listingId,bookingId,customerEmail,supplierEmail}))return res.status(403).json(conversationPaymentRequired);
+    const conversation=createOrGetRentalConversation({listingId,bookingId,customerEmail,supplierEmail});
+    res.json({conversation:publicConversation(conversation,req.appUser)});
   }catch(err){res.status(400).json({error:err.message});}
 });
 app.get('/api/conversations/:conversationId/messages',requireRole('customer','supplier','admin'),(req,res)=>{
@@ -4494,7 +4539,14 @@ app.get('/api/conversations/:conversationId/messages',requireRole('customer','su
   if(!conversation)return res.status(404).json({error:'Conversation not found'});
   if(!conversationParticipant(req.appUser,conversation))return res.status(403).json({error:'Forbidden'});
   res.setHeader('Cache-Control','no-store, private');
-  res.json({conversation,messages:listRentalMessages(conversation.conversationId)});
+  const view=publicConversation(conversation,req.appUser);
+  const own=String(req.appUser.email||'').toLowerCase();
+  const messages=listRentalMessages(conversation.conversationId).map(({senderEmail,...message})=>({
+    ...message,senderEmail:senderEmail===own?own:null,
+    body:!view.canSend&&containsOffPlatformContact(message.body)?'Kontaktiniai duomenys paslėpti.':message.body
+  }));
+  if(req.appUser.role!=='admin')markConversationRead.run(conversation.conversationId,own,conversation.conversationId);
+  res.json({conversation:view,messages});
 });
 app.post('/api/conversations/:conversationId/messages',requireRole('customer','supplier','admin'),simpleRateLimit({windowMs:60000,max:60,keyPrefix:'message-create'}),(req,res)=>{
   try{
@@ -4502,9 +4554,7 @@ app.post('/api/conversations/:conversationId/messages',requireRole('customer','s
     if(!conversation)return res.status(404).json({error:'Conversation not found'});
     if(!conversationParticipant(req.appUser,conversation))return res.status(403).json({error:'Forbidden'});
     const body=String(req.body?.body||'').trim();
-    const booking=conversation.bookingId?getRentalBookingById(conversation.bookingId):null;
-    const contactAllowed=booking&&booking.paymentStatus==='paid'&&['confirmed','active','returned','completed'].includes(booking.status);
-    if(!contactAllowed&&containsOffPlatformContact(body))return res.status(400).json({error:'Contact details can be shared after the booking is confirmed',code:'CONTACT_DETAILS_BLOCKED'});
+    if(!canSendRentalMessage(req.appUser,conversation))return res.status(403).json(conversationPaymentRequired);
     const message=addRentalMessage({conversationId:conversation.conversationId,senderEmail:req.appUser.email,senderRole:req.appUser.role,body,clientMessageId:req.body?.clientMessageId??null});
     const recipient=String(req.appUser.email).toLowerCase()===String(conversation.customerEmail).toLowerCase()?conversation.supplierEmail:conversation.customerEmail;
     // The message is already persisted. A notification-store failure must not
@@ -4515,6 +4565,14 @@ app.post('/api/conversations/:conversationId/messages',requireRole('customer','s
       }catch(error){
         console.error(JSON.stringify({type:'message_notification_failure',code:String(error?.code||'NOTIFICATION_FAILED'),messageId:message.messageId}));
       }
+    }
+    if(recipient){
+      try{
+        enqueueTransactionalEmail({recipient,templateKey:'rental_message_received',
+          subject:'RentInOrbit – nauja žinutė',payload:{conversationId:conversation.conversationId},
+          dedupeKey:'rental-message:'+message.messageId});
+        kickListingEmailWorker();
+      }catch(error){console.error(JSON.stringify({type:'message_email_queue_failed',code:safeOperationalError(error)}));}
     }
     res.json({message});
   }catch(err){res.status(400).json({error:err.message,code:err.code||null});}
@@ -4681,6 +4739,8 @@ app.get('/api/admin/listing-reviews',requireRole('admin'),(req,res)=>{
 app.post('/api/admin/listings/:listingId/review',requireRole('admin'),(req,res)=>{
   const {revision=null,status}=req.body||{};
   const reason=String(req.body?.reason||'').trim();
+  if(status==='approved'&&req.body?.photosReviewed!==true)
+    return res.status(400).json({error:'Patikrinkite, ar nuotraukose nėra kontaktinių duomenų arba kvietimų tartis už platformos ribų.'});
   if(!['approved','rejected'].includes(status)||reason.length>1000||(status==='rejected'&&!reason))
     return res.status(400).json({error:'Atmetant būtina nurodyti priežastį (iki 1000 simbolių).'});
   try{
@@ -5073,7 +5133,7 @@ if(privateTestRequested()){
 }
 if(listingIntakeOnly){
   const intakeHtml=fs.readFileSync(path.join(__dirname,'index.html'),'utf8')
-    .replace('</head>', '<style>body.listing-intake-only #myBookingsBtn,body.listing-intake-only #messagesBtn,body.listing-intake-only #moreNotificationsBtn,body.listing-intake-only #v102NotificationBtn,body.listing-intake-only #supplierPaymentsBtn,body.listing-intake-only #supplierPaymentsPanel,body.listing-intake-only #supplierFinanceOverview,body.listing-intake-only #v128SupplierCockpit,body.listing-intake-only #v143SupplierCommand,body.listing-intake-only .kpi-grid,body.listing-intake-only .v104-revenue-panel,body.listing-intake-only #cartbar,body.listing-intake-only #checkoutModal,body.listing-intake-only #availabilityModal,body.listing-intake-only #customerBookingsSection,body.listing-intake-only #messagesModal,body.listing-intake-only #supplierNotificationSection,body.listing-intake-only #supplierAvailabilitySection,body.listing-intake-only .v93-ops,body.listing-intake-only .dashboard-panel:has(#bookingTableBody),body.listing-intake-only .profile-section:has(#accIban),body.listing-intake-only .availability-btn,body.listing-intake-only [data-availability-id],body.listing-intake-only #supplierOrderModal,body.listing-intake-only #returnBookingModal,body.listing-intake-only #moreSavedSearchesBtn,body.listing-intake-only #installAppBtn,body.listing-intake-only #v102NotificationPanel,body.listing-intake-only .addBtn{display:none!important}#listing-intake-notice{margin:0;padding:12px;text-align:center;background:#eef4f0;color:#173b32}</style></head>')
+    .replace('</head>', '<style>body.listing-intake-only #myBookingsBtn,body.listing-intake-only #messagesBtn,body.listing-intake-only #moreNotificationsBtn,body.listing-intake-only #v102NotificationBtn,body.listing-intake-only #supplierPaymentsBtn,body.listing-intake-only #supplierPaymentsPanel,body.listing-intake-only #supplierFinanceOverview,body.listing-intake-only #v128SupplierCockpit,body.listing-intake-only #v143SupplierCommand,body.listing-intake-only .kpi-grid,body.listing-intake-only .v104-revenue-panel,body.listing-intake-only #cartbar,body.listing-intake-only #customerBookingsSection,body.listing-intake-only #messagesModal,body.listing-intake-only #supplierNotificationSection,body.listing-intake-only #supplierAvailabilitySection,body.listing-intake-only .v93-ops,body.listing-intake-only .dashboard-panel:has(#bookingTableBody),body.listing-intake-only .profile-section:has(#accIban),body.listing-intake-only .availability-btn,body.listing-intake-only [data-availability-id],body.listing-intake-only #supplierOrderModal,body.listing-intake-only #returnBookingModal,body.listing-intake-only #moreSavedSearchesBtn,body.listing-intake-only #installAppBtn,body.listing-intake-only #v102NotificationPanel,body.listing-intake-only .addBtn{display:none!important}#listing-intake-notice{margin:0;padding:12px;text-align:center;background:#eef4f0;color:#173b32}</style></head>')
     .replace('<body class="theme-aurora">','<body class="theme-aurora listing-intake-only">'+(publicListingIntake?'':'<p id="listing-intake-notice" role="status" lang="lt">'+'RentInOrbit ruošiasi startui. Jau dabar galite susikurti nuomotojo paskyrą ir pateikti daiktų skelbimus. Rezervacijos ir mokėjimai dar neaktyvūs.</p>'));
   app.get(['/','/index.html'],(req,res)=>{
     res.set('Cache-Control','private, no-store').type('html').send(intakeHtml);

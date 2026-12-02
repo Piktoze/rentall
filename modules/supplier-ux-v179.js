@@ -137,9 +137,41 @@
       if(label)label.textContent=t('supplierOrders');
     }
   }
+  function updateAccountIdentity(){
+    const account=typeof currentServerUser==='undefined'?null:currentServerUser;
+    const nav=$('supplierAuthBtn'),drawer=$('supplierDrawerTitle');
+    if(!account){
+      nav?.querySelector('.rio-account-identity')?.remove();
+      if(drawer)drawer.textContent=t('account');
+      return;
+    }
+    const roles={
+      lt:['Administratorius','Nuomotojas ir nuomininkas','Nuomininkas'],
+      en:['Administrator','Supplier and renter','Renter'],
+      es:['Administrador','Arrendador e inquilino','Inquilino'],
+      de:['Administrator','Vermieter und Mieter','Mieter'],
+      ru:['Администратор','Арендодатель и арендатор','Арендатор']
+    };
+    const role=(roles[lang()]||roles.en)[account.role==='admin'?0:account.role==='supplier'?1:2];
+    const name=account.displayName||account.businessName||account.email;
+    for(const host of [nav,drawer]){
+      if(!host)continue;
+      const identity=document.createElement('span'),avatar=document.createElement('span'),lines=document.createElement('span');
+      identity.className='rio-account-identity';identity.setAttribute('data-i18n-skip','');
+      avatar.className='rio-account-avatar';avatar.textContent=name.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase();
+      for(const value of [name,account.email,role]){
+        const line=document.createElement('span');line.textContent=value;lines.append(line);
+      }
+      identity.append(avatar,lines);host.replaceChildren(identity);
+    }
+  }
+  document.addEventListener('rentinorbit:auth-ui-updated',()=>queueMicrotask(updateAccountIdentity));
+  document.addEventListener('rentinorbit:language-changed',()=>setTimeout(updateAccountIdentity,0));
+
   function openExistingDrawer(){
     const drawer=$('supplierActionDrawer');if(!drawer)return;
     configureAccountDrawer();
+    updateAccountIdentity();
     drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');document.body.classList.add('supplier-drawer-open');
   }
 

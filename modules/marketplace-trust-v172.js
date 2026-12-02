@@ -39,15 +39,18 @@
     try{
       const data=await call('/api/conversations');
       const rows=data.conversations||[];
+      const unread=rows.reduce((total,row)=>total+Number(row.unreadCount||0),0);
+      const badge=$('rioMessageUnread');
+      if(badge){badge.textContent=String(unread);badge.hidden=!unread;}
       const existingBookingIds=new Set(rows.filter(c=>c.bookingId).map(c=>String(c.bookingId)));
       const candidates=(data.bookingCandidates||[]).filter(b=>!existingBookingIds.has(String(b.bookingId)));
       list.innerHTML=rows.map(c=>{
         const counterpart=String(user.email||'').toLowerCase()===String(c.customerEmail||'').toLowerCase()?c.supplierEmail:c.customerEmail;
-        return `<button type="button" class="conversation-row ${String(c.conversationId)===String(selectId||activeConversationId)?'active':''}" data-conversation-id="${esc(c.conversationId)}"><b>${esc(c.listingTitle||tr('Rental'))}</b><span>${esc(counterpart||tr('RentInOrbit user'))}</span><small>${esc(c.lastMessage||tr('No messages yet'))}</small></button>`;
+        return `<button type="button" class="conversation-row ${String(c.conversationId)===String(selectId||activeConversationId)?'active':''}" data-conversation-id="${esc(c.conversationId)}"><b>${esc(c.listingTitle||tr('Rental'))}</b><span>${esc(counterpart||tr('RentInOrbit user'))}</span><small>${esc(c.lastMessage||tr('No messages yet'))}${c.unreadCount?' · '+Number(c.unreadCount):''}</small></button>`;
       }).join('')+candidates.map(b=>
         `<button type="button" class="conversation-row" data-start-booking-chat="${esc(b.bookingId)}" data-listing-id="${esc(b.listingId)}"><b>${esc(b.title)}</b><span>${esc(b.counterparty)}</span><small>${esc(b.side==='supplier'?'Rašyti nuomininkui':'Rašyti nuomotojui')} · ${esc(b.bookingId)}</small></button>`
       ).join('')+(!rows.length&&!candidates.length
-        ?`<p class="muted">${esc(tr('No conversations yet. Open a listing and choose “Message supplier”.'))}</p>`:'');
+        ?`<p class="muted">${esc(tr('No conversations yet.'))}</p>`:'');
       list.querySelectorAll('[data-conversation-id]').forEach(btn=>btn.addEventListener('click',()=>openConversation(btn.dataset.conversationId)));
       list.querySelectorAll('[data-start-booking-chat]').forEach(btn=>btn.addEventListener('click',()=>{
         startConversation(btn.dataset.listingId,btn.dataset.startBookingChat);
@@ -77,13 +80,14 @@
         const mine=String(m.senderEmail||'').toLowerCase()===String(user?.email||'').toLowerCase();
         return `<div class="message-bubble ${mine?'mine':'theirs'}"><small>${mine?esc(tr('You')):esc(tr(m.senderRole==='supplier'?'Supplier':'Renter'))} · ${esc(new Date(m.createdAt).toLocaleString())}</small><p>${esc(m.body)}</p></div>`;
       }).join(''):`<p class="muted">${esc(tr('No messages yet. Ask about the item, pickup or booking details.'))}</p>`;
-      form.hidden=false;
+      form.hidden=!data.conversation?.canSend;
       messageList.scrollTop=messageList.scrollHeight;
       if(reloadList)loadConversations(conversationId).catch(()=>{});
     }catch(err){messageList.innerHTML=`<p class="muted">${esc(err.message)}</p>`;form.hidden=true;}
   }
 
-  async function startConversation(listingId,bookingId=null){
+  async function startConversation(listingId,bookingId){
+    if(!bookingId)return;
     const user=await getUser(true);
     if(!user){
       toast('Log in or create a renter account to message a supplier.','error');
@@ -101,10 +105,20 @@
 
   async function openMessages(){
     openModal('messagesModal');
-    await loadConversations();
+    await loadConversations(new URLSearchParams(location.search).get('conversation')||undefined);
   }
   window.RentInOrbitMessages={open:openMessages,close:()=>closeModal('messagesModal'),reload:loadConversations};
   $('messagesBtn')?.addEventListener('click',openMessages);
+  const linked=new URLSearchParams(location.search).has('conversation');
+  let openedLink=false;
+  async function refreshInbox(){
+    if(!await getUser(true)){$('rioMessageUnread')?.setAttribute('hidden','');return;}
+    if(linked&&!openedLink){openedLink=true;await openMessages();return;}
+    await loadConversations();
+  }
+  document.addEventListener('rentinorbit:auth-ui-updated',()=>refreshInbox().catch(()=>{}));
+  if(linked)setTimeout(async()=>{if(await getUser(true))await refreshInbox();else $('supplierAuthBtn')?.click();},400);
+
   $('closeMessagesModal')?.addEventListener('click',()=>closeModal('messagesModal'));
   $('messageForm')?.addEventListener('submit',async e=>{
     e.preventDefault();
@@ -163,9 +177,8 @@
       const rc=Number(reputation.reviewCount||0);
       const rating=reputation.averageRating?`★ ${Number(reputation.averageRating).toFixed(1)} · ${rc} ${tr(rc===1?'verified rental':'verified rentals')}`:tr('New supplier on RentInOrbit');
       const url=`/listing/${encodeURIComponent(listingId)}/${slug(listing?.title)}`;
-      panel.innerHTML=`<div><small>${esc(tr("Supplier reputation"))}</small><strong>${esc(rating)}</strong><span>${esc(tr("Reviews come from completed rentals."))}</span></div><div class="v172-trust-actions"><button type="button" class="secondary" id="v172MessageSupplier">${esc(tr("Message supplier"))}</button><a class="secondary" href="${esc(url)}">${esc(tr("Share listing"))}</a></div>`;
+      panel.innerHTML=`<div><small>${esc(tr("Supplier reputation"))}</small><strong>${esc(rating)}</strong><span>${esc(tr("Reviews come from completed rentals."))}</span></div><div class="v172-trust-actions"><a class="secondary" href="${esc(url)}">${esc(tr("Share listing"))}</a></div>`;
       const main=root.querySelector('.v92-listing-main')||root;main.appendChild(panel);
-      panel.querySelector('#v172MessageSupplier')?.addEventListener('click',()=>startConversation(listingId));
     };
   }
 
@@ -184,7 +197,7 @@
       card.innerHTML=`<h3>${esc(tr('Renter trust'))}</h3><div class="supplier-order-grid"><div><span>${esc(tr('Renter rating'))}</span><b>${avg?`★ ${Number(avg).toFixed(1)} · ${count} ${tr(count===1?'review':'reviews')}`:tr('New renter')}</b></div><div><span>${esc(tr('Rental agreement'))}</span><b>${agreement?.supplierAcceptedAt?tr('Accepted by both sides'):agreement?.customerAcceptedAt?tr('Renter accepted · supplier pending'):tr('Pending')}</b></div></div>`;
       summary.appendChild(card);
       const controls=document.createElement('div');controls.className='v172-supplier-trust-actions';
-      controls.innerHTML=`<button class="secondary" type="button" data-v172-supplier-message>${esc(tr('Messages'))}</button><button class="secondary" type="button" data-v172-supplier-agreement>${esc(tr('View agreement'))}</button>${['returned','completed'].includes(booking.status)?'<button class="secondary v172-rate-renter" type="button" data-id="'+esc(bookingId)+'">'+esc(tr('Rate renter'))+'</button>':''}`;
+      controls.innerHTML=`${booking.paymentStatus==='paid'&&['confirmed','active','returned','completed'].includes(booking.status)?`<button class="secondary" type="button" data-v172-supplier-message>${esc(tr('Messages'))}</button>`:''}<button class="secondary" type="button" data-v172-supplier-agreement>${esc(tr('View agreement'))}</button>${['returned','completed'].includes(booking.status)?'<button class="secondary v172-rate-renter" type="button" data-id="'+esc(bookingId)+'">'+esc(tr('Rate renter'))+'</button>':''}`;
       actions.appendChild(controls);
       if(booking.status==='returned')window.RentInOrbitReturnCompletion?.attach(controls,bookingId);
       controls.querySelector('[data-v172-supplier-message]')?.addEventListener('click',()=>startConversation(booking.listingId,bookingId));

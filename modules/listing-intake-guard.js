@@ -1,6 +1,7 @@
 // Inactive until explicitly wired and enabled. No storage or provider side effects.
 const routes = {
  GET: [
+  /^\/rentals\/(?:availability|calendar)$/,
   /^\/(?:config|runtime-config|health|listings|auth\/me|supplier\/(?:account-risk-terms|account-risk-status|listing-risk-terms|listings|trader-status|trader-profile)|admin\/(?:listing-reviews|trader-reviews))$/,
   /^\/admin\/contract-withdrawals\/[a-f0-9-]{36}$/,
   /^\/listings\/[^/]+\/(?:trader-disclosure|reputation)$/

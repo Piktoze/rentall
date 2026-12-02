@@ -587,7 +587,7 @@ try{
  const reviewPath='/api/admin/listings/'+listingBase.id+'/review';
  const pendingReview=async()=> (await api('/api/admin/listing-reviews',{cookie:adminCookie})).body.listings.find(x=>x.listingId===listingBase.id);
  const decide=(revision,statusValue,reason,cookie=adminCookie)=>api(reviewPath,{
-   method:'POST',cookie,data:{revision,status:statusValue,reason}});
+   method:'POST',cookie,data:{revision,status:statusValue,reason,photosReviewed:true}});
  assert.equal(published.body.listing.reviewStatus,'pending_review');
  const pending=await pendingReview();
  assert.equal(pending.listing.photos.length,2);
@@ -1123,7 +1123,7 @@ try{
  const forgedConversation=await api('/api/conversations',{method:'POST',cookie:outsiderCookie,
    data:{listingId:'api-e2e-listing',bookingId:id}});
  status(forgedConversation,403,'Unrelated account cannot create a booking-bound conversation');
- assert.equal(forgedConversation.body.code,'BOOKING_ACCESS_DENIED');
+ assert.equal(forgedConversation.body.code,'PAID_BOOKING_REQUIRED');
  // Supplier can discover an existing booking in Messages before a conversation exists.
  const supplierChats=await api('/api/conversations',{cookie:supplierCookie});
  status(supplierChats,200,'Supplier booking chat candidates');

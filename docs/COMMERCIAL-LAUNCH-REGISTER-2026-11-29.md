@@ -212,3 +212,10 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - Pirmajam mokamam ciklui po Connect parengties dar reikia patvirtintų dalyvių, skelbimo, datos ir sumos, serverio apribojimo būtent šiai rezervacijai ir faktinio pasirašyto Stripe apdorojimo. Bendras finansų jungiklis neįjungtas. Tikslinės naujo piloto prieigos patikros praėjo be Stripe užklausų.
 
 - Pilotinis kodas įdiegtas: `7cdf9d1`, Railway `b83d889b-74b3-4067-8610-b05f3e7ca561` SUCCESS. Anoniminis `/api/config` pasiekiamas, `publicConnectPilot=false`, `paymentProvider=none`, rezervacijos POST 403. Rakto ir patvirtinto naudotojo ID dar nėra; banko registracija neaktyvuota.
+
+### Viešos svetainės funkcijų pataisos (2026-12-02)
+
+- Viešame skelbimų režime leidžiamos tik skaitomos prieinamumo ir kalendoriaus užklausos. Rezervacijų kūrimo ir mokėjimų vartai palikti uždaryti. Datų parinkiklis atidaromas virš skelbimo peržiūros.
+- Pokalbių kūrimas ir žinučių siuntimas tik serverio patvirtintos apmokėtos rezervacijos šalims. Esami nesusieti pokalbiai išsaugoti skaitymui, kontaktai atpažintuose tekstuose slepiami. Naujos žinutės laiško deduplikacijos raktas grindžiamas žinutės ID. Nuotraukų kontaktų ir QR kodų patikra atliekama administratoriaus moderavimo metu.
+- Paskyros antraštėje naudojami sesijos naudotojo duomenys. Pradiniame kataloge lieka „Visi miestai“ ir naujausių patvirtintų skelbimų tvarka. Kortelės rodomos po 24.
+- Istorinių sutarčių ir tikrų skelbimų duomenys nekeisti. STARTER 15 %, 0 €/mėn. ir LIVE finansinės nuostatos nepakeistos. Tikro laiškų pristatymo bei pirmojo komercinio ciklo įrodymas dar nepateiktas.

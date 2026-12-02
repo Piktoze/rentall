@@ -2047,7 +2047,7 @@ renderReview = function(){
     <div class="review-row"><span>Rental</span><b>${money(price.rental)}</b></div>
     <div class="review-row"><span>Delivery</span><b>${price.deliveryRule.eligible ? money(price.delivery) : 'Not available'}</b></div>
     <div class="review-row total"><span>Total</span><b>${money(price.total)}</b></div>
-    <div class="review-row"><span>Cancellation policy</span><b>${escapeHtml(cancellationPolicyText((activeCheckoutListing || inferCheckoutListing())?.cancellationPolicy || 'moderate'))}</b></div>`;
+    <div class="review-row"><span>Cancellation policy</span><b>${escapeHtml(cancellationPolicyText((activeCheckoutListing || inferCheckoutListing())?.cancellationPolicy || 'full-before-start'))}</b></div>`;
   document.getElementById('reviewCard').innerHTML=html;
 };
 
@@ -3526,7 +3526,7 @@ function rioTraderDisclosureText(record){
 function rioTraderNoticeMarkup(record){
  const info=rioTraderDisclosureText(record),identity=record?.publicIdentity||record?.supplierPublicIdentity;
  return '<strong>'+escapeHtml(info.title)+'</strong> — '+escapeHtml(info.explanation)+
-  (identity?.legalName?'<p>Patikrintas tiekėjas: '+escapeHtml(identity.legalName)+'</p>':'');
+  (identity?.legalName?'<p>Patikrintas nuomotojas: '+escapeHtml(identity.legalName)+'</p>':'');
 }
 let rioCheckoutDisclosureKey='',rioCheckoutDisclosureListing='';
 async function rioRefreshCheckoutTraderDisclosure(){
@@ -3562,7 +3562,13 @@ async function openListingDetail(listingId){
   const location=[listing.city,listing.country].filter(Boolean).join(', ');
   const fulfillment=[listing.pickupEnabled!==false?uiText('Pickup'):null,listing.deliveryEnabled?uiText('Delivery'):null].filter(Boolean);
   const quantity=Math.max(1,Number(ctx.qty||1)),dateReady=Boolean(ctx.from&&ctx.to);
-  const dateLabel=dateReady?`${escapeHtml(ctx.from)} → ${escapeHtml(ctx.to)}`:'Choose rental dates';
+  const detailLanguage=window.RentInOrbitI18n?.getLanguage()||document.documentElement.lang;
+  const chooseRentalDates={lt:'Pasirinkite nuomos datas',en:'Choose rental dates',es:'Elige las fechas de alquiler',de:'Mietzeitraum auswählen',ru:'Выберите даты аренды'};
+  const detailPrice=detailLanguage==='lt'
+    ?new Intl.NumberFormat('lt-LT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(listing.priceDay||0))+' €'
+    :'€'+Number(listing.priceDay||0).toFixed(2);
+  const detailPhoto=safeImageUrl(listing.coverPhoto||listing.photos?.[0]);
+  const dateLabel=dateReady?`${escapeHtml(ctx.from)} → ${escapeHtml(ctx.to)}`:escapeHtml(chooseRentalDates[detailLanguage]||chooseRentalDates.en);
   const supplierName=listing.ownerName||listing.company||'RentInOrbit supplier';
   const supplierVerified=authoritativeTrader?.verified===true;
   const responseLabel=listing.bookingMode==='instant'?uiText('Instant Book'):`${uiText('Usually responds within')} ${Number(listing.supplierResponseHours||4)} ${uiText('active hours')}`;
@@ -3570,7 +3576,7 @@ async function openListingDetail(listingId){
   document.getElementById('listingDetailContent').innerHTML=`
     <div class="v92-listing-layout">
       <div class="v92-listing-main">
-        <div class="v92-photo-stage" aria-label="${escapeHtml(listing.title)}"><div class="v92-photo-icon">${listing.category==='Photo & video'?'📷':listing.category==='Furniture'?'🪑':listing.category==='Tools & equipment'?'🛠️':listing.category==='Transport'?'🚲':'📦'}</div><span class="v92-availability-pill">● ${escapeHtml(uiText('Live availability'))}</span></div>
+        ${detailPhoto?`<div class="v92-photo-stage"><img src="${detailPhoto}" alt="${escapeHtml(listing.title)}" style="width:100%;height:100%;object-fit:contain"></div>`:''}
         <div class="eyebrow">${escapeHtml(listing.category||'Rental item')}</div>
         <h2>${escapeHtml(listing.title)}</h2>
         <div class="v92-listing-subline"><b>${rating?`★ ${Number(rating).toFixed(1)} · ${reviewCount} review${reviewCount===1?'':'s'}`:uiText('New listing')}</b><span>•</span><span>${escapeHtml(location||'Location shown after booking')}</span></div>
@@ -3581,7 +3587,7 @@ async function openListingDetail(listingId){
         <section class="v92-reviews"><div class="v92-section-head"><h3>${escapeHtml(uiText('Reviews'))}</h3><span>${rating?`★ ${Number(rating).toFixed(1)}`:uiText('Not rated yet')}</span></div><div class="listing-review-list">${reviewData.reviews?.length?reviewData.reviews.slice(0,4).map(r=>`<div class="listing-review"><b>${'★'.repeat(Math.max(0,Math.min(5,Number(r.rating)||0)))} · ${escapeHtml(r.customerName||'Customer')}</b><p>${escapeHtml(r.comment||'')}</p></div>`).join(''):`<p class="muted">${escapeHtml(uiText('No reviews yet. Be the first renter to review this item.'))}</p>`}</div></section>
       </div>
       <aside class="v92-booking-card" aria-label="Booking summary">
-        <div class="v92-price"><b>€${Number(listing.priceDay||0).toFixed(2)}</b><span> / ${escapeHtml(uiText('day'))}</span></div>${listing.priceWeek?`<p class="v92-weekly">Weekly rate €${Number(listing.priceWeek).toFixed(2)}</p>`:''}
+        <div class="v92-price"><b>${escapeHtml(detailPrice)}</b><span> / ${escapeHtml(detailLanguage==='lt'?'para':uiText('day'))}</span></div>${listing.priceWeek?`<p class="v92-weekly">Weekly rate €${Number(listing.priceWeek).toFixed(2)}</p>`:''}
         <button class="v92-selection" id="detailAvailabilityBtn" type="button"><span><small>${escapeHtml(uiText('DATES'))}</small><b>${dateLabel}</b></span><span>›</span></button>
         <div class="v92-selection v92-static"><span><small>${escapeHtml(uiText('QUANTITY'))}</small><b>${quantity}</b></span></div>
         <div class="v92-estimate"><span>${dateReady?uiText('Estimated rental total'):uiText('Estimated from current search')}</span><b>€${Number(preview.total||0).toFixed(2)}</b></div>
@@ -3589,7 +3595,7 @@ async function openListingDetail(listingId){
         <p class="v92-nocharge">${escapeHtml(uiText('You won’t be charged yet.'))}</p><div class="v92-safe-note">${escapeHtml(uiText('🔒 Secure booking · Supplier confirmation · Cancellation policy shown before payment'))}</div>
       </aside>
     </div>`;
-  const proceed=()=>{const modal=document.getElementById('listingDetailModal');modal.classList.remove('open');modal.setAttribute('aria-hidden','true');openAvailabilityCalendar(listing.id)};
+  const proceed=()=>openAvailabilityCalendar(listing.id);
   document.getElementById('detailAvailabilityBtn')?.addEventListener('click',proceed);document.getElementById('detailRentBtn')?.addEventListener('click',proceed);
   const modal=document.getElementById('listingDetailModal');modal.classList.add('open');modal.setAttribute('aria-hidden','false');setTimeout(()=>document.getElementById('detailRentBtn')?.focus(),0);
 }
@@ -3612,7 +3618,7 @@ renderUniversalListings=function(items=loadUniversalListings()){
 
     const policy=document.createElement('div');
     policy.className='price-preview-note';
-    policy.textContent=cancellationPolicyText(listing.cancellationPolicy||'moderate');
+    policy.textContent=cancellationPolicyText(listing.cancellationPolicy||'full-before-start');
     card.appendChild(policy);
   });
 };
@@ -3963,6 +3969,12 @@ async function loadAdminListingReviewQueue(){
     copy.append(elem('h5',description),elem('p',listing.description||unknown));
     const actions=elem('div',null,'rio-review-actions');
     const accept=button(approve,'rio-review-approve'), decline=button(reject,'rio-review-reject');
+    const photoCheck=Object.assign(elem('input'),{type:'checkbox'});
+    const photoLabel=elem('label');
+    const photoText={lt:'Peržiūrėjau nuotraukas. Jose nėra kontaktų ar kvietimo tartis už platformos ribų.',en:'I checked the photos for contact details and off-platform requests.',es:'He revisado las fotos para descartar datos de contacto y acuerdos fuera de la plataforma.',de:'Ich habe die Fotos auf Kontaktdaten und Aufforderungen zur Umgehung der Plattform geprüft.',ru:'Я проверил фотографии на наличие контактов и предложений договориться вне платформы.'};
+    photoLabel.append(photoCheck,document.createTextNode(' '+(photoText[lang]||photoText.en)));
+    accept.disabled=true;
+    photoCheck.addEventListener('change',()=>{accept.disabled=!photoCheck.checked;});
     actions.append(accept,decline);
     const rejection=elem('form',null,'rio-review-rejection');
     rejection.hidden=true;
@@ -3981,11 +3993,12 @@ async function loadAdminListingReviewQueue(){
       controls.forEach(control=>control.disabled=true);
       try{
         await apiJson('/api/admin/listings/'+encodeURIComponent(listingId)+'/review',{
-          method:'POST',body:JSON.stringify({revision,status,reason:status==='rejected'?reason.value.trim():''})
+          method:'POST',body:JSON.stringify({revision,status,photosReviewed:photoCheck.checked,reason:status==='rejected'?reason.value.trim():''})
         });
       }catch(error){
         result.textContent=error.message||failed;
         controls.forEach(control=>control.disabled=false);
+        accept.disabled=!photoCheck.checked;
         return;
       }
       card.remove();
@@ -4000,7 +4013,7 @@ async function loadAdminListingReviewQueue(){
       if(!reason.value.trim()){reason.setCustomValidity(reasonLabel);reason.reportValidity();return;}
       decide('rejected');
     });
-    card.append(facts,copy,actions,rejection,result);
+    card.append(facts,copy,photoLabel,actions,rejection,result);
     queue.append(card);
     if(requested===listingId){
       card.classList.add('rio-review-target');
@@ -5489,6 +5502,8 @@ function uiText(key,vars){
   return window.RentInOrbitI18n?.t?.(key,vars)||key;
 }
 
+const listingRenderPageSize=24;
+let listingRenderLimit=listingRenderPageSize, renderedListingKey='';
 // Final sanitized listing renderer.
 renderUniversalListings=function(items=loadUniversalListings()){
   const grid=document.getElementById('listingPreviewGrid');
@@ -5496,6 +5511,17 @@ renderUniversalListings=function(items=loadUniversalListings()){
   const ctx=getCurrentSearchContext();
   const cleanItems=purgeLegacyDemoListings(items);
 
+  const key=cleanItems.map(item=>item.id).join('|');
+  if(key!==renderedListingKey){renderedListingKey=key;listingRenderLimit=listingRenderPageSize;}
+  document.getElementById('rioLoadMoreListings')?.remove();
+  if(cleanItems.length>listingRenderLimit){
+    const labels={lt:'Rodyti daugiau skelbimų',en:'Show more listings',es:'Mostrar más anuncios',de:'Mehr Anzeigen anzeigen',ru:'Показать ещё объявления'};
+    const more=document.createElement('button');
+    more.id='rioLoadMoreListings';more.className='secondary';more.type='button';
+    more.textContent=labels[window.RentInOrbitI18n?.getLanguage()]||labels.en;
+    more.addEventListener('click',()=>{listingRenderLimit+=listingRenderPageSize;renderUniversalListings(items);});
+    grid.after(more);
+  }
   if(!cleanItems.length){
     const template=document.getElementById('listingEmptyStateTemplate');
     grid.innerHTML=template?.innerHTML||`<div class="empty-state"><h3>${escapeHtml(uiText('No rentals found'))}</h3><p>${escapeHtml(uiText('Try a larger radius, different dates, or another category.'))}</p></div>`;
@@ -5503,7 +5529,7 @@ renderUniversalListings=function(items=loadUniversalListings()){
     return;
   }
 
-  grid.innerHTML=cleanItems.map(l=>{
+  grid.innerHTML=cleanItems.slice(0,listingRenderLimit).map(l=>{
     const preview=calculateListingPreview(l,ctx);
     const zones=normalizeDeliveryZones(l.deliveryZones);
     const cover=safeImageUrl(l.coverPhoto||l.photos?.[0]);
@@ -5549,7 +5575,7 @@ renderUniversalListings=function(items=loadUniversalListings()){
 
         <button class="secondary detail-btn" type="button" data-detail-id="${escapeHtml(l.id)}">${escapeHtml(uiText('View details'))}</button>
         <button class="secondary availability-btn" type="button" data-availability-id="${escapeHtml(l.id)}">${escapeHtml(uiText('View availability'))}</button>
-        <div class="price-preview-note">${escapeHtml(cancellationPolicyText(l.cancellationPolicy||'moderate'))}</div>
+        <div class="price-preview-note">${escapeHtml(cancellationPolicyText(l.cancellationPolicy||'full-before-start'))}</div>
       </div>`;
   }).join('');
 
@@ -6149,7 +6175,7 @@ async function loadUnifiedCustomerBookings(){
         !['cancelled','declined','expired'].includes(bookingStatus) &&
         !b.stripeRefundId && !(Number(b.refundAmount||0)>0)?
           `<a class="secondary" href="/api/rentals/bookings/${encodeURIComponent(b.bookingId)}/transaction-confirmation.pdf" target="_blank" rel="noopener">Nuomos sandorio patvirtinimas (PDF)</a>`:''}
-        ${currentServerUser?`<button class="secondary v172-booking-message" data-id="${escapeHtml(b.bookingId)}" data-listing-id="${escapeHtml(b.listingId||'')}">${escapeHtml(uiText('Messages'))}</button>`:''}
+        ${currentServerUser&&b.paymentStatus==='paid'&&['confirmed','active','returned','completed'].includes(b.status)?`<button class="secondary v172-booking-message" data-id="${escapeHtml(b.bookingId)}" data-listing-id="${escapeHtml(b.listingId||'')}">${escapeHtml(uiText('Messages'))}</button>`:''}
         ${canDispute?`<button class="secondary v89-open-dispute" data-id="${escapeHtml(b.bookingId)}">${escapeHtml(uiText('Report a problem'))}</button>`:''}
         ${currentServerUser && !guestAccess?.revoked?`<button class="secondary v88-revoke-guest" data-id="${escapeHtml(b.bookingId)}">${escapeHtml(uiText('Revoke guest link'))}</button>`:''}
         ${currentServerUser && guestAccess?.revoked?`<span class="muted">${escapeHtml(uiText('Guest link revoked'))}</span>`:''}
