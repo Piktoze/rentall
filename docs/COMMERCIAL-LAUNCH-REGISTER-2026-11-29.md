@@ -248,3 +248,5 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 
 - Stripe specialistas Tyler pateikė bylos numerį `sco_VjjBfPbB3F8UmK`. LIVE teisių kombinacija dar tikrinama.
 - GitHub `aaeed58`, Railway `a9c35abb-a017-4d93-90e4-5c9f2b674ad5` SUCCESS. Esamas administratoriaus užstato nuskaitymo kelias tikrina Stripe kortelės `capture_before`. Izoliuotame valdiklio bandyme, kai terminas nežinomas ar pasibaigęs, Stripe nuskaitymas nekviečiamas. Galiojančios autorizacijos atvejis išlaikytas. SCT užstato gyvavimo ciklas, realūs Stripe TEST bandymai ir ankstesnės priėmimo patikros dar atviri.
+
+- Stripe byloje `sco_VjjBfPbB3F8UmK` Tyler patvirtino perdavimą specializuotai komandai ir atsakymą el. paštu po peržiūros. Prijungtame pašte atsakymo pagal bylos numerį nerasta. Stripe jungtyje prieinama tik LIVE platforma; šio etapo faktiniai Stripe Sandbox užstato bandymai neatlikti. Komercinė SCT vykdyklė tebetaiko rezervacijų su užstatu blokavimą.
