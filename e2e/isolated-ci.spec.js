@@ -34,7 +34,8 @@ test.describe('Isolated CI real-browser safety gate',()=>{
     expect(listing.title).toBe('CI Drill Test Rental');
     expect(Number(listing.priceDay)).toBe(100);
     expect(Number(listing.quantity)).toBe(2);
-    expect(listing.lifecycleStatus).toBe('active');
+    // Inclusion proves public eligibility; lifecycle state is private.
+    expect(listing).not.toHaveProperty('lifecycleStatus');
   });
 
   test('public static delivery excludes server code and deployment files',async({request})=>{
