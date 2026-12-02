@@ -3066,6 +3066,10 @@ app.post('/api/payments/deposit-intent', simpleRateLimit({windowMs:60000,max:12,
     const accountOwner=!!(user?.email&&String(user.email).toLowerCase()===String(booking.customerEmail||'').toLowerCase());
     const guestOwner=!user&&!!verifyBookingPaymentToken(bookingId,accessToken);
     if(!accountOwner&&!guestOwner)return res.status(403).json({error:'Booking access denied'});
+    if(commercialSandbox&&commercialRuntime?.depositTestEnabled&&commercialRuntime.owned(bookingId)){
+      res.set('Cache-Control','private, no-store');
+      return res.json(await commercialRuntime.authorizeDeposit(bookingId));
+    }
     const sctGuard=assessLegacyDirectChargeOperation(db,bookingId);
     if(sctGuard.blocked)return res.status(409).json({code:sctGuard.blocked,error:'SCT deposit requires separate authorization'});
     if(hasStripeRentalDisputeHold(db,bookingId))
@@ -3504,7 +3508,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
     const bookingId = `RB-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
     if(sctRuntime){
       if(!authenticatedUser) return res.status(401).json({error:'SCT requires an authenticated renter'});
-      if(authoritativePrice.securityDeposit!==0)return res.status(409).json({code:'SCT_TEST_DEPOSIT_REQUIRES_SEPARATE_FLOW'});
+      if(authoritativePrice.securityDeposit!==0&&!(commercialSandbox&&commercialRuntime?.depositTestEnabled))return res.status(409).json({code:'SCT_TEST_DEPOSIT_REQUIRES_SEPARATE_FLOW'});
       sctRuntime.newBookingRecipient(listingForBooking.ownerEmail);
     }
     const commercialFullRefund=Boolean(commercialRuntime)&&!(process.env.NODE_ENV==='test'&&process.env.COMMERCIAL_CANCELLATION_REHEARSAL==='true');
@@ -4292,12 +4296,18 @@ app.post('/api/rentals/bookings/:bookingId/transfer-code',
   }
 });
 app.post('/api/rentals/bookings/:bookingId/transfer-confirm',
-  requireRole('supplier'),simpleRateLimit({windowMs:60000,max:10,keyPrefix:'transfer-confirm'}),(req,res)=>{
+  requireRole('supplier'),simpleRateLimit({windowMs:60000,max:10,keyPrefix:'transfer-confirm'}),async (req,res)=>{
   const id=req.params.bookingId;
   if(!canSupplierManageBooking(req.appUser,id))return res.status(403).json({error:'Rezervacija nepriklauso šiam nuomotojui.'});
   if(req.body?.purpose==='return')
     return res.status(409).json({error:'Grąžinimą nuomotojas patvirtina be kodo.',code:'RETURN_PIN_NOT_REQUIRED'});
   try{
+    const currentBooking=getRentalBookingById(id);
+    if(req.body?.purpose==='pickup'&&commercialRuntime?.owned(id)&&Number(currentBooking?.securityDepositAmount)>0){
+      if(!currentBooking.securityDepositPaymentIntentId)return res.status(409).json({code:'SCT_DEPOSIT_HANDOVER_BLOCKED'});
+      const authorization=await commercialRuntime.authorizeDeposit(id);
+      if(authorization.depositStatus!=='authorized')return res.status(409).json({code:'SCT_DEPOSIT_HANDOVER_BLOCKED'});
+    }
     const result=verifyAndConsumeRentalTransferCode(id,req.body?.purpose,req.body?.code,{
       returnCondition:req.body?.returnCondition,returnNotes:req.body?.returnNotes
     });
@@ -4849,6 +4859,7 @@ app.post('/api/admin/bookings/:bookingId/deposit/release', requireRole('admin'),
   try{
     const booking=getRentalBookingById(req.params.bookingId);
     if(!booking)return res.status(404).json({error:'Booking not found'});
+    if(commercialRuntime?.owned(booking.bookingId))return res.status(409).json({code:'SCT_DEPOSIT_SETTLEMENT_NOT_ENABLED'});
     if(hasStripeRentalDisputeHold(db,booking.bookingId))
       return res.status(409).json({code:'STRIPE_DISPUTE_RECONCILIATION_REQUIRED'});
     if(booking.securityDepositStatus!=='release_pending')return res.status(409).json({error:'Deposit is not pending release'});
@@ -4882,6 +4893,7 @@ app.post('/api/admin/bookings/:bookingId/deposit/capture', requireRole('admin'),
   try{
     const booking=getRentalBookingById(req.params.bookingId);
     if(!booking)return res.status(404).json({error:'Booking not found'});
+    if(commercialRuntime?.owned(booking.bookingId))return res.status(409).json({code:'SCT_DEPOSIT_SETTLEMENT_NOT_ENABLED'});
     if(hasStripeRentalDisputeHold(db,booking.bookingId))
       return res.status(409).json({code:'STRIPE_DISPUTE_RECONCILIATION_REQUIRED'});
     if(booking.securityDepositStatus!=='claim_pending')return res.status(409).json({error:'Deposit claim is not pending review'});
