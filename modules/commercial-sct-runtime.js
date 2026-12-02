@@ -186,7 +186,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
   return {paymentIntentId:intent.id,clientSecret:intent.client_secret,amount:amount/100,currency:'eur',status:intent.status,depositStatus:authorized?'authorized':'authorization_pending'};
  }
- async function releaseDeposit(id){
+ async function releaseDeposit(id,{reconcileOnly=false}={}){
   if(!depositTestEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const bound=binding(id), booking=row(id), intentId=booking.security_deposit_payment_intent_id;
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
@@ -202,6 +202,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   };
   let intent=verify(await stripe.paymentIntents.retrieve(intentId));
   if(intent.status!=='canceled'){
+   if(reconcileOnly)fail('SCT_DEPOSIT_RELEASE_UNVERIFIED');
    if(!eligible()||!['requires_capture','requires_payment_method','requires_confirmation','requires_action'].includes(intent.status))
     fail('SCT_DEPOSIT_RELEASE_NOT_READY');
    await stripe.paymentIntents.cancel(intentId,{}, {idempotencyKey:`booking:${id}:sct-security-deposit-release:v1`});
