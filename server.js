@@ -4895,9 +4895,12 @@ app.post('/api/admin/bookings/:bookingId/deposit/capture', requireRole('admin'),
     const listing=getRentalListing(booking.listingId);
     const connection=getDirectMerchantConnectionByEmail(db,listing?.ownerEmail);
     if(!connection?.stripeAccountId)return res.status(409).json({error:'Supplier Stripe account not found'});
-    const intent=await retrieveDirectChargePaymentIntent(stripe,{accountId:connection.stripeAccountId,paymentIntentId:booking.securityDepositPaymentIntentId});
+    const intent=await retrieveDirectChargePaymentIntent(stripe,{accountId:connection.stripeAccountId,paymentIntentId:booking.securityDepositPaymentIntentId,includeLatestCharge:true});
     const depositBinding=validateSecurityDepositIntentBinding(intent,booking,connection.stripeAccountId);
     if(!depositBinding.ok || intent.status!=='requires_capture')return res.status(409).json({error:'Deposit authorization is not capture-ready or does not match booking'});
+    const captureBefore=intent.latest_charge?.payment_method_details?.card?.capture_before;
+    if(!Number.isSafeInteger(captureBefore)||captureBefore<=Math.floor(Date.now()/1000))
+      return res.status(409).json({code:'DEPOSIT_AUTHORIZATION_WINDOW_UNVERIFIED'});
     const captured=await captureDirectSecurityDeposit(stripe,{accountId:connection.stripeAccountId,paymentIntentId:intent.id,amountCents:captureCents,idempotencyKey:`booking:${booking.bookingId}:deposit-capture:${captureCents}`});
     assertConfirmedDepositCapture(captured,{
       paymentIntentId:intent.id,bookingId:booking.bookingId,amountCents:captureCents
