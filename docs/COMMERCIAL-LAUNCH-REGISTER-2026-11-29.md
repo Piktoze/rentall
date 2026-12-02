@@ -267,3 +267,11 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 
 - `9299266`: izoliuotoje SCT Sandbox aplinkoje administratoriaus pagrįstas žalos ar negrąžinimo sprendimas gali nuskaityti dalį arba visą susietą užstatą. Fiksuojama viena komanda rezervacijai. Stripe įvykis ir darbinis procesas sutikrina jau atliktą operaciją, nekurdami naujo nuskaitymo. Imituotame bandyme patvirtintos abi sumos, ginčo blokavimas, sumų konfliktas ir nutrūkusio atsakymo atkūrimas. Faktinis Stripe ciklas ir visi užstato įvykiai dar nepatvirtinti.
 - Naršyklės #462 (`46932069990`) žurnale nustatytas likęs pasenęs atmetimo lauko pavadinimas. `3170066` naudoja tą patį lauko lokatorių, kuriuo patikrinta, kad priežastis privaloma. Naujausio vykdymo rezultatas dar nepatvirtintas. Užblokuotų datų, sesijų persijungimo ir faktinio Resend pristatymo įrodymų dar nėra.
+
+### Bendro komercinio paleidimo sprendimas
+
+- Ankstesnio individualaus piloto įrašai yra istoriniai. Aktyvavimo tikslas yra bendras Connect visiems tinkamiems nuomotojams.
+- `52d7b92`: pasirašyto Sandbox užstato atšaukimo įvykis sutikrinamas tik skaitymo režimu. Tikslinis imituotas testas patvirtino pakartojimo apsaugą, netinkamos sekos izoliavimą ir LIVE įvykio atmetimą.
+- CI #466 (`46932737811`) aptiko, kad pasenusios moderavimo redakcijos testo užklausoje trūko nuotraukų peržiūros patvirtinimo. `696757c` papildė užklausą, išlaikant 409 patikrą. Pakartotinio vykdymo rezultatas atviras.
+- Gmail gautas Stripe Tyler laiškas apie bylos `sco_VjjBfPbB3F8UmK` perdavimą kitam specialistui. Galutinių leidimų jame nėra.
+- NO-GO: bendras Connect ir mokamas režimas neaktyvuoti. Faktinis Sandbox rezervacijos su užstatu ciklas, žalos lėšų apskaita, LIVE užstatas, užblokuotos datos, persijungimas ir Resend pristatymas dar nepatvirtinti.
