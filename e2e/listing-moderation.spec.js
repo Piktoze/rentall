@@ -26,13 +26,14 @@ for(const width of [1280,390])test(`uncovered moderation decisions, approved edi
   async function assertSearch(visible,title=listing.title){
    const payload=await (await viewer.request.get('/api/listings')).json();expect(payload.listings.some(l=>l.id===listing.id)).toBe(visible);
    const catalog=search.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/listings');await search.goto('/');expect((await catalog).ok()).toBeTruthy();await search.locator('#countrySelect').selectOption('LT');await search.locator('#citySelect').selectOption('Klaipėda');await search.locator('#keywordSearch').fill(title);await search.locator('#searchForm button[type="submit"]').click();
-   await expect(search.locator(`[data-availability-id="${listing.id}"]`)).toHaveCount(visible?1:0);
+   await expect(search.locator(`[data-detail-id="${listing.id}"]`)).toHaveCount(visible?1:0);
   }
-  async function queue(){await reviewer.goto('/');const q=reviewer.locator(`[data-review-listing="${listing.id}"]`);await expect(q).toBeVisible();await q.locator('summary').click();const box=await q.getByRole('textbox',{name:'Atmetimo priežastis'}).boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(width+1);return q;}
+  async function queue(){await reviewer.goto('/');const q=reviewer.locator(`[data-review-listing="${listing.id}"]`);await expect(q).toBeVisible();const box=await q.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(width+1);return q;}
   async function decide(status,reason=''){
-   const q=await queue();if(reason)await q.getByRole('textbox',{name:'Atmetimo priežastis'}).fill(reason);
+   const q=await queue();if(status==='approved')await q.getByRole('checkbox').check();
+   else{await q.locator('.rio-review-actions > .rio-review-reject').first().click();await q.getByRole('textbox').fill(reason);}
    const response=reviewer.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/api/admin/listings/${listing.id}/review`));
-   await q.getByRole('button',{name:status==='approved'?'Patvirtinti':'Atmesti',exact:true}).click();expect((await response).ok()).toBeTruthy();await expect(reviewer.locator(`[data-review-listing="${listing.id}"]`)).toHaveCount(0);
+   await q.locator(status==='approved'?'.rio-review-approve':'.rio-review-rejection button[type=submit]').click();expect((await response).ok()).toBeTruthy();await expect(reviewer.locator(`[data-review-listing="${listing.id}"]`)).toHaveCount(0);
   }
   async function edit(description){await inventory();await row().getByRole('button',{name:'Redaguoti ir pateikti peržiūrai'}).click();await expect(supplier.locator('#listingForm')).toBeVisible();expect(await supplier.locator('#listingPhotos').evaluate(el=>el.required)).toBe(false);
    await supplier.locator('#listingDescription').fill(description);const response=supplier.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/supplier/listings'));await supplier.locator('#listingForm button[type="submit"]').click();await confirmSupplierDialog(supplier,'Atsakomybė už nuomojamą daiktą');expect((await response).ok()).toBeTruthy();await expect(supplier.locator('#listingModal')).not.toHaveClass(/open/);}
