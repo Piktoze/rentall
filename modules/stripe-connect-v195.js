@@ -150,10 +150,10 @@ export async function createDirectChargePaymentIntent(stripe,{
   },connectedRequestOptions(accountId,{idempotencyKey}));
 }
 
-export async function retrieveDirectChargePaymentIntent(stripe,{accountId,paymentIntentId}={}){
+export async function retrieveDirectChargePaymentIntent(stripe,{accountId,paymentIntentId,includeLatestCharge=false}={}){
   return stripe.paymentIntents.retrieve(
     String(paymentIntentId),
-    {},
+    includeLatestCharge?{expand:['latest_charge']}:{},
     connectedRequestOptions(accountId)
   );
 }
