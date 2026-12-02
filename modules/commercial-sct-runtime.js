@@ -152,7 +152,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(!depositTestEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const b=binding(id), booking=row(id);
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
-  if(booking.status!=='confirmed'||booking.payment_status!=='paid'||held(id)||
+  if(booking.status!=='confirmed'||!['unpaid','requires_payment_method','paid'].includes(booking.payment_status)||held(id)||
      !Number.isSafeInteger(amount)||amount<50)fail('SCT_DEPOSIT_NOT_READY');
   const metadata={purpose:'sct_security_deposit',bookingId:id,platformAccount:b.platformAccount};
   const known=booking.security_deposit_payment_intent_id;
@@ -178,7 +178,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     intent.amount_received===0&&Number.isSafeInteger(deadline)&&Number.isFinite(plannedEnd)&&
     deadline*1000>Math.max(now(),plannedEnd);
   const current=row(id);
-  if(current.status!=='confirmed'||current.payment_status!=='paid'||held(id))fail('SCT_DEPOSIT_NOT_READY');
+  if(current.status!=='confirmed'||!['unpaid','requires_payment_method','paid'].includes(current.payment_status)||held(id))fail('SCT_DEPOSIT_NOT_READY');
   const saved=db.prepare(`UPDATE rental_bookings SET security_deposit_payment_intent_id=?,security_deposit_provider_status=?,security_deposit_status=?
    WHERE booking_id=? AND (security_deposit_payment_intent_id IS NULL OR security_deposit_payment_intent_id=?)`)
    .run(intent.id,intent.status,authorized?'authorized':'authorization_pending',id,intent.id);
@@ -254,6 +254,14 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  async function createPayment(id){
   validateLocal(id,'payment');const b=binding(id);
+  if(depositTestEnabled&&Number(row(id).security_deposit_amount)>0){
+   const deposit=await authorizeDeposit(id);
+   if(deposit.depositStatus!=='authorized'){
+    if(deposit.status==='requires_capture')fail('SCT_DEPOSIT_WINDOW_TOO_SHORT');
+    return {...deposit,provider:'stripe',paymentFlow:'separate_charges_and_transfers',paymentStage:'deposit'};
+   }
+   validateLocal(id,'payment');
+  }
   if(b.paymentIntentId)return savePayment(id,await stripe.paymentIntents.retrieve(b.paymentIntentId));
   const recipientRow=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
   if(!recipientRow)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,recipientRow.entity_type);
