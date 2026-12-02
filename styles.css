@@ -2178,7 +2178,7 @@ body:not(.supplier-drawer-open) {overscroll-behavior-y:auto;}
 .rio-review-rejection textarea {display:block;width:100%;margin:5px 0 10px}
 @media(max-width:540px){.rio-review-actions button {flex:1 1 100%}}
 
-#availabilityModal {z-index:151}
+#availabilityModal {z-index:10001!important}
 #listingDetailModal .listing-detail-panel {position:relative;max-height:calc(100dvh - 32px);overflow:auto}
 #closeListingDetailModal {position:sticky;top:0;z-index:2;float:right}
 #listingDetailModal .v92-photo-stage img {max-height:380px}
