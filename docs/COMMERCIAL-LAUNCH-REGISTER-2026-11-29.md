@@ -222,3 +222,9 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 
 - Railway diegimas `dc056427-6e1a-41cb-bef9-f4b404754c55` (GitHub `67ccdd3`) sėkmingas. Viešoje YOGAR peržiūroje patikrinti abu datų valdikliai, trijų parų intervalas ir jo išsaugojimas pakartotinai atidarius kalendorių. Abu langai liko atverti. Patikros metu pastebėtas vertimų perrašomas kainos suvestinės tekstas pataisytas pašalinus statinį vertimo žymeklį iš dinaminės srities. Penkių kalbų automatizuotos patikros praėjo.
 - Railway `de833923-c83e-46af-aca4-9ca8b26963c7` (GitHub `0a9eb97`) SUCCESS. Viešoje YOGAR peržiūroje patvirtintas 3 parų skaičiavimas pagal esamą 2 €/parą kainą: 6 € nuoma ir 5 € užstatas, iš viso 11 €. Prie finansinių vartų pridėtas aiškus lokalizuotas pranešimas. Mokėjimo operacija neatlikta. Telefonų ir visų vaidmenų naršyklės matrica bei faktinis naujos žinutės laiško pristatymas dar nepatvirtinti.
+
+### Papildomos priėmimo patikros (2026-12-02)
+
+- Izoliuotai patvirtinti vienu metu veikiantys miesto, kategorijos, raktažodžio ir skelbime nurodyto kiekio filtrai. Pagal datas ir kiekį galutinė sandėlio patikra veikia atskirai. Dar reikia bendro rezultato filtravimo pagal likutį datų intervale.
+- Patvirtinti nemokamas atsiėmimas, 40 € pristatymas tinkamame mieste ir atmetimas netinkamame mieste. Su 100 € nuoma ir 50 € atskiru užstatu komisinio bazė yra 140 €, o bendra mokėjimo ir užstato suma 190 €. Užstatas į bazę neįtraukiamas. Individualaus minimalaus nuomos laikotarpio valdymas nepatvirtintas.
+- Penkių kalbų mobiliosios naršyklės bei vaidmenų ir paskyrų persijungimo patikros, faktinis Resend pristatymas apmokėtos TEST rezervacijos scenarijuje ir bendras priėmimas lieka atviri. LIVE etapas nepradėtas.
