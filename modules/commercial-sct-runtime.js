@@ -185,6 +185,35 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
   return {paymentIntentId:intent.id,clientSecret:intent.client_secret,amount:amount/100,currency:'eur',status:intent.status,depositStatus:authorized?'authorized':'authorization_pending'};
  }
+ async function releaseDeposit(id){
+  if(!depositTestEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
+  const bound=binding(id), booking=row(id), intentId=booking.security_deposit_payment_intent_id;
+  const amount=Math.round(Number(booking.security_deposit_amount)*100);
+  const eligible=()=>{const current=row(id);return !held(id)&&(current.status==='cancelled'||
+   (current.status==='returned'&&current.return_condition==='good'&&commission.readiness(id).bothAccepted));};
+  if(!intentId||!Number.isSafeInteger(amount)||amount<50||!eligible())fail('SCT_DEPOSIT_RELEASE_NOT_READY');
+  const verify=intent=>{
+   if(intent.id!==intentId||intent.livemode!==false||intent.amount!==amount||intent.amount_received!==0||
+      intent.currency!=='eur'||intent.capture_method!=='manual'||intent.metadata?.purpose!=='sct_security_deposit'||
+      intent.metadata?.bookingId!==id||intent.metadata?.platformAccount!==bound.platformAccount)
+    fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
+   return intent;
+  };
+  let intent=verify(await stripe.paymentIntents.retrieve(intentId));
+  if(intent.status!=='canceled'){
+   if(!eligible()||!['requires_capture','requires_payment_method','requires_confirmation','requires_action'].includes(intent.status))
+    fail('SCT_DEPOSIT_RELEASE_NOT_READY');
+   await stripe.paymentIntents.cancel(intentId,{}, {idempotencyKey:`booking:${id}:sct-security-deposit-release:v1`});
+   intent=verify(await stripe.paymentIntents.retrieve(intentId));
+  }
+  if(intent.status!=='canceled'||intent.amount_capturable!==0)fail('SCT_DEPOSIT_RELEASE_UNVERIFIED');
+  const saved=db.prepare(`UPDATE rental_bookings SET security_deposit_status='released',
+   security_deposit_provider_status='canceled',security_deposit_resolved_at=COALESCE(security_deposit_resolved_at,?)
+   WHERE booking_id=? AND security_deposit_payment_intent_id=? AND security_deposit_status!='captured'`)
+   .run(new Date(now()).toISOString(),id,intentId);
+  if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
+  return {status:'released'};
+ }
  function snapshot(id){const b=binding(id);return {...b,paymentIntentId:null,status:'confirmed',paymentStatus:'unpaid',
   paymentFlow:'separate_charges_and_transfers',financialHold:false,listingApproved:true,supplierEligible:true};}
  function validateLocal(id,kind){
@@ -202,7 +231,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(kind==='transfer'&&!cancelled&&!commission.readiness(id).bothAccepted)fail('COMMISSION_BOTH_RETURN_ACCEPTANCES_REQUIRED');
   if(kind==='transfer'&&!cancelled&&(b.status!=='returned'||!Number.isFinite(Date.parse(b.returned_at))||Date.parse(b.returned_at)>now()||
    b.return_condition!=='good'||b.payment_status!=='paid'||b.stripe_refund_id||
-   Number(b.security_deposit_amount||0)!==0))fail('SCT_RETURN_NOT_RELEASABLE');
+   (Number(b.security_deposit_amount||0)!==0&&(!depositTestEnabled||b.security_deposit_status!=='released'))))fail('SCT_RETURN_NOT_RELEASABLE');
   if(['refund','cancel'].includes(kind)&&(!['pending','confirmed'].includes(b.status)||b.returned_at||b.stripe_refund_id))fail('SCT_CANCELLATION_NOT_READY');
   if(kind!=='payment'){
    const other=db.prepare("SELECT kind FROM commercial_sct_commands WHERE booking_id=? AND kind NOT IN ('payment',?)").get(id,kind);
@@ -476,6 +505,16 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'payment_poll',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
    }
+   if(depositTestEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
+    JOIN commercial_sct_enrollments e USING(booking_id)
+    LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='deposit_release'
+    WHERE b.status IN ('returned','cancelled') AND b.security_deposit_payment_intent_id IS NOT NULL
+      AND b.security_deposit_status NOT IN ('released','captured')
+    ORDER BY COALESCE(w.checked_ms,0),b.booking_id LIMIT 10`).all()){
+    try{results.push({bookingId:b.booking_id,...await releaseDeposit(b.booking_id)});}
+    catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
+    finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'deposit_release',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
+   }
    for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b JOIN commercial_sct_enrollments e USING(booking_id) LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='eligible_transfer'
     WHERE b.status='returned' AND b.payment_status='paid' AND NOT EXISTS
      (SELECT 1 FROM commercial_sct_commands c WHERE c.booking_id=b.booking_id AND c.kind!='payment')
@@ -487,7 +526,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,depositTestEnabled,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,owned,depositTestEnabled,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }
