@@ -420,8 +420,19 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(c.payload_digest!==digest(c.payload_json))fail('COMMERCIAL_COMMAND_PAYLOAD_CHANGED');
   const {paymentIntentId}=JSON.parse(c.payload_json);
   if(paymentIntentId){
-   const pi=await stripe.paymentIntents.retrieve(paymentIntentId);
-   if(verifyCommercialPaymentIntent(snapshot(id),pi,live).blocked||pi.status!=='canceled'||Number(pi.amount_received||0)!==0)fail('SCT_CANCEL_NOT_CONFIRMED');
+   let pi=await stripe.paymentIntents.retrieve(paymentIntentId);
+   const verified=()=>binding(id).paymentIntentId===paymentIntentId&&
+    !verifyCommercialPaymentIntent(snapshot(id),pi,live).blocked&&Number(pi.amount_received||0)===0;
+   if(!verified())fail('SCT_CANCEL_NOT_CONFIRMED');
+   if(depositTestEnabled&&pi.status!=='canceled'&&
+      ['requires_payment_method','requires_confirmation','requires_action','requires_capture'].includes(pi.status)&&
+      now()>=c.created_ms&&now()-c.created_ms<23*3600000){
+    const booking=validateLocal(id,'cancel');
+    if(!['unpaid','requires_payment_method'].includes(booking.payment_status))fail('SCT_UNPAID_CANCELLATION_ONLY');
+    await stripe.paymentIntents.cancel(paymentIntentId,{}, {idempotencyKey:c.command_key});
+    pi=await stripe.paymentIntents.retrieve(paymentIntentId);
+   }
+   if(!verified()||pi.status!=='canceled')fail('SCT_CANCEL_NOT_CONFIRMED');
   }
   return db.transaction(()=>{
    db.prepare("UPDATE commercial_sct_commands SET status='done' WHERE booking_id=? AND kind='cancel'").run(id);
