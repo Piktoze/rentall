@@ -4893,7 +4893,7 @@ app.post('/api/admin/bookings/:bookingId/deposit/capture', requireRole('admin'),
   try{
     const booking=getRentalBookingById(req.params.bookingId);
     if(!booking)return res.status(404).json({error:'Booking not found'});
-    if(commercialRuntime?.owned(booking.bookingId))return res.status(409).json({code:'SCT_DEPOSIT_SETTLEMENT_NOT_ENABLED'});
+
     if(hasStripeRentalDisputeHold(db,booking.bookingId))
       return res.status(409).json({code:'STRIPE_DISPUTE_RECONCILIATION_REQUIRED'});
     if(booking.securityDepositStatus!=='claim_pending')return res.status(409).json({error:'Deposit claim is not pending review'});
@@ -4904,6 +4904,10 @@ app.post('/api/admin/bookings/:bookingId/deposit/capture', requireRole('admin'),
     const requested=Number(req.body?.amount);
     const captureCents=Number.isFinite(requested)?Math.round(requested*100):maxAmount;
     if(captureCents<=0||captureCents>maxAmount)return res.status(400).json({error:'Capture amount exceeds the authorized security deposit'});
+    if(commercialRuntime?.owned(booking.bookingId)){
+      if(!commercialRuntime.depositTestEnabled)return res.status(409).json({code:'SCT_DEPOSIT_SETTLEMENT_NOT_ENABLED'});
+      return res.json({deposit:await commercialRuntime.captureDeposit(booking.bookingId,captureCents,reason)});
+    }
     const listing=getRentalListing(booking.listingId);
     const connection=getDirectMerchantConnectionByEmail(db,listing?.ownerEmail);
     if(!connection?.stripeAccountId)return res.status(409).json({error:'Supplier Stripe account not found'});
