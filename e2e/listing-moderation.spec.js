@@ -42,9 +42,14 @@ for(const width of [1280,390])test(`uncovered moderation decisions, approved edi
   await decide('approved');await inventory();await expect(row()).toContainText('Patvirtintas');await assertSearch(true);
   await edit('Changed description needs a fresh decision');await assertSearch(false);
   const oldQueue=(await (await admin.request.get('/api/admin/listing-reviews')).json()).listings.find(l=>l.listingId===listing.id);
-  const q=await queue();await q.getByRole('button',{name:'Atmesti',exact:true}).click();await expect(q).toContainText('Nurodykite priežastį.');
+  const q=await queue();await q.locator('.rio-review-actions > .rio-review-reject').first().click();
+  const reasonField=q.locator('.rio-review-rejection textarea');
+  await expect(reasonField).toBeVisible();
+  await expect(reasonField).toHaveAttribute('required','');
+  await q.locator('.rio-review-rejection button[type=submit]').click();
+  expect(await reasonField.evaluate(el=>el.validity.valueMissing)).toBe(true);
   const reason='Papildyk daikto būklės aprašymą ir pateik iš naujo.';await q.getByRole('textbox',{name:'Atmetimo priežastis'}).fill(reason);
-  const rejected=reviewer.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/api/admin/listings/${listing.id}/review`));await q.getByRole('button',{name:'Atmesti',exact:true}).click();expect((await rejected).ok()).toBeTruthy();
+  const rejected=reviewer.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/api/admin/listings/${listing.id}/review`));await q.locator('.rio-review-rejection button[type=submit]').click();expect((await rejected).ok()).toBeTruthy();
   await inventory();await expect(row()).toContainText('Atmestas');await expect(row()).toContainText(reason);await expect(row()).toContainText('Pataisyk nurodytus trūkumus');await test.info().attach(`rejected-listing-${width}`,{body:await row().screenshot(),contentType:'image/png'});await assertSearch(false);
   await edit('Good condition, dimensions and accessories corrected.');await inventory();await expect(row()).toContainText('Laukia patvirtinimo');await expect(row()).not.toContainText(reason);await assertSearch(false);
   expect((await admin.request.post(`/api/admin/listings/${listing.id}/review`,{data:{revision:oldQueue.revision,status:'approved'}})).status()).toBe(409);
