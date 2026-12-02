@@ -2505,6 +2505,8 @@ function validateSupplierListingInput(listing,user){
   const city=String(listing.city||'').trim();
   const quantity=Number(listing.quantity);
   const priceDay=Number(listing.priceDay);
+  const minimumRentalDays=Number(listing.minimumRentalDays ?? 1);
+  if(!Number.isInteger(minimumRentalDays)||minimumRentalDays<1||minimumRentalDays>366) throw new Error('Invalid minimum rental duration');
   if(title.length<3 || title.length>120) throw new Error('Listing title must be 3–120 characters');
   if(city.length<2 || city.length>100) throw new Error('Valid city is required');
   if(!Number.isInteger(quantity) || quantity<1 || quantity>100000) throw new Error('Quantity must be between 1 and 100000');
@@ -2541,6 +2543,7 @@ function validateSupplierListingInput(listing,user){
     coverPhoto:photos[0],
     quantity,
     priceDay,
+    minimumRentalDays,
     priceWeek:Math.max(0,Number(listing.priceWeek||0)),
     deposit:Math.max(0,Number(listing.deposit||0))
   };
@@ -2549,7 +2552,17 @@ function validateSupplierListingInput(listing,user){
 app.get('/api/listings', simpleRateLimit({windowMs:60000,max:180,keyPrefix:'public-listings'}), (req,res)=>{
   const user=sessionUser(req);
   res.set('Cache-Control','no-store, private');
-  res.json({listings:listPublicRentalListings().map(({ownerEmail,...listing})=>{
+  let listings=listPublicRentalListings();
+  if(req.query.startDate || req.query.endDate){
+    try{
+      const {startDate,endDate,quantity=1}=req.query;
+      const {days}=validateAvailabilityWindow(startDate,endDate);
+      const requestedQuantity=validateRequestedQuantity(quantity);
+      listings=listings.filter(listing=>days>=Number(listing.minimumRentalDays||1)&&
+        getAvailability({listingId:listing.id,startDate,endDate,requestedQuantity})?.available);
+    }catch(error){return res.status(400).json({error:error.message});}
+  }
+  res.json({listings:listings.map(({ownerEmail,...listing})=>{
     const ownsListing=user?.role==='supplier'&&String(user.email||'').toLowerCase()===ownerEmail;
     const disclosure=getSupplierTraderDisclosure(ownerEmail);
     return {
@@ -3392,7 +3405,8 @@ app.get('/api/rentals/availability', simpleRateLimit({windowMs:60000,max:120,key
     if(!getPublicRentalListing(listingId) && !(listing && actor &&
       (actor.role==='admin'||(actor.role==='supplier'&&actor.email===listing.ownerEmail))))
       return res.status(404).json({error:'Listing not found'});
-    validateAvailabilityWindow(startDate,endDate);
+    const {days}=validateAvailabilityWindow(startDate,endDate);
+    const minimumRentalDays=Number(getFullRentalListing(listingId)?.minimumRentalDays||1);
     const requestedQuantity=validateRequestedQuantity(quantity);
     const availability = getAvailability({
       listingId,
@@ -3402,7 +3416,7 @@ app.get('/api/rentals/availability', simpleRateLimit({windowMs:60000,max:120,key
     });
     if (!availability) return res.status(404).json({ error: 'Listing not found' });
     noStoreAvailability(res);
-    res.json(availability);
+    res.json({...availability,minimumRentalDays,available:availability.available&&days>=minimumRentalDays});
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -3479,6 +3493,8 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
     // conservative midnight cutoff, never an invented local pickup time.
     const rentalStartAt=rentalStartTime ? resolveRentalStart({startDate,startTime:rentalStartTime,timeZone:supplierTimezone}) : null;
     if(rentalStartAt && new Date(rentalStartAt).getTime()<=Date.now()) return res.status(400).json({error:'Rental start must be in the future'});
+    const minimumRentalDays=Number(listingForBooking.minimumRentalDays||1);
+    if(validateAvailabilityWindow(startDate,endDate).days<minimumRentalDays) return res.status(400).json({code:'MINIMUM_RENTAL_DAYS',minimumRentalDays});
     const authoritativePrice=calculateAuthoritativeBookingTotal(listingForBooking,{
       startDate,endDate,quantity:qty,deliveryCity,deliveryAddress,accommodationName
     });
@@ -4459,7 +4475,7 @@ function publicConversation(conversation,user){
 }
 function safePublicListing(listing){
   const publicFields=['id','title','description','city','country','category','quantity','priceDay','priceWeek',
-    'deposit','photos','coverPhoto','pickupEnabled','deliveryEnabled','accommodationDelivery','minOrder',
+    'minimumRentalDays','deposit','photos','coverPhoto','pickupEnabled','deliveryEnabled','accommodationDelivery','minOrder',
     'hotelDeliveryFee','deliveryLeadTime','deliveryWindow','bookingMode','supplierResponseHours','supplierTimezone',
     'sourceLanguage','ownerType','createdAt','availabilityConfirmedAt'];
   const publicValue=value=>['string','number','boolean'].includes(typeof value)||value===null;

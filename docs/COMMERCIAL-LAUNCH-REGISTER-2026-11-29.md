@@ -228,3 +228,5 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - Izoliuotai patvirtinti vienu metu veikiantys miesto, kategorijos, raktažodžio ir skelbime nurodyto kiekio filtrai. Pagal datas ir kiekį galutinė sandėlio patikra veikia atskirai. Dar reikia bendro rezultato filtravimo pagal likutį datų intervale.
 - Patvirtinti nemokamas atsiėmimas, 40 € pristatymas tinkamame mieste ir atmetimas netinkamame mieste. Su 100 € nuoma ir 50 € atskiru užstatu komisinio bazė yra 140 €, o bendra mokėjimo ir užstato suma 190 €. Užstatas į bazę neįtraukiamas. Individualaus minimalaus nuomos laikotarpio valdymas nepatvirtintas.
 - Penkių kalbų mobiliosios naršyklės bei vaidmenų ir paskyrų persijungimo patikros, faktinis Resend pristatymas apmokėtos TEST rezervacijos scenarijuje ir bendras priėmimas lieka atviri. LIVE etapas nepradėtas.
+
+- Paieška su datomis ir kiekiu dabar prašo serverio įvertinti tą patį likutį kaip rezervuojant. Pridėta minimali nuomos trukmė skelbimo formoje, paieškoje ir rezervavimo API. Diegimo bei faktinio priėmimo būsena tikrinama.

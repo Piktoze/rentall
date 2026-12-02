@@ -1512,7 +1512,7 @@ document.getElementById('listingForm')?.addEventListener('submit',async e=>{
   const fields={cancellationPolicy:'listingCancellationPolicy',accommodationDelivery:'listingAccommodationDelivery',
     deliveryLeadTime:'listingDeliveryLeadTime',deliveryWindow:'listingDeliveryWindow'};
   for(const [key,id] of Object.entries(fields)) listing[key]=document.getElementById(id)?.value||'';
-  for(const [key,id] of Object.entries({hotelDeliveryFee:'listingHotelDeliveryFee',minOrder:'listingMinOrder',
+  for(const [key,id] of Object.entries({hotelDeliveryFee:'listingHotelDeliveryFee',minOrder:'listingMinOrder',minimumRentalDays:'listingMinimumRentalDays',
     latitude:'listingLatitude',longitude:'listingLongitude'})){
     const value=document.getElementById(id)?.value;
     listing[key]=value?Number(value):null;
@@ -1541,6 +1541,23 @@ document.getElementById('listingForm')?.addEventListener('submit',async e=>{
 });
 
 let localSearchSubmitted=false;
+let datedSearchSequence=0;
+async function renderLocalSearchResults(){
+  const sequence=++datedSearchSequence;
+  const {from,to,qty}=getCurrentSearchContext();
+  if(!from||!to){
+    renderUniversalListings(filterLocalSearchListings(loadUniversalListings()));
+    return;
+  }
+  renderUniversalListings([]);
+  try{
+    const query=new URLSearchParams({startDate:from,endDate:to,quantity:qty||1});
+    const result=await apiJson('/api/listings?'+query);
+    if(sequence===datedSearchSequence)renderUniversalListings(filterLocalSearchListings(result.listings));
+  }catch{
+    if(sequence===datedSearchSequence)renderUniversalListings([]);
+  }
+}
 
 function filterLocalSearchListings(listings){
   const country=document.getElementById('countrySelect')?.value||'LT';
@@ -1557,7 +1574,7 @@ function filterLocalSearchListings(listings){
 document.getElementById('searchForm')?.addEventListener('submit',e=>{
   e.preventDefault();
   localSearchSubmitted=true;
-  renderUniversalListings(filterLocalSearchListings(loadUniversalListings()));
+  void renderLocalSearchResults();
   document.getElementById('browse')?.scrollIntoView({behavior:'smooth'});
 }, true);
 
@@ -4531,7 +4548,8 @@ async function hydrateListingsFromServer(){
     const catalog=loadUniversalListings();
     const localMode=document.querySelector('.search-mode-tab.active')?.dataset.searchMode!=='trip';
     const visible=localSearchSubmitted&&localMode?filterLocalSearchListings(catalog):catalog;
-    renderGeoAwareListings(visible);
+    if(localSearchSubmitted&&localMode)void renderLocalSearchResults();
+    else renderGeoAwareListings(visible);
     return catalog;
   }catch{
     return loadUniversalListings();
@@ -6737,11 +6755,11 @@ async function loadSupplierInventoryV94(){
         priceDay:'PriceDay',priceWeek:'PriceWeek',deposit:'Deposit',delivery:'Delivery',
         description:'Description',bookingMode:'BookingMode',supplierResponseHours:'ResponseHours',
         cancellationPolicy:'CancellationPolicy',accommodationDelivery:'AccommodationDelivery',deliveryZones:'DeliveryZones',
-        hotelDeliveryFee:'HotelDeliveryFee',minOrder:'MinOrder',deliveryLeadTime:'DeliveryLeadTime',
+        hotelDeliveryFee:'HotelDeliveryFee',minOrder:'MinOrder',minimumRentalDays:'MinimumRentalDays',deliveryLeadTime:'DeliveryLeadTime',
         deliveryWindow:'DeliveryWindow',latitude:'Latitude',longitude:'Longitude'};
       for(const [key,suffix] of Object.entries(fields)){
         const field=document.getElementById('listing'+suffix);
-        if(field&&listing[key]!=null)field.value=listing[key];
+        if(field&&(listing[key]!=null||key==='minimumRentalDays'))field.value=listing[key]??1;
       }
       pendingListingPhotoUrls=[...(listing.photos||[])];
       document.getElementById('listingPhotos').required=pendingListingPhotoUrls.length<2;
