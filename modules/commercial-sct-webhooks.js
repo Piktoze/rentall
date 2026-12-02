@@ -8,6 +8,20 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
  return async function handleVerifiedEvent(event){
   const object=event?.data?.object;
   if(!event?.id?.startsWith('evt_')||typeof event.type!=='string'||!object?.id)fail('COMMERCIAL_EVENT_INVALID');
+  if(runtime.depositTestEnabled&&event.type==='payment_intent.canceled'&&object.metadata?.purpose==='sct_security_deposit'){
+   const bookingId=object.metadata.bookingId;
+   const deposit=db.prepare('SELECT security_deposit_payment_intent_id,security_deposit_status FROM rental_bookings WHERE booking_id=?').get(bookingId);
+   if(event.account!=null||event.livemode!==false||object.livemode!==false||
+      object.metadata.platformAccount!==platformAccount||!runtime.owned(bookingId)||
+      deposit?.security_deposit_payment_intent_id!==object.id)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+   if(deposit.security_deposit_status==='released')return {handled:true,duplicate:true};
+   try{await runtime.releaseDeposit(bookingId,{reconcileOnly:true});}
+   catch(error){
+    if(error.code!=='SCT_DEPOSIT_RELEASE_NOT_READY')throw error;
+    runtime.setHold(bookingId,'Deposit canceled outside a verified release; review required');
+   }
+   return {handled:true};
+  }
   if(!['payment_intent.succeeded','payment_intent.payment_failed','refund.created','refund.updated','refund.failed','charge.dispute.created','charge.dispute.updated','charge.dispute.closed'].includes(event.type))return {handled:false};
   if(runtime.depositTestEnabled&&event.type==='payment_intent.succeeded'&&object.metadata?.purpose==='sct_security_deposit'){
    const claim=db.prepare('SELECT * FROM commercial_sct_deposit_claims WHERE intent_id=?').get(object.id);
