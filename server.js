@@ -457,7 +457,7 @@ if(onboardingOnlyEnabled&&(commercialRuntime||privateTestRequested()))throw Erro
 let sctOnboardingPromise=null;
 function getSctOnboarding(){
  if(onboardingOnlyEnabled||publicConnectPilot){
-  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
+  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,publicCatalog:Boolean(publicConnectPilot),stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
   return sctOnboardingPromise;
  }
  if(!sctRuntime)throw new Error('SCT_RUNTIME_REQUIRED');
@@ -3487,6 +3487,9 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
     if(!b2bGate.allowed)return res.status(409).json({error:b2bGate.message,code:b2bGate.code});
     const authenticatedUser=sessionUser(req);
     const effectiveCustomerEmail=authenticatedUser?.email || customerEmail || null;
+    if(effectiveCustomerEmail && String(listingForBooking.ownerEmail||'').toLowerCase()===String(effectiveCustomerEmail).toLowerCase()){
+      return res.status(403).json({code:'OWN_LISTING_BOOKING_FORBIDDEN'});
+    }
     const effectiveCustomerName=authenticatedUser?.displayName || authenticatedUser?.name || customerName || null;
     const supplierTimezone=supplierTimezoneForListing(listingForBooking);
     // Legacy API clients without a time may still book, but receive a

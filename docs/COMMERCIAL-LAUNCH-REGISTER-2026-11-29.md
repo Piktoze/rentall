@@ -238,3 +238,8 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - Stripe LIVE platforma `acct_1UT4J2LlutaSFdau`: mokėjimai ir išmokos galimi, duomenys pateikti. Abu esami LIVE webhook (platformos ir Connect) įjungti, nukreipti į `https://rentinorbit.com/api/stripe/webhook`. LIVE prijungtų nuomotojų sąrašas tuščias. Tai paskirčių konfigūracijos įrodymas; pasirašyto įvykio pristatymas šiame etape nepatvirtintas.
 - Railway kintamųjų sąraše nėra `CONNECT_ONBOARDING_SECRET_KEY` ir `CONNECT_ONBOARDING_APPROVED_USER_ID`. Pilotas neaktyvuotas. Reikia apriboto LIVE rakto ir Viliaus sesijos naudotojo ID tapatybės patvirtinimo, tuomet banko prijungimo per Stripe. Tikros operacijos inicijavimui reikės konkrečių šalių, datų ir sumos patvirtinimo bei vienos rezervacijos serverio vartų.
 - Izoliuotoje prieinamumo API valdiklio patikroje sintetiniam 3 parų minimumui 1 ir 2 paros neleistos, 3 paros leistos. Nuomotojo užblokuotų datų, mobiliosios vaidmenų matricos ir faktinio Resend pristatymo įrodymai dar atviri.
+
+### Bendras Connect ir komercinis aktyvavimas
+
+- Viešo katalogo Connect įjungiklis `RENTINORBIT_PUBLIC_CONNECT_ENABLED` taiko autentifikuoto nuomotojo vaidmenį ir Stripe paskyros susiejimą su sesijos naudotojo ID. Asmeninės leidžiamų paskyrų taisyklės šiam keliui nebetaikomos. Atskiro privataus TEST kelio nuostatos nepakeistos. Rezervacijos API neleidžia rezervuoti savo skelbimo.
+- Connect įjungimui trūksta `CONNECT_ONBOARDING_SECRET_KEY`. Komercinės vykdyklės užstato vartai tebėra uždaryti: viešai nuomai su užstatu reikia atskiro Stripe autorizavimo ir suderinimo su platformos išmokų modeliu. Pasirašyto LIVE įvykio pristatymas ir ankstesni likę priėmimo scenarijai atviri.
