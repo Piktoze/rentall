@@ -64,6 +64,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const feePayer='platform';
  const depositTestEnabled=!live&&env.COMMERCIAL_SCT_DEPOSIT_TEST==='true';
  if(depositTestEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_attempts(booking_id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, payload_digest TEXT NOT NULL)');
+ if(depositTestEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_claims(booking_id TEXT PRIMARY KEY, intent_id TEXT NOT NULL UNIQUE, amount INTEGER NOT NULL, reason TEXT NOT NULL, created_ms INTEGER NOT NULL, status TEXT NOT NULL)');
  const mode=live?'live':'test';
  installCommercialBindings(db,mode);
  const commission=createCommissionCompletion({db,env,now:()=>new Date(now())});
@@ -213,6 +214,57 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    .run(new Date(now()).toISOString(),id,intentId);
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
   return {status:'released'};
+ }
+ async function captureDeposit(id,amount,reason,{reconcileOnly=false}={}){
+  if(!depositTestEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
+  const bound=binding(id), booking=row(id), intentId=booking.security_deposit_payment_intent_id;
+  const total=Math.round(Number(booking.security_deposit_amount)*100);
+  if(!intentId||!Number.isSafeInteger(amount)||amount<1||amount>total||
+     typeof reason!=='string'||reason.length<10||reason.length>3000)fail('SCT_DEPOSIT_CLAIM_INVALID');
+  const eligible=()=>{const current=row(id);return !held(id)&&current.status==='returned'&&
+   ['damaged','missing'].includes(current.return_condition)&&current.payment_status==='paid'&&
+   current.security_deposit_status==='claim_pending';};
+  const command=db.prepare('SELECT * FROM commercial_sct_deposit_claims WHERE booking_id=?');
+  const verify=intent=>{
+   if(intent.id!==intentId||intent.livemode!==false||intent.amount!==total||intent.currency!=='eur'||
+      intent.capture_method!=='manual'||intent.metadata?.purpose!=='sct_security_deposit'||
+      intent.metadata?.bookingId!==id||intent.metadata?.platformAccount!==bound.platformAccount||
+      intent.transfer_data||intent.application_fee_amount)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
+   return intent;
+  };
+  let saved=command.get(id);
+  if(saved&&(saved.intent_id!==intentId||saved.amount!==amount||saved.reason!==reason))fail('SCT_DEPOSIT_CLAIM_CONFLICT');
+  if(saved?.status==='done')return {status:'captured',capturedAmount:amount/100};
+  if(!eligible())fail('SCT_DEPOSIT_CLAIM_NOT_READY');
+  const read=async()=>verify(await stripe.paymentIntents.retrieve(intentId,{expand:['latest_charge']}));
+  let intent=await read();
+  if(!saved||intent.status!=='succeeded'){
+   if(reconcileOnly)fail('SCT_DEPOSIT_CAPTURE_UNVERIFIED');
+   const deadline=intent.latest_charge?.payment_method_details?.card?.capture_before;
+   if(!eligible()||intent.status!=='requires_capture'||intent.amount_received!==0||
+      intent.amount_capturable<amount||!Number.isSafeInteger(deadline)||deadline*1000<=now())
+    fail('SCT_DEPOSIT_CAPTURE_NOT_READY');
+   db.prepare("INSERT OR IGNORE INTO commercial_sct_deposit_claims VALUES(?,?,?,?,?,'uncertain')")
+    .run(id,intentId,amount,reason,now());
+   saved=command.get(id);
+   if(saved.intent_id!==intentId||saved.amount!==amount||saved.reason!==reason||
+      now()<saved.created_ms||now()-saved.created_ms>=23*3600000)fail('SCT_DEPOSIT_CLAIM_CONFLICT');
+   if(!eligible())fail('SCT_DEPOSIT_CLAIM_NOT_READY');
+   await stripe.paymentIntents.capture(intentId,{amount_to_capture:amount},
+    {idempotencyKey:`booking:${id}:sct-security-deposit-capture:v1`});
+   intent=await read();
+  }
+  if(intent.status!=='succeeded'||intent.amount_received!==amount||intent.amount_capturable!==0)
+   fail('SCT_DEPOSIT_CAPTURE_UNVERIFIED');
+  db.transaction(()=>{
+   const updated=db.prepare(`UPDATE rental_bookings SET security_deposit_status='captured',
+    security_deposit_provider_status='succeeded',security_deposit_resolved_at=?,security_deposit_resolution=?
+    WHERE booking_id=? AND security_deposit_payment_intent_id=? AND security_deposit_status IN ('claim_pending','captured')`)
+    .run(new Date(now()).toISOString(),reason,id,intentId);
+   if(updated.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
+   db.prepare("UPDATE commercial_sct_deposit_claims SET status='done' WHERE booking_id=?").run(id);
+  }).immediate();
+  return {status:'captured',capturedAmount:amount/100};
  }
  function snapshot(id){const b=binding(id);return {...b,paymentIntentId:null,status:'confirmed',paymentStatus:'unpaid',
   paymentFlow:'separate_charges_and_transfers',financialHold:false,listingApproved:true,supplierEligible:true};}
@@ -518,6 +570,13 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'payment_poll',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
    }
+   if(depositTestEnabled)for(const c of db.prepare(`SELECT c.* FROM commercial_sct_deposit_claims c
+    LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=c.booking_id AND w.kind='deposit_capture'
+    WHERE c.status='uncertain' ORDER BY COALESCE(w.checked_ms,0),c.created_ms,c.booking_id LIMIT 10`).all()){
+    try{results.push({bookingId:c.booking_id,...await captureDeposit(c.booking_id,c.amount,c.reason,{reconcileOnly:true})});}
+    catch(e){results.push({bookingId:c.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
+    finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'deposit_capture',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(c.booking_id,now());}
+   }
    if(depositTestEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
     JOIN commercial_sct_enrollments e USING(booking_id)
     LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='deposit_timeout'
@@ -551,7 +610,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,depositTestEnabled,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,owned,depositTestEnabled,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }
