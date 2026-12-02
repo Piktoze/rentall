@@ -9,6 +9,14 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
   const object=event?.data?.object;
   if(!event?.id?.startsWith('evt_')||typeof event.type!=='string'||!object?.id)fail('COMMERCIAL_EVENT_INVALID');
   if(!['payment_intent.succeeded','payment_intent.payment_failed','refund.created','refund.updated','refund.failed','charge.dispute.created','charge.dispute.updated','charge.dispute.closed'].includes(event.type))return {handled:false};
+  if(runtime.depositTestEnabled&&event.type==='payment_intent.succeeded'&&object.metadata?.purpose==='sct_security_deposit'){
+   const claim=db.prepare('SELECT * FROM commercial_sct_deposit_claims WHERE intent_id=?').get(object.id);
+   if(event.account!=null||event.livemode!==false||object.livemode!==false||!claim||
+      claim.booking_id!==object.metadata.bookingId||object.metadata.platformAccount!==platformAccount)
+    fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+   await runtime.captureDeposit(claim.booking_id,claim.amount,claim.reason,{reconcileOnly:true});
+   return {handled:true};
+  }
   const intentId=event.type.startsWith('payment_intent.')?object.id:oid(object.payment_intent);
   const matches=intentId?db.prepare('SELECT booking_id FROM commercial_sct_bindings WHERE payment_intent_id=? LIMIT 2').all(intentId):[];
   const byMetadata=object.metadata?.bookingId;
