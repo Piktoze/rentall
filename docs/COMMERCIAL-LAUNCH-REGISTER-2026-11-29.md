@@ -245,3 +245,6 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - Connect įjungimui trūksta `CONNECT_ONBOARDING_SECRET_KEY`. Komercinės vykdyklės užstato vartai tebėra uždaryti: viešai nuomai su užstatu reikia atskiro Stripe autorizavimo ir suderinimo su platformos išmokų modeliu. Pasirašyto LIVE įvykio pristatymas ir ankstesni likę priėmimo scenarijai atviri.
 
 - Stripe Support pokalbyje pateikta „RentAll“ užklausa dėl mažiausių apriboto LIVE rakto teisių abiem v2 `POST` operacijoms ir v1 banko sąskaitos nuskaitymui. Automatinis atsakymas v2 leidimų susiejimo nepatvirtino. Paprašyta perduoti Connect API specialistui. LIVE raktas nesukurtas, režimo įjungikliai nepakeisti.
+
+- Stripe specialistas Tyler pateikė bylos numerį `sco_VjjBfPbB3F8UmK`. LIVE teisių kombinacija dar tikrinama.
+- GitHub `aaeed58`, Railway `a9c35abb-a017-4d93-90e4-5c9f2b674ad5` SUCCESS. Esamas administratoriaus užstato nuskaitymo kelias tikrina Stripe kortelės `capture_before`. Izoliuotame valdiklio bandyme, kai terminas nežinomas ar pasibaigęs, Stripe nuskaitymas nekviečiamas. Galiojančios autorizacijos atvejis išlaikytas. SCT užstato gyvavimo ciklas, realūs Stripe TEST bandymai ir ankstesnės priėmimo patikros dar atviri.
