@@ -3564,9 +3564,8 @@ async function openListingDetail(listingId){
   const quantity=Math.max(1,Number(ctx.qty||1)),dateReady=Boolean(ctx.from&&ctx.to);
   const detailLanguage=window.RentInOrbitI18n?.getLanguage()||document.documentElement.lang;
   const chooseRentalDates={lt:'Pasirinkite nuomos datas',en:'Choose rental dates',es:'Elige las fechas de alquiler',de:'Mietzeitraum auswählen',ru:'Выберите даты аренды'};
-  const detailPrice=detailLanguage==='lt'
-    ?new Intl.NumberFormat('lt-LT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(listing.priceDay||0))+' €'
-    :'€'+Number(listing.priceDay||0).toFixed(2);
+  const formatDetailMoney=new Intl.NumberFormat(detailLanguage,{style:'currency',currency:'EUR'}).format;
+  const detailPrice=formatDetailMoney(Number(listing.priceDay||0));
   const detailPhoto=safeImageUrl(listing.coverPhoto||listing.photos?.[0]);
   const dateLabel=dateReady?`${escapeHtml(ctx.from)} → ${escapeHtml(ctx.to)}`:escapeHtml(chooseRentalDates[detailLanguage]||chooseRentalDates.en);
   const supplierName=listing.ownerName||listing.company||'RentInOrbit supplier';
@@ -3582,15 +3581,15 @@ async function openListingDetail(listingId){
         <div class="v92-listing-subline"><b>${rating?`★ ${Number(rating).toFixed(1)} · ${reviewCount} review${reviewCount===1?'':'s'}`:uiText('New listing')}</b><span>•</span><span>${escapeHtml(location||'Location shown after booking')}</span></div>
         <p class="v92-description">${escapeHtml(listing.description||'Rental listing')}</p>
         <section class="rio-trader-disclosure"><h3>Nuomotojas ir vartotojų teisės</h3><p>${rioTraderNoticeMarkup(authoritativeTrader)}</p></section>
-        <div class="v92-trust-row" aria-label="Rental protections"><div><b>${escapeHtml(uiText('✓ Secure booking'))}</b><span>${escapeHtml(uiText('Protected checkout'))}</span></div><div><b>${supplierVerified?'✓ Verified supplier':escapeHtml(uiText('Supplier profile'))}</b><span>${escapeHtml(supplierName)}</span></div><div><b>${escapeHtml(responseLabel)}</b><span>${listing.bookingMode==='instant'?uiText('No approval wait'):uiText('08:00–22:00 local time; overnight paused')}</span></div><div><b>${escapeHtml(uiText('✓ Clear cancellation'))}</b><span>${escapeHtml(uiText((listing.cancellationPolicy||'moderate').toLowerCase()))}</span></div></div>
-        <div class="v92-facts"><div><span>${escapeHtml(uiText('Available'))}</span><b>${Number(listing.quantity||1)} ${escapeHtml(uiText('unit'))}</b></div><div><span>${escapeHtml(uiText('Fulfilment'))}</span><b>${escapeHtml(fulfillment.join(' + ')||uiText('Pickup'))}</b></div><div><span>${escapeHtml(uiText('Deposit'))}</span><b>${listing.deposit?`€${Number(listing.deposit).toFixed(2)}`:uiText('No deposit')}</b></div><div><span>${escapeHtml(uiText('Cancellation'))}</span><b>${escapeHtml(uiText(String(listing.cancellationPolicy||'moderate').toLowerCase()))}</b></div></div>
+        <div class="v92-trust-row" aria-label="Rental protections"><div><b>${escapeHtml(uiText('✓ Secure booking'))}</b><span>${escapeHtml(uiText('Protected checkout'))}</span></div><div><b>${supplierVerified?'✓ Verified supplier':escapeHtml(uiText('Supplier profile'))}</b><span>${escapeHtml(supplierName)}</span></div><div><b>${escapeHtml(responseLabel)}</b><span>${listing.bookingMode==='instant'?uiText('No approval wait'):uiText('08:00–22:00 local time; overnight paused')}</span></div><div><b>${escapeHtml(uiText('✓ Clear cancellation'))}</b><span>${escapeHtml(uiText('Full refund before rental starts'))}</span></div></div>
+        <div class="v92-facts"><div><span>${escapeHtml(uiText('Available'))}</span><b>${Number(listing.quantity||1)} ${escapeHtml(uiText('unit'))}</b></div><div><span>${escapeHtml(uiText('Fulfilment'))}</span><b>${escapeHtml(fulfillment.join(' + ')||uiText('Pickup'))}</b></div><div><span>${escapeHtml(uiText('Deposit'))}</span><b>${listing.deposit?formatDetailMoney(Number(listing.deposit)):uiText('No deposit')}</b></div><div><span>${escapeHtml(uiText('Cancellation'))}</span><b>${escapeHtml(uiText('Full refund before rental starts'))}</b></div></div>
         <section class="v92-reviews"><div class="v92-section-head"><h3>${escapeHtml(uiText('Reviews'))}</h3><span>${rating?`★ ${Number(rating).toFixed(1)}`:uiText('Not rated yet')}</span></div><div class="listing-review-list">${reviewData.reviews?.length?reviewData.reviews.slice(0,4).map(r=>`<div class="listing-review"><b>${'★'.repeat(Math.max(0,Math.min(5,Number(r.rating)||0)))} · ${escapeHtml(r.customerName||'Customer')}</b><p>${escapeHtml(r.comment||'')}</p></div>`).join(''):`<p class="muted">${escapeHtml(uiText('No reviews yet. Be the first renter to review this item.'))}</p>`}</div></section>
       </div>
       <aside class="v92-booking-card" aria-label="Booking summary">
         <div class="v92-price"><b>${escapeHtml(detailPrice)}</b><span> / ${escapeHtml(detailLanguage==='lt'?'para':uiText('day'))}</span></div>${listing.priceWeek?`<p class="v92-weekly">Weekly rate €${Number(listing.priceWeek).toFixed(2)}</p>`:''}
         <button class="v92-selection" id="detailAvailabilityBtn" type="button"><span><small>${escapeHtml(uiText('DATES'))}</small><b>${dateLabel}</b></span><span>›</span></button>
         <div class="v92-selection v92-static"><span><small>${escapeHtml(uiText('QUANTITY'))}</small><b>${quantity}</b></span></div>
-        <div class="v92-estimate"><span>${dateReady?uiText('Estimated rental total'):uiText('Estimated from current search')}</span><b>€${Number(preview.total||0).toFixed(2)}</b></div>
+        <div class="v92-estimate"><span>${dateReady?uiText('Estimated rental total'):uiText('Estimated from current search')}</span><b>${dateReady?escapeHtml(formatDetailMoney(Number(preview.total||0))):'—'}</b></div>
         <button class="primary v92-rent-cta" type="button" id="detailRentBtn">${dateReady?uiText('Check availability & continue'):uiText('Choose dates')}</button>
         <p class="v92-nocharge">${escapeHtml(uiText('You won’t be charged yet.'))}</p><div class="v92-safe-note">${escapeHtml(uiText('🔒 Secure booking · Supplier confirmation · Cancellation policy shown before payment'))}</div>
       </aside>
