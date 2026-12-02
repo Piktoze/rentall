@@ -4597,6 +4597,13 @@ let activePaymentToken=null;
 let activePaymentBookingId=null;
 let activePaymentPreauthorization=false;
 let activePaymentStage=null;
+const sctDepositCopy={
+  lt:['Užstato rezervavimas kortelėje','Pirmiausia patvirtinkite užstato rezervavimą. Nuomą apmokėsite atskirai.','Rezervuoti užstatą'],
+  en:['Card deposit hold','Authorize the deposit first. You will pay for the rental separately.','Authorize deposit'],
+  es:['Retención del depósito en la tarjeta','Autoriza primero el depósito. Pagarás el alquiler por separado.','Autorizar depósito'],
+  de:['Kaution auf der Karte reservieren','Autorisiere zuerst die Kaution. Die Miete bezahlst du separat.','Kaution autorisieren'],
+  ru:['Блокировка залога на карте','Сначала подтвердите блокировку залога. Аренду вы оплатите отдельно.','Заблокировать залог']
+};
 
 function demoPaymentCopy(){
   const lang=(document.documentElement.lang||'lt').slice(0,2);
@@ -4754,19 +4761,20 @@ async function prepareStripePayment(bookingId,paymentToken){
     const paymentElement=stripeElements.create('payment');
     paymentElement.mount('#stripePaymentElement');
 
-    breakdown.innerHTML=activePaymentStage==='deposit'?`<div><span>Užstato rezervavimas kortelėje</span><b>${money(intent.amount)}</b></div>`:`
+    const depositCopy=sctDepositCopy[document.documentElement.lang]||sctDepositCopy.en;
+    breakdown.innerHTML=activePaymentStage==='deposit'?`<div><span>${depositCopy[0]}</span><b>${money(intent.amount)}</b></div>`:`
       <div><span>Customer total</span><b>${money(intent.amount)}</b></div>
       <div><span>Platform fee</span><b>${money(intent.platformFee)}</b></div>
       <div><span>${intent.paymentFlow==='separate_charges_and_transfers'?'Nuomotojo dalis (Stripe kaštus dengia platforma)':'Supplier share'}</span><b>${money(intent.supplierAmount)}</b></div>`;
     panel.hidden=false;
-    message.textContent=activePaymentStage==='deposit'?'Pirmiausia patvirtinkite užstato rezervavimą. Nuomą apmokėsite atskirai.':intent.preauthorization
+    message.textContent=activePaymentStage==='deposit'?depositCopy[1]:intent.preauthorization
       ? 'Patvirtinkite kortelę dabar. Nuomos mokestis bus tik rezervuotas; nuskaičiavimas įvyks automatiškai nuomotojui patvirtinus.'
       : 'Saugiai apmokėkite nuomą per Stripe.';
     state.textContent='';
     const paymentButton=document.getElementById('confirmStripePaymentBtn');
     paymentButton.hidden=false;
     paymentButton.disabled=false;
-    paymentButton.textContent=activePaymentStage==='deposit'?'Rezervuoti užstatą':intent.preauthorization?'Rezervuoti nuomos sumą kortelėje':'Apmokėti nuomą';
+    paymentButton.textContent=activePaymentStage==='deposit'?depositCopy[2]:intent.preauthorization?'Rezervuoti nuomos sumą kortelėje':'Apmokėti nuomą';
   }catch(err){
     panel.hidden=false;
     message.textContent='Booking created, but payment could not be initialized.';
