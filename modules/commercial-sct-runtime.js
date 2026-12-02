@@ -164,7 +164,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    if(attempt.payload_digest!==fingerprint||now()<attempt.created_ms||now()-attempt.created_ms>=23*3600000)
     fail('SCT_DEPOSIT_RECONCILIATION_REQUIRED');
   }
-  const intent=known?await stripe.paymentIntents.retrieve(known):
+  const intent=known?await stripe.paymentIntents.retrieve(known,{expand:['latest_charge']}):
    await stripe.paymentIntents.create(payload,{idempotencyKey:`booking:${id}:sct-security-deposit:v1`});
   if(!/^pi_[A-Za-z0-9_]+$/.test(intent.id||'')||intent.livemode!==false||intent.amount!==amount||
      intent.currency!=='eur'||intent.capture_method!=='manual'||intent.transfer_data||intent.application_fee_amount||
@@ -172,13 +172,18 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
      intent.metadata?.platformAccount!==b.platformAccount||
      !['requires_payment_method','requires_confirmation','requires_action','processing','requires_capture'].includes(intent.status))
    fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
+  const deadline=intent.latest_charge?.payment_method_details?.card?.capture_before;
+  const plannedEnd=Date.parse(booking.end_date+'T21:59:59Z');
+  const authorized=intent.status==='requires_capture'&&intent.amount_capturable===amount&&
+    intent.amount_received===0&&Number.isSafeInteger(deadline)&&Number.isFinite(plannedEnd)&&
+    deadline*1000>Math.max(now(),plannedEnd);
   const current=row(id);
   if(current.status!=='confirmed'||current.payment_status!=='paid'||held(id))fail('SCT_DEPOSIT_NOT_READY');
-  const saved=db.prepare(`UPDATE rental_bookings SET security_deposit_payment_intent_id=?,security_deposit_provider_status=?
+  const saved=db.prepare(`UPDATE rental_bookings SET security_deposit_payment_intent_id=?,security_deposit_provider_status=?,security_deposit_status=?
    WHERE booking_id=? AND (security_deposit_payment_intent_id IS NULL OR security_deposit_payment_intent_id=?)`)
-   .run(intent.id,intent.status,id,intent.id);
+   .run(intent.id,intent.status,authorized?'authorized':'authorization_pending',id,intent.id);
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
-  return {paymentIntentId:intent.id,clientSecret:intent.client_secret,amount:amount/100,currency:'eur',status:intent.status};
+  return {paymentIntentId:intent.id,clientSecret:intent.client_secret,amount:amount/100,currency:'eur',status:intent.status,depositStatus:authorized?'authorized':'authorization_pending'};
  }
  function snapshot(id){const b=binding(id);return {...b,paymentIntentId:null,status:'confirmed',paymentStatus:'unpaid',
   paymentFlow:'separate_charges_and_transfers',financialHold:false,listingApproved:true,supplierEligible:true};}
@@ -474,7 +479,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,owned,depositTestEnabled,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }
