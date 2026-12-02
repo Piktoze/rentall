@@ -243,3 +243,5 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 
 - Viešo katalogo Connect įjungiklis `RENTINORBIT_PUBLIC_CONNECT_ENABLED` taiko autentifikuoto nuomotojo vaidmenį ir Stripe paskyros susiejimą su sesijos naudotojo ID. Asmeninės leidžiamų paskyrų taisyklės šiam keliui nebetaikomos. Atskiro privataus TEST kelio nuostatos nepakeistos. Rezervacijos API neleidžia rezervuoti savo skelbimo.
 - Connect įjungimui trūksta `CONNECT_ONBOARDING_SECRET_KEY`. Komercinės vykdyklės užstato vartai tebėra uždaryti: viešai nuomai su užstatu reikia atskiro Stripe autorizavimo ir suderinimo su platformos išmokų modeliu. Pasirašyto LIVE įvykio pristatymas ir ankstesni likę priėmimo scenarijai atviri.
+
+- Stripe Support pokalbyje pateikta „RentAll“ užklausa dėl mažiausių apriboto LIVE rakto teisių abiem v2 `POST` operacijoms ir v1 banko sąskaitos nuskaitymui. Automatinis atsakymas v2 leidimų susiejimo nepatvirtino. Paprašyta perduoti Connect API specialistui. LIVE raktas nesukurtas, režimo įjungikliai nepakeisti.
