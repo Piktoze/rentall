@@ -32,6 +32,23 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
    return {handled:true};
   }
   const intentId=event.type.startsWith('payment_intent.')?object.id:oid(object.payment_intent);
+  if(runtime.depositTestEnabled&&event.type.startsWith('charge.dispute.')&&intentId){
+   const bookingId=db.prepare('SELECT booking_id FROM rental_bookings WHERE security_deposit_payment_intent_id=?').get(intentId)?.booking_id;
+   if(bookingId&&runtime.owned(bookingId)){
+    if(event.account!=null||event.livemode!==false||object.livemode!==false)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+    const dispute=await stripe.disputes.retrieve(object.id);
+    const charge=await stripe.charges.retrieve(oid(dispute.charge));
+    const intent=await stripe.paymentIntents.retrieve(intentId);
+    if(dispute.id!==object.id||dispute.livemode!==false||dispute.currency!=='eur'||
+       oid(dispute.payment_intent)!==intentId||charge.id!==oid(dispute.charge)||charge.livemode!==false||
+       oid(charge.payment_intent)!==intentId||intent.id!==intentId||intent.livemode!==false||
+       intent.metadata?.purpose!=='sct_security_deposit'||intent.metadata?.bookingId!==bookingId||
+       intent.metadata?.platformAccount!==platformAccount||!Number.isSafeInteger(dispute.amount)||
+       dispute.amount<=0||dispute.amount>intent.amount_received)fail('COMMERCIAL_DISPUTE_READBACK_MISMATCH');
+    runtime.setHold(bookingId,'Stripe deposit dispute '+dispute.id+' requires ledger reconciliation');
+    return {handled:true};
+   }
+  }
   const matches=intentId?db.prepare('SELECT booking_id FROM commercial_sct_bindings WHERE payment_intent_id=? LIMIT 2').all(intentId):[];
   const byMetadata=object.metadata?.bookingId;
   const bookingId=matches.length===1?matches[0].booking_id:byMetadata;

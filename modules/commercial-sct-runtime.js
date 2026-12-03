@@ -87,14 +87,14 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const command=(id,kind)=>db.prepare('SELECT * FROM commercial_sct_commands WHERE booking_id=? AND kind=?').get(id,kind);
  const binding=id=>{const b=getCommercialBinding(db,id);
   if(b&&b.platformAccount!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID)fail('COMMERCIAL_PLATFORM_BINDING_CONFLICT');if(!owned(id)||!b)fail('SCT_NEW_BOOKING_REQUIRED');return b;};
- function held(id){
+ function held(id,{allowResolvedRentalDisputes=false}={}){
   if(enrollment(id)?.hold_reason) return true;
   const supplier=db.prepare(`SELECT s.status FROM rental_bookings b JOIN rental_listings l USING(listing_id)
    JOIN supplier_onboarding s ON s.email=l.owner_email COLLATE NOCASE WHERE b.booking_id=?`).get(id);
   if(supplier?.status==='suspended')return true;
   for(const table of ['rental_disputes','stripe_rental_disputes'])
    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)&&
-    db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=? LIMIT 1`).get(id))return true;
+    db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=? ${table==='rental_disputes'&&allowResolvedRentalDisputes?"AND (status!='resolved' OR resolved_at IS NULL OR trim(COALESCE(resolution,''))='')":''} LIMIT 1`).get(id))return true;
   return false;
  }
  async function recipient(accountId,entityType){
@@ -222,7 +222,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const total=Math.round(Number(booking.security_deposit_amount)*100);
   if(!intentId||!Number.isSafeInteger(amount)||amount<1||amount>total||
      typeof reason!=='string'||reason.length<10||reason.length>3000)fail('SCT_DEPOSIT_CLAIM_INVALID');
-  const eligible=()=>{const current=row(id);return !held(id)&&current.status==='returned'&&
+  const eligible=()=>{const current=row(id);return !held(id,{allowResolvedRentalDisputes:true})&&current.status==='returned'&&
    ['damaged','missing'].includes(current.return_condition)&&current.payment_status==='paid'&&
    current.security_deposit_status==='claim_pending';};
   const command=db.prepare('SELECT * FROM commercial_sct_deposit_claims WHERE booking_id=?');
