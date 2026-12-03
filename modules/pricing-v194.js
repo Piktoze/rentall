@@ -59,6 +59,7 @@ export function pricingSnapshot(pricing){
     bookingAmountCents:normalizeMoneyCents(pricing.bookingAmountCents),
     commissionAmountCents:normalizeMoneyCents(pricing.commissionAmountCents),
     supplierAmountCents:normalizeMoneyCents(pricing.supplierAmountCents),
+    providerCostBearer:String(pricing.providerCostBearer??PLATFORM_COST_POLICY.paymentProcessing),
     pricingSource:String(pricing.pricingSource||'supplier_plan')
   });
 }
