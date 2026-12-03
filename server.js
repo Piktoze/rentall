@@ -462,8 +462,12 @@ function getSctOnboarding(){
   return sctOnboardingPromise;
  }
  if(!sctRuntime)throw new Error('SCT_RUNTIME_REQUIRED');
- if(!sctOnboardingPromise)sctOnboardingPromise=createSctSupplierOnboarding({db,env:process.env,runtime:sctRuntime,
-  stripe:commercialRuntime?.mode==='live'?createCommercialStripeClient(stripeKey):createIsolatedStripeTestClient(stripeKey)}).catch(err=>{sctOnboardingPromise=null;throw err;});
+const live=commercialRuntime?.mode==='live';
+ const onboardingKey=live?process.env.CONNECT_ONBOARDING_SECRET_KEY:stripeKey;
+ if(live&&(!onboardingKey||onboardingKey===stripeKey))throw Error('COMMERCIAL_SEPARATE_ONBOARDING_KEY_REQUIRED');
+ if(!sctOnboardingPromise)sctOnboardingPromise=createSctSupplierOnboarding({db,runtime:sctRuntime,
+  env:live?{...process.env,STRIPE_SECRET_KEY:onboardingKey}:process.env,
+  stripe:live?createCommercialStripeClient(onboardingKey):createIsolatedStripeTestClient(onboardingKey)}).catch(err=>{sctOnboardingPromise=null;throw err;});
  return sctOnboardingPromise;
 }
 app.use('/api',onboardingOnlyWriteGuard(onboardingOnlyEnabled));
@@ -3067,7 +3071,7 @@ app.post('/api/payments/deposit-intent', simpleRateLimit({windowMs:60000,max:12,
     const accountOwner=!!(user?.email&&String(user.email).toLowerCase()===String(booking.customerEmail||'').toLowerCase());
     const guestOwner=!user&&!!verifyBookingPaymentToken(bookingId,accessToken);
     if(!accountOwner&&!guestOwner)return res.status(403).json({error:'Booking access denied'});
-    if(commercialSandbox&&commercialRuntime?.depositTestEnabled&&commercialRuntime.owned(bookingId)){
+    if(commercialRuntime?.depositEnabled&&commercialRuntime.owned(bookingId)){
       res.set('Cache-Control','private, no-store');
       return res.json(await commercialRuntime.authorizeDeposit(bookingId));
     }
@@ -3529,7 +3533,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
     const bookingId = `RB-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
     if(sctRuntime){
       if(!authenticatedUser) return res.status(401).json({error:'SCT requires an authenticated renter'});
-      if(authoritativePrice.securityDeposit!==0&&!(commercialSandbox&&commercialRuntime?.depositTestEnabled))return res.status(409).json({code:'SCT_TEST_DEPOSIT_REQUIRES_SEPARATE_FLOW'});
+      if(authoritativePrice.securityDeposit!==0&&!commercialRuntime?.depositEnabled)return res.status(409).json({code:'SCT_TEST_DEPOSIT_REQUIRES_SEPARATE_FLOW'});
       sctRuntime.newBookingRecipient(listingForBooking.ownerEmail);
     }
     const commercialFullRefund=Boolean(commercialRuntime)&&!(process.env.NODE_ENV==='test'&&process.env.COMMERCIAL_CANCELLATION_REHEARSAL==='true');
@@ -4918,7 +4922,7 @@ app.post('/api/admin/bookings/:bookingId/deposit/capture', requireRole('admin'),
     if(hasStripeRentalDisputeHold(db,booking.bookingId))
       return res.status(409).json({code:'STRIPE_DISPUTE_RECONCILIATION_REQUIRED'});
     const isCommercialDeposit=commercialRuntime?.owned(booking.bookingId);
-    if(isCommercialDeposit&&!commercialRuntime.depositTestEnabled)
+    if(isCommercialDeposit&&!commercialRuntime.depositEnabled)
       return res.status(409).json({code:'SCT_DEPOSIT_SETTLEMENT_NOT_ENABLED'});
     if(isCommercialDeposit&&(!['number','string'].includes(typeof req.body?.amount)||!/^\d+(?:\.\d{1,2})?$/.test(String(req.body.amount))))
       return res.status(400).json({code:'EXPLICIT_DEPOSIT_CAPTURE_AMOUNT_REQUIRED'});

@@ -26,6 +26,7 @@ async function fixture(payer='platform',options={}){
  const stripe=createCommercialStripeClient(key),pis=[],charges=[],refunds=[],transfers=[];
  const calls={payment:0,refund:0,transfer:0},fault={};
  const list=data=>async()=>({data,has_more:false});
+ stripe.balance.retrieve=async()=>({livemode:true});
  stripe.accounts.retrieve=async()=>({id:'acct_commercialPlatform',charges_enabled:true,payouts_enabled:true,details_submitted:true,capabilities:{card_payments:'active'},requirements:{currently_due:[],past_due:[]}});
  stripe.v2.core.accounts.retrieve=async()=>account;
  stripe.paymentIntents.create=async payload=>{calls.payment++;const p={...payload,id:'pi_runtime'+(++seq),livemode:true,
@@ -54,10 +55,10 @@ async function fixture(payer='platform',options={}){
    amount:p.amount,amount_captured:p.amount,amount_refunded:0,refunded:false,disputed:false,currency:'eur',balance_transaction:'txn_runtime'});}
  return {service,stripe,paid,calls,fault,transfers,refunds,pis,charges};
 }
-async function booking(f,commissionBps){await f.service.registerRecipient(supplier,account.id,'individual');
+async function booking(f,commissionBps,securityDepositAmount=0){await f.service.registerRecipient(supplier,account.id,'individual');
  const id='RB-synthetic-'+(++seq);d.db.transaction(()=>{
   d.createRentalBookingAtomic({bookingId:id,listingId:'sct-runtime-item',startDate:'2099-01-01',endDate:'2099-01-02',
-   quantity:1,status:'pending',customerEmail:customer,customerName:'Synthetic renter',orderValue:100});
+   quantity:1,status:'pending',customerEmail:customer,customerName:'Synthetic renter',orderValue:100,securityDepositAmount});
   if(commissionBps!==undefined)d.db.prepare("UPDATE rental_bookings SET pricing_commission_bps=? WHERE booking_id=?").run(commissionBps,id);
   f.service.enrollNewBooking(id,supplier);
  }).immediate();d.updateRentalBookingStatus(id,'confirmed');return id;
@@ -350,4 +351,37 @@ for(const bps of [0,500,1000,1500,2000])test(`saved ${bps} bps controls settleme
  await f.service.refund(refunded,10000);
  assert.equal(f.refunds.at(-1).amount,10000);assert.equal(f.transfers.length,1);
  assert.equal(d.db.prepare("SELECT count(*) n FROM commission_documents WHERE booking_id=?").get(refunded).n,0);
+});
+
+test('LIVE deposit gate rejects deposits by default and binds provider mode before rent',async()=>{
+ const off=await fixture('platform',{COMMERCIAL_SCT_DEPOSIT_TEST:'true'});
+ await assert.rejects(booking(off,undefined,5),{code:'SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED'});
+ const on=await fixture('platform',{COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'});
+ const id=await booking(on,undefined,5);
+ const staged=await on.service.createPayment(id);
+ assert.equal(staged.paymentStage,'deposit');
+ assert.equal(staged.depositStatus,'authorization_pending');
+ assert.equal(on.calls.payment,1);
+ assert.equal(on.pis[0].capture_method,'manual');
+ assert.equal(on.pis[0].amount,500);
+ on.pis[0].livemode=false;
+ await assert.rejects(on.service.authorizeDeposit(id),{code:'SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH'});
+ assert.equal(on.calls.payment,1);
+ on.stripe.balance.retrieve=async()=>({livemode:false});
+ await assert.rejects(createCommercialSctRuntime({db:d.db,stripe:on.stripe,
+  env:{...env,COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'}}),{code:'COMMERCIAL_LIVE_DEPOSIT_MODE_MISMATCH'});
+});
+
+test('LIVE commission for returned deposit booking requires provider-confirmed release',async()=>{
+ const f=await fixture('platform',{COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'});
+ const id=await booking(f,undefined,5);
+ d.setBookingPaymentDetails({bookingId:id,paymentIntentId:'pi_syntheticRent',paymentStatus:'paid',paymentProvider:'stripe'});
+ returned(id);
+ const saveDeposit=d.db.prepare("UPDATE rental_bookings SET security_deposit_payment_intent_id='pi_syntheticDeposit',security_deposit_status=?,security_deposit_provider_status=? WHERE booking_id=?");
+ saveDeposit.run('released','requires_capture',id);
+ assert.throws(()=>f.service.commission.invoice(id),{code:'COMMISSION_COMPLETION_NOT_READY'});
+ saveDeposit.run('released','canceled',id);
+ const document=f.service.commission.invoice(id);
+ assert.equal(document.amount_cents,1500);
+ assert.equal(f.service.commission.invoice(id).number,document.number);
 });

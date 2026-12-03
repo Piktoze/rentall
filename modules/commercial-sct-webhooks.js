@@ -8,10 +8,10 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
  return async function handleVerifiedEvent(event){
   const object=event?.data?.object;
   if(!event?.id?.startsWith('evt_')||typeof event.type!=='string'||!object?.id)fail('COMMERCIAL_EVENT_INVALID');
-  if(runtime.depositTestEnabled&&event.type==='payment_intent.canceled'&&object.metadata?.purpose==='sct_security_deposit'){
+  if((runtime.depositEnabled||(!live&&runtime.depositTestEnabled))&&event.type==='payment_intent.canceled'&&object.metadata?.purpose==='sct_security_deposit'){
    const bookingId=object.metadata.bookingId;
    const deposit=db.prepare('SELECT security_deposit_payment_intent_id,security_deposit_status FROM rental_bookings WHERE booking_id=?').get(bookingId);
-   if(event.account!=null||event.livemode!==false||object.livemode!==false||
+   if(event.account!=null||event.livemode!==live||object.livemode!==live||
       object.metadata.platformAccount!==platformAccount||!runtime.owned(bookingId)||
       deposit?.security_deposit_payment_intent_id!==object.id)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
    if(deposit.security_deposit_status==='released')return {handled:true,duplicate:true};
@@ -25,9 +25,9 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
   if(runtime.damage&&event.type==='transfer.reversed'&&object.metadata?.purpose==='sct_damage_compensation'){
    const bookingId=object.metadata.bookingId, posted=runtime.damage.get(bookingId);
    if(!posted||posted.transfer_id!==object.id||!runtime.owned(bookingId)||event.account!=null||
-      event.livemode!==false||object.livemode!==false)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+      event.livemode!==live||object.livemode!==live)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
    const transfer=await stripe.transfers.retrieve(object.id);
-   if(transfer.id!==posted.transfer_id||transfer.livemode!==false||transfer.currency!=='eur'||
+   if(transfer.id!==posted.transfer_id||transfer.livemode!==live||transfer.currency!=='eur'||
       oid(transfer.destination)!==posted.destination||oid(transfer.source_transaction)!==posted.charge_id||
       transfer.amount!==posted.amount_cents||!Number.isSafeInteger(transfer.amount_reversed)||
       transfer.amount_reversed<=0||transfer.amount_reversed>posted.amount_cents||
@@ -39,9 +39,9 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
    return {handled:true};
   }
   if(!['payment_intent.succeeded','payment_intent.payment_failed','refund.created','refund.updated','refund.failed','charge.dispute.created','charge.dispute.updated','charge.dispute.closed'].includes(event.type))return {handled:false};
-  if(runtime.depositTestEnabled&&event.type==='payment_intent.succeeded'&&object.metadata?.purpose==='sct_security_deposit'){
+  if((runtime.depositEnabled||(!live&&runtime.depositTestEnabled))&&event.type==='payment_intent.succeeded'&&object.metadata?.purpose==='sct_security_deposit'){
    const claim=db.prepare('SELECT * FROM commercial_sct_deposit_claims WHERE intent_id=?').get(object.id);
-   if(event.account!=null||event.livemode!==false||object.livemode!==false||!claim||
+   if(event.account!=null||event.livemode!==live||object.livemode!==live||!claim||
       claim.booking_id!==object.metadata.bookingId||object.metadata.platformAccount!==platformAccount)
     fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
    await runtime.captureDeposit(claim.booking_id,claim.amount,claim.reason,{reconcileOnly:true});
@@ -51,11 +51,11 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
   if(runtime.damage&&['refund.created','refund.updated','refund.failed'].includes(event.type)&&intentId){
    const bookingId=db.prepare('SELECT booking_id FROM rental_bookings WHERE security_deposit_payment_intent_id=?').get(intentId)?.booking_id;
    if(bookingId&&runtime.owned(bookingId)){
-    if(event.account!=null||event.livemode!==false||object.livemode!==false)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+    if(event.account!=null||event.livemode!==live||object.livemode!==live)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
     const refund=await stripe.refunds.retrieve(object.id);
     const intent=await stripe.paymentIntents.retrieve(intentId);
-    if(refund.id!==object.id||refund.livemode!==false||refund.currency!=='eur'||oid(refund.payment_intent)!==intentId||
-       oid(refund.charge)!==oid(intent.latest_charge)||intent.id!==intentId||intent.livemode!==false||
+    if(refund.id!==object.id||refund.livemode!==live||refund.currency!=='eur'||oid(refund.payment_intent)!==intentId||
+       oid(refund.charge)!==oid(intent.latest_charge)||intent.id!==intentId||intent.livemode!==live||
        intent.metadata?.purpose!=='sct_security_deposit'||intent.metadata?.bookingId!==bookingId||
        intent.metadata?.platformAccount!==platformAccount||!Number.isSafeInteger(refund.amount)||
        refund.amount<=0||refund.amount>intent.amount_received)fail('COMMERCIAL_DAMAGE_REFUND_MISMATCH');
@@ -64,16 +64,16 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
     return {handled:true};
    }
   }
-  if(runtime.depositTestEnabled&&event.type.startsWith('charge.dispute.')&&intentId){
+  if((runtime.depositEnabled||(!live&&runtime.depositTestEnabled))&&event.type.startsWith('charge.dispute.')&&intentId){
    const bookingId=db.prepare('SELECT booking_id FROM rental_bookings WHERE security_deposit_payment_intent_id=?').get(intentId)?.booking_id;
    if(bookingId&&runtime.owned(bookingId)){
-    if(event.account!=null||event.livemode!==false||object.livemode!==false)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+    if(event.account!=null||event.livemode!==live||object.livemode!==live)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
     const dispute=await stripe.disputes.retrieve(object.id);
     const charge=await stripe.charges.retrieve(oid(dispute.charge));
     const intent=await stripe.paymentIntents.retrieve(intentId);
-    if(dispute.id!==object.id||dispute.livemode!==false||dispute.currency!=='eur'||
-       oid(dispute.payment_intent)!==intentId||charge.id!==oid(dispute.charge)||charge.livemode!==false||
-       oid(charge.payment_intent)!==intentId||intent.id!==intentId||intent.livemode!==false||
+    if(dispute.id!==object.id||dispute.livemode!==live||dispute.currency!=='eur'||
+       oid(dispute.payment_intent)!==intentId||charge.id!==oid(dispute.charge)||charge.livemode!==live||
+       oid(charge.payment_intent)!==intentId||intent.id!==intentId||intent.livemode!==live||
        intent.metadata?.purpose!=='sct_security_deposit'||intent.metadata?.bookingId!==bookingId||
        intent.metadata?.platformAccount!==platformAccount||!Number.isSafeInteger(dispute.amount)||
        dispute.amount<=0||dispute.amount>intent.amount_received)fail('COMMERCIAL_DISPUTE_READBACK_MISMATCH');

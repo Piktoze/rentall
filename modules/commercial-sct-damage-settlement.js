@@ -1,7 +1,7 @@
 // Separate deposit compensation ledger. No rental commission is issued here.
 const oid=value=>typeof value==='string'?value:value?.id;
 const fail=code=>{throw Object.assign(Error(code),{code});};
-export function createDamageSettlement({db,stripe,platformAccount,now=Date.now}){
+export function createDamageSettlement({db,stripe,platformAccount,live=false,now=Date.now}){
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_damage_transfers(
  booking_id TEXT PRIMARY KEY,charge_id TEXT NOT NULL UNIQUE,destination TEXT NOT NULL,
  amount_cents INTEGER NOT NULL,fee_cents INTEGER NOT NULL,transfer_id TEXT UNIQUE,created_ms INTEGER NOT NULL);
@@ -22,7 +22,7 @@ export function createDamageSettlement({db,stripe,platformAccount,now=Date.now})
   };
   check();
   const intent=await stripe.paymentIntents.retrieve(intentId);
-  if(intent.id!==intentId||intent.livemode!==false||intent.currency!=='eur'||intent.status!=='succeeded'||
+  if(intent.id!==intentId||intent.livemode!==live||intent.currency!=='eur'||intent.status!=='succeeded'||
      intent.capture_method!=='manual'||intent.amount!==authorizedAmount||intent.amount_received!==amount||
      intent.amount_capturable!==0||intent.metadata?.purpose!=='sct_security_deposit'||
      intent.metadata?.bookingId!==bookingId||intent.metadata?.platformAccount!==platformAccount||
@@ -36,7 +36,7 @@ export function createDamageSettlement({db,stripe,platformAccount,now=Date.now})
   if(![refunds,disputes].every(p=>Array.isArray(p.data)&&!p.data.length&&p.has_more===false))
    fail('SCT_DAMAGE_ADJUSTMENT_REVIEW_REQUIRED');
   const txn=charge.balance_transaction;
-  if(charge.id!==chargeId||charge.livemode!==false||oid(charge.payment_intent)!==intentId||
+  if(charge.id!==chargeId||charge.livemode!==live||oid(charge.payment_intent)!==intentId||
      charge.currency!=='eur'||charge.amount_captured!==amount||charge.amount_refunded!==0||
      charge.captured!==true||charge.paid!==true||charge.disputed!==false||
      txn?.currency!=='eur'||txn.amount!==amount||!Number.isSafeInteger(txn.fee)||txn.fee<0||
@@ -46,7 +46,7 @@ export function createDamageSettlement({db,stripe,platformAccount,now=Date.now})
   const found=await stripe.transfers.list({transfer_group:transferGroup,limit:2});
   if(!Array.isArray(found.data)||found.has_more!==false||found.data.length>1)fail('SCT_DAMAGE_TRANSFER_CONFLICT');
   const verify=transfer=>{
-   if(!/^tr_[a-zA-Z0-9_]+$/.test(transfer?.id||'')||transfer.livemode!==false||
+   if(!/^tr_[a-zA-Z0-9_]+$/.test(transfer?.id||'')||transfer.livemode!==live||
       transfer.amount!==amount||transfer.currency!=='eur'||oid(transfer.destination)!==destination||
       oid(transfer.source_transaction)!==chargeId||transfer.transfer_group!==transferGroup||
       transfer.amount_reversed!==0||transfer.reversed!==false||

@@ -54,7 +54,9 @@ async function openRuntime(options,live){
  if(db.prepare(`SELECT 1 FROM rental_bookings b WHERE COALESCE(b.stripe_payment_intent_id,'')!='' ${enrolled?'AND NOT EXISTS (SELECT 1 FROM commercial_sct_enrollments e WHERE e.booking_id=b.booking_id)':''} LIMIT 1`).get())fail('COMMERCIAL_HISTORICAL_FINANCIAL_DATA');
  // Read-only account identity check before installing tables or authorizing financial work.
  const account=await stripe.accounts.retrieve();
- if(!live&&(await stripe.balance.retrieve()).livemode!==false)fail('COMMERCIAL_SANDBOX_MODE_MISMATCH');
+ const liveDeposit=live&&env.COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED==='true';
+ if((!live||liveDeposit)&&(await stripe.balance.retrieve()).livemode!==live)
+  fail(live?'COMMERCIAL_LIVE_DEPOSIT_MODE_MISMATCH':'COMMERCIAL_SANDBOX_MODE_MISMATCH');
  if(account.id!==expected||(live&&(account.charges_enabled!==true||account.payouts_enabled!==true||account.details_submitted!==true||account.capabilities?.card_payments!=='active'||account.requirements?.disabled_reason||!Array.isArray(account.requirements?.currently_due)||account.requirements.currently_due.length||!Array.isArray(account.requirements?.past_due)||account.requirements.past_due.length))||(!live&&account.charges_enabled!==true))fail('COMMERCIAL_PLATFORM_NOT_READY');
  assertPlatformCostConfiguration(env,{checkDefaultCommission:false});db.pragma('synchronous = FULL');
  if(db.pragma('synchronous',{simple:true})!==2)fail('COMMERCIAL_DURABLE_JOURNAL_REQUIRED');
@@ -63,14 +65,14 @@ async function openRuntime(options,live){
 function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRefundSettled=()=>{}},live){
  assertPlatformCostConfiguration(env,{checkDefaultCommission:false});
  const feePayer='platform';
- const depositTestEnabled=!live&&env.COMMERCIAL_SCT_DEPOSIT_TEST==='true';
- if(depositTestEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_attempts(booking_id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, payload_digest TEXT NOT NULL)');
- if(depositTestEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_claims(booking_id TEXT PRIMARY KEY, intent_id TEXT NOT NULL UNIQUE, amount INTEGER NOT NULL, reason TEXT NOT NULL, created_ms INTEGER NOT NULL, status TEXT NOT NULL)');
- const damage=depositTestEnabled&&env.COMMERCIAL_SCT_DAMAGE_SETTLEMENT_TEST==='true'
-  ?createDamageSettlement({db,stripe,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,now}):null;
+ const depositEnabled=live?env.COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED==='true':env.COMMERCIAL_SCT_DEPOSIT_TEST==='true';
+ if(depositEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_attempts(booking_id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, payload_digest TEXT NOT NULL)');
+ if(depositEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_claims(booking_id TEXT PRIMARY KEY, intent_id TEXT NOT NULL UNIQUE, amount INTEGER NOT NULL, reason TEXT NOT NULL, created_ms INTEGER NOT NULL, status TEXT NOT NULL)');
+ const damage=depositEnabled&&(live||env.COMMERCIAL_SCT_DAMAGE_SETTLEMENT_TEST==='true')
+  ?createDamageSettlement({db,stripe,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live,now}):null;
  const mode=live?'live':'test';
  installCommercialBindings(db,mode);
- const commission=createCommissionCompletion({db,env,now:()=>new Date(now())});
+ const commission=createCommissionCompletion({db,env,depositSettlementEnabled:depositEnabled,now:()=>new Date(now())});
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_recipients(
   email TEXT PRIMARY KEY COLLATE NOCASE,account_id TEXT NOT NULL UNIQUE,entity_type TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS commercial_sct_enrollments(
@@ -133,7 +135,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const b=row(id),r=newBookingRecipient(email);
   if(!b||!Number.isFinite(Date.parse(b.created_at))||Math.abs(now()-Date.parse(b.created_at))>30000)fail('COMMERCIAL_FRESH_BOOKING_REQUIRED');
   if(!b||b.status!=='pending'||b.payment_status!=='unpaid'||b.stripe_payment_intent_id||
-   (!depositTestEnabled&&Number(b.security_deposit_amount||0)!==0)||owned(id))fail('SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED');
+   (!depositEnabled&&Number(b.security_deposit_amount||0)!==0)||owned(id))fail('SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED');
   const cents=Math.round(b.order_value*100);
   if(!Number.isSafeInteger(cents)||cents<50)fail('SCT_INVALID_AMOUNT');
   const commissionBps=b.pricing_commission_bps??PLATFORM_COST_POLICY.commissionBps;
@@ -153,7 +155,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  // The TEST path has its own intent and idempotency key. The rent binding
  // continues to hold only the rent amount and its original fee snapshot.
  async function authorizeDeposit(id){
-  if(!depositTestEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
+  if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const b=binding(id), booking=row(id);
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
   if(booking.status!=='confirmed'||!['unpaid','requires_payment_method','paid'].includes(booking.payment_status)||held(id)||
@@ -170,7 +172,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   }
   const intent=known?await stripe.paymentIntents.retrieve(known,{expand:['latest_charge']}):
    await stripe.paymentIntents.create(payload,{idempotencyKey:`booking:${id}:sct-security-deposit:v1`});
-  if(!/^pi_[A-Za-z0-9_]+$/.test(intent.id||'')||intent.livemode!==false||intent.amount!==amount||
+  if(!/^pi_[A-Za-z0-9_]+$/.test(intent.id||'')||intent.livemode!==live||intent.amount!==amount||
      intent.currency!=='eur'||intent.capture_method!=='manual'||intent.transfer_data||intent.application_fee_amount||
      intent.metadata?.purpose!==metadata.purpose||intent.metadata?.bookingId!==id||
      intent.metadata?.platformAccount!==b.platformAccount||
@@ -190,14 +192,14 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   return {paymentIntentId:intent.id,clientSecret:intent.client_secret,amount:amount/100,currency:'eur',status:intent.status,depositStatus:authorized?'authorized':'authorization_pending'};
  }
  async function releaseDeposit(id,{reconcileOnly=false}={}){
-  if(!depositTestEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
+  if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const bound=binding(id), booking=row(id), intentId=booking.security_deposit_payment_intent_id;
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
   const eligible=()=>{const current=row(id);return !held(id)&&(current.status==='cancelled'||
    (current.status==='returned'&&current.return_condition==='good'&&commission.readiness(id).bothAccepted));};
   if(!intentId||!Number.isSafeInteger(amount)||amount<50||!eligible())fail('SCT_DEPOSIT_RELEASE_NOT_READY');
   const verify=intent=>{
-   if(intent.id!==intentId||intent.livemode!==false||intent.amount!==amount||intent.amount_received!==0||
+   if(intent.id!==intentId||intent.livemode!==live||intent.amount!==amount||intent.amount_received!==0||
       intent.currency!=='eur'||intent.capture_method!=='manual'||intent.metadata?.purpose!=='sct_security_deposit'||
       intent.metadata?.bookingId!==id||intent.metadata?.platformAccount!==bound.platformAccount)
     fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
@@ -220,7 +222,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   return {status:'released'};
  }
  async function captureDeposit(id,amount,reason,{reconcileOnly=false}={}){
-  if(!depositTestEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
+  if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const bound=binding(id), booking=row(id), intentId=booking.security_deposit_payment_intent_id;
   const total=Math.round(Number(booking.security_deposit_amount)*100);
   if(!intentId||!Number.isSafeInteger(amount)||amount<1||amount>total||
@@ -230,7 +232,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    current.security_deposit_status==='claim_pending';};
   const command=db.prepare('SELECT * FROM commercial_sct_deposit_claims WHERE booking_id=?');
   const verify=intent=>{
-   if(intent.id!==intentId||intent.livemode!==false||intent.amount!==total||intent.currency!=='eur'||
+   if(intent.id!==intentId||intent.livemode!==live||intent.amount!==total||intent.currency!=='eur'||
       intent.capture_method!=='manual'||intent.metadata?.purpose!=='sct_security_deposit'||
       intent.metadata?.bookingId!==id||intent.metadata?.platformAccount!==bound.platformAccount||
       intent.transfer_data||intent.application_fee_amount)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
@@ -287,7 +289,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(kind==='transfer'&&!cancelled&&!commission.readiness(id).bothAccepted)fail('COMMISSION_BOTH_RETURN_ACCEPTANCES_REQUIRED');
   if(kind==='transfer'&&!cancelled&&(b.status!=='returned'||!Number.isFinite(Date.parse(b.returned_at))||Date.parse(b.returned_at)>now()||
    b.return_condition!=='good'||b.payment_status!=='paid'||b.stripe_refund_id||
-   (Number(b.security_deposit_amount||0)!==0&&(!depositTestEnabled||b.security_deposit_status!=='released'))))fail('SCT_RETURN_NOT_RELEASABLE');
+   (Number(b.security_deposit_amount||0)!==0&&(!depositEnabled||b.security_deposit_status!=='released'))))fail('SCT_RETURN_NOT_RELEASABLE');
   if(['refund','cancel'].includes(kind)&&(!['pending','confirmed'].includes(b.status)||b.returned_at||b.stripe_refund_id))fail('SCT_CANCELLATION_NOT_READY');
   if(kind!=='payment'){
    const other=db.prepare("SELECT kind FROM commercial_sct_commands WHERE booking_id=? AND kind NOT IN ('payment',?)").get(id,kind);
@@ -339,7 +341,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  async function createPayment(id){
   validateLocal(id,'payment');const b=binding(id);
-  if(depositTestEnabled&&Number(row(id).security_deposit_amount)>0){
+  if(depositEnabled&&Number(row(id).security_deposit_amount)>0){
    const deposit=await authorizeDeposit(id);
    if(deposit.depositStatus!=='authorized'){
     if(deposit.status==='requires_capture')fail('SCT_DEPOSIT_WINDOW_TOO_SHORT');
@@ -480,7 +482,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    const verified=()=>binding(id).paymentIntentId===paymentIntentId&&
     !verifyCommercialPaymentIntent(snapshot(id),pi,live).blocked&&Number(pi.amount_received||0)===0;
    if(!verified())fail('SCT_CANCEL_NOT_CONFIRMED');
-   if(depositTestEnabled&&pi.status!=='canceled'&&
+   if(depositEnabled&&pi.status!=='canceled'&&
       ['requires_payment_method','requires_confirmation','requires_action','requires_capture'].includes(pi.status)&&
       now()>=c.created_ms&&now()-c.created_ms<23*3600000){
     const booking=validateLocal(id,'cancel');
@@ -574,14 +576,14 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'payment_poll',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
    }
-   if(depositTestEnabled)for(const c of db.prepare(`SELECT c.* FROM commercial_sct_deposit_claims c
+   if(depositEnabled)for(const c of db.prepare(`SELECT c.* FROM commercial_sct_deposit_claims c
     LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=c.booking_id AND w.kind='deposit_capture'
     WHERE c.status='uncertain' ORDER BY COALESCE(w.checked_ms,0),c.created_ms,c.booking_id LIMIT 10`).all()){
     try{results.push({bookingId:c.booking_id,...await captureDeposit(c.booking_id,c.amount,c.reason,{reconcileOnly:true})});}
     catch(e){results.push({bookingId:c.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'deposit_capture',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(c.booking_id,now());}
    }
-   if(depositTestEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
+   if(depositEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
     JOIN commercial_sct_enrollments e USING(booking_id)
     LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='deposit_timeout'
     WHERE b.status='confirmed' AND b.payment_status IN ('unpaid','requires_payment_method')
@@ -593,7 +595,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'deposit_timeout',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
    }
-   if(depositTestEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
+   if(depositEnabled)for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b
     JOIN commercial_sct_enrollments e USING(booking_id)
     LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='deposit_release'
     WHERE b.status IN ('returned','cancelled') AND b.security_deposit_payment_intent_id IS NOT NULL
@@ -636,7 +638,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,depositTestEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,owned,depositEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }
