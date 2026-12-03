@@ -40,7 +40,10 @@ export function createCommissionCompletion({db,env={},now=()=>new Date()}){
   }
   if(cancellation&&(process.env.NODE_ENV!=='test'||env.NODE_ENV!=='test'||env.COMMERCIAL_CANCELLATION_REHEARSAL!=='true'))fail('COMMISSION_CANCELLATION_NOT_APPROVED');
   if(cancellation&&(b.status!=='cancelled'||b.hold_reason||Number(b.security_deposit_amount||0)!==0))fail('COMMISSION_COMPLETION_NOT_READY');
-  if(!cancellation&&(!readiness(id).bothAccepted||b.status!=='returned'||b.return_condition!=='good'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||Number(b.security_deposit_amount||0)!==0))fail('COMMISSION_COMPLETION_NOT_READY');
+  const sandboxReleasedDeposit=env.NODE_ENV==='test'&&env.RENTINORBIT_COMMERCIAL_SANDBOX==='true'&&
+   env.COMMERCIAL_SCT_DEPOSIT_TEST==='true'&&b.security_deposit_status==='released'&&
+   b.security_deposit_provider_status==='canceled'&&Boolean(b.security_deposit_payment_intent_id);
+  if(!cancellation&&(!readiness(id).bothAccepted||b.status!=='returned'||b.return_condition!=='good'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||(Number(b.security_deposit_amount||0)!==0&&!sandboxReleasedDeposit)))fail('COMMISSION_COMPLETION_NOT_READY');
   for(const table of ['rental_disputes','stripe_rental_disputes'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=?`).get(id))fail('COMMISSION_UNRESOLVED_DISPUTE');
   if(env.COMMISSION_ISSUANCE_ENABLED!=='true')fail('COMMISSION_ISSUANCE_NOT_APPROVED');
   if(env.NODE_ENV!=='test'&&env.COMMISSION_ACCOUNTING_REVIEWED!=='true')fail('COMMISSION_ACCOUNTING_REVIEW_REQUIRED');
