@@ -115,7 +115,7 @@ try{
  }}});
  const queue=await request('/api/admin/listing-reviews',{email:admin});
  const review=queue.listings.find(item=>item.listingId===listing.id);assert.ok(review);
- await request('/api/admin/listings/'+listing.id+'/review',{email:admin,data:{status:'approved',revision:review.revision}});
+ await request('/api/admin/listings/'+listing.id+'/review',{email:admin,data:{status:'approved',revision:review.revision,photosReviewed:true}});
  mark('booking');
  const day=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
  const {booking}=await request('/api/rentals/bookings',{email:renter,data:{
