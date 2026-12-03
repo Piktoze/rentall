@@ -1,0 +1,27 @@
+name: Isolated Resend paid-message acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [staging/v203]
+    paths: ['.github/workflows/isolated-paid-message-delivery.yml']
+permissions:
+  contents: read
+concurrency: isolated-resend-paid-message
+jobs:
+  delivery:
+    if: github.ref == 'refs/heads/staging/v203'
+    environment: rentall-stripe-sandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Send one message notification from a temporary paid fixture
+        env:
+          RESEND_API_KEY: ${{ secrets.RENTINORBIT_RESEND_TEST_KEY }}
+        run: node ops/isolated-paid-message-delivery.mjs
