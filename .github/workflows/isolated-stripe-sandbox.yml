@@ -23,6 +23,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: node pricing-v194.test.mjs
       - name: Run isolated rental Sandbox acceptance
         env:
           STRIPE_SECRET_KEY: ${{ secrets.RENTINORBIT_SANDBOX_STRIPE_KEY }}
