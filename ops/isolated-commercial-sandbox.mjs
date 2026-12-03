@@ -35,7 +35,16 @@ try{
  let tail='',secret;
  const capture=bytes=>{tail=(tail+bytes.toString()).slice(-4096);secret||=tail.match(/whsec_[A-Za-z0-9]+/)?.[0];};
  listener.stdout.on('data',capture);listener.stderr.on('data',capture);
- await waitFor(()=>{if(listener.exitCode!==null)throw Error('TEST_FORWARDER_EXITED');return secret;},300);
+ await waitFor(()=>{if(listener.exitCode!==null){
+   const code = /more_permissions_required|permission denied|not authorized|HTTP\s*403|status(?: code)?\D{0,6}403/i.test(tail)
+    ? 'TEST_FORWARDER_PERMISSION_DENIED'
+    : /E404|ETARGET|could not determine executable|not found/i.test(tail)
+     ? 'TEST_FORWARDER_INSTALL_FAILED'
+     : /api key|authentication/i.test(tail)
+      ? 'TEST_FORWARDER_AUTH_FAILED'
+      : 'TEST_FORWARDER_EXITED';
+   throw Error(code);
+  }return secret;},300);
  mark('temporary-app');
  root=fs.mkdtempSync(path.join(os.tmpdir(),'rio-commercial-sandbox-'));
  const uploads=path.join(root,'uploads');fs.mkdirSync(uploads);
