@@ -275,3 +275,5 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - CI #466 (`46932737811`) aptiko, kad pasenusios moderavimo redakcijos testo užklausoje trūko nuotraukų peržiūros patvirtinimo. `696757c` papildė užklausą, išlaikant 409 patikrą. Pakartotinio vykdymo rezultatas atviras.
 - Gmail gautas Stripe Tyler laiškas apie bylos `sco_VjjBfPbB3F8UmK` perdavimą kitam specialistui. Galutinių leidimų jame nėra.
 - NO-GO: bendras Connect ir mokamas režimas neaktyvuoti. Faktinis Sandbox rezervacijos su užstatu ciklas, žalos lėšų apskaita, LIVE užstatas, užblokuotos datos, persijungimas ir Resend pristatymas dar nepatvirtinti.
+
+- 2026-12-03: GitHub Actions #469 (`46933175306`) po nuotraukų patvirtinimo testo pataisos baigėsi SUCCESS. Stripe Dashboard pasiekiama anksčiau naudota „RentAll Sandbox“, tačiau Stripe jungčiai reikia atskiro naudotojo autorizavimo. Gmail Stripe byloje vis dar matomas tik perdavimo specialistui laiškas, be galutinio teisių patvirtinimo. Komercinis režimas neaktyvuotas.
