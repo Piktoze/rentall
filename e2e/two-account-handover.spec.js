@@ -93,3 +93,24 @@ for(const width of [1280,390])test(`two accounts ${width}px: new checkout, suppl
   expect(Number(final.refundAmount||0)).toBe(0);expect(final.stripePaymentIntentId||null).toBeNull();
  }finally{await Promise.allSettled([rc.close(),sc.close()]);}
 });
+
+test('switching accounts in the same browser clears the previous renter session',async({page})=>{
+ const email=width=>`journey-renter-${width}@example.test`;
+ async function signIn(width){
+  const login=await page.request.post('/api/auth/login',{data:{email:email(width),password:'SyntheticJourney123!'}});
+  expect(login.ok()).toBeTruthy();
+  await page.goto('/?view=my-bookings');
+  const me=await page.request.get('/api/auth/me');
+  expect((await me.json()).user?.email).toBe(email(width));
+ }
+ await signIn(1280);
+ expect((await page.request.get('/api/customer/bookings/CI-UI-1280')).ok()).toBeTruthy();
+ const logout=await page.request.post('/api/auth/logout');
+ expect(logout.ok()).toBeTruthy();
+ expect((await page.request.get('/api/customer/bookings/CI-UI-1280')).status()).toBe(403);
+ await signIn(390);
+ expect((await page.request.get('/api/customer/bookings/CI-UI-1280')).status()).toBe(403);
+ expect((await page.request.get('/api/customer/bookings/CI-UI-390')).ok()).toBeTruthy();
+ await expect(page.locator('.customer-booking-card[data-booking-id="CI-UI-390"]')).toBeVisible();
+ await expect(page.locator('.customer-booking-card[data-booking-id="CI-UI-1280"]')).toHaveCount(0);
+});
