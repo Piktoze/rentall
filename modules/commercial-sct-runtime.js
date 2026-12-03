@@ -62,7 +62,7 @@ async function openRuntime(options,live){
  if(db.pragma('synchronous',{simple:true})!==2)fail('COMMERCIAL_DURABLE_JOURNAL_REQUIRED');
  return createRuntime(options,live);
 }
-function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRefundSettled=()=>{}},live){
+function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRefundSettled=()=>{},onCommissionReady=()=>{}},live){
  assertPlatformCostConfiguration(env,{checkDefaultCommission:false});
  const feePayer='platform';
  const depositEnabled=live?env.COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED==='true':env.COMMERCIAL_SCT_DEPOSIT_TEST==='true';
@@ -428,6 +428,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     db.prepare("UPDATE rental_bookings SET platform_fee_amount=?,supplier_amount=?,payout_status=? WHERE booking_id=?")
      .run(split.platformCommissionCents/100,split.supplierCents/100,split.retainedCents?'not_ready':'cancelled',id);
    }
+   if(kind==='transfer'&&live&&env.COMMISSION_DOCUMENT_DELIVERY_ENABLED==='true')onCommissionReady({bookingId:id});
    if(kind==='refund')onRefundSettled({bookingId:id,paymentIntentId:wanted.metadata.paymentIntentId,amountCents:object.amount});
    return {status:kind==='transfer'?'transferred':'refunded',providerId:object.id,amountCents:object.amount,bankPayoutVerified:false};
   }).immediate();

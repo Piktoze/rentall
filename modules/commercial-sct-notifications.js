@@ -15,5 +15,15 @@ export function commercialSctNotifications({db,enqueue}){
      bookingUrl:null,accountBookingPath:`/?view=${audience==='customer'?'my-bookings':'supplier-bookings'}&booking=${encodeURIComponent(bookingId)}`}});
   }
  }
- return {onPaymentSettled:args=>queue('paid',args),onRefundSettled:args=>queue('refunded',args)};
+ function onCommissionReady({bookingId}){
+  if(!db.inTransaction)throw Error('COMMERCIAL_NOTIFICATION_TRANSACTION_REQUIRED');
+  const doc=db.prepare("SELECT document_id,number,snapshot FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(bookingId);
+  if(!/^RIO-\d{4}-\d{6}$/.test(doc?.number||''))return;
+  const recipient=JSON.parse(doc.snapshot).recipientEmail;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient||''))throw Error('COMMISSION_NOTIFICATION_RECIPIENT_INVALID');
+  enqueue({recipient,templateKey:'commission_document_ready',subject:'RentInOrbit · Komisinio sąskaita '+doc.number,
+   dedupeKey:'commission-document:'+doc.document_id,
+   payload:{number:doc.number,documentPath:'/api/supplier/issued-commission-documents/'+doc.document_id+'.pdf'}});
+ }
+ return {onCommissionReady,onPaymentSettled:args=>queue('paid',args),onRefundSettled:args=>queue('refunded',args)};
 }

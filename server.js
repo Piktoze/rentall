@@ -2408,6 +2408,11 @@ function renderTransactionalEmail(item){
   if(key==='supplier_freshness') return renderSupplierFreshnessEmail(payload);
   if(key==='supplier_response_reminder') return renderSupplierResponseReminderEmail(payload);
   if(key==='booking_received') return renderBookingReceivedEmail(payload);
+  if(key==='commission_document_ready'){
+    const href=/^\/api\/supplier\/issued-commission-documents\/\d+\.pdf$/.test(payload.documentPath||'')
+      ?PUBLIC_BASE_URL+payload.documentPath:PUBLIC_BASE_URL;
+    return `<!doctype html><html lang="lt"><body><h1>RentInOrbit komisinio sąskaita</h1><p>Sąskaita ${escapeEmailHtml(payload.number)} parengta. Prisijunkite prie savo RentInOrbit paskyros ir atsisiųskite PDF.</p><p><a href="${escapeEmailHtml(href)}">Atsisiųsti sąskaitą</a></p></body></html>`;
+  }
   if(key.startsWith('booking_')) return renderBookingStatusEmail(payload);
   throw new Error(`Unsupported email template: ${key}`);
 }
