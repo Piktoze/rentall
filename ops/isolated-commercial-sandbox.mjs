@@ -67,7 +67,7 @@ try{
   APP_URL:base,PUBLIC_BASE_URL:base,SESSION_SECRET:randomBytes(32).toString('hex'),
   PRIVATE_TEST_ENABLED:'false',PRIVATE_TEST_REQUIRED:'false',PRIVATE_TEST_STORAGE_MODE:'',
   RENTINORBIT_LISTING_INTAKE_ONLY:'false',RENTINORBIT_CATALOG_ONLY:'false',RENTINORBIT_DEMO_PAYMENTS:'false',
-  RENTINORBIT_COMMERCIAL_SANDBOX:'true',COMMERCIAL_SCT_RUNTIME_ENABLED:'false',CONNECT_ONBOARDING_ONLY_ENABLED:'false',
+  RENTINORBIT_COMMERCIAL_SANDBOX:'true',COMMERCIAL_SCT_RUNTIME_ENABLED:'false',COMMERCIAL_SCT_DEPOSIT_TEST:'true',CONNECT_ONBOARDING_ONLY_ENABLED:'false',
   RENTINORBIT_SCT_TEST_RUNTIME:'false',COMMERCIAL_CANCELLATION_REHEARSAL:'false',
   COMMERCIAL_SCT_POLICY_VERSION:'sct-a-15-85-v1',COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:platform,COMMERCIAL_SCT_STORAGE_ROOT:root,
   COMMISSION_ISSUANCE_ENABLED:'true',COMMISSION_NUMBERING_ACTIVATION_APPROVED:'false',
@@ -93,7 +93,10 @@ try{
   },body:data===undefined?undefined:JSON.stringify(data)});
   const body=await response.json().catch(()=>null);
   if(response.status!==expectStatus){
-   report.http={route,status:response.status,code:body?.code};
+   const detail=String(body?.code||body?.error||'');
+   report.http={route,status:response.status,code:/^[A-Z][A-Z0-9_]{2,100}$/.test(detail)?detail:undefined,
+    reason:/^(Invalid|Rental start|Start date|End date|Only |SQLITE|FOREIGN KEY|CHECK constraint|UNIQUE constraint|NOT NULL)/i.test(detail)
+     ?detail.replace(/[^\p{L}\p{N} ._:-]/gu,'').slice(0,100):undefined};
    throw Error('TEST_HTTP_UNEXPECTED_STATUS');
   }
   const cookie=response.headers.get('set-cookie');if(email&&cookie)session[email]=cookie.split(';')[0];
@@ -111,7 +114,7 @@ try{
  await request('/api/supplier/trader-status',{email:supplier,data:{status:'private',confirmed:true}});
  const listingRiskConsent=accepted(await request('/api/supplier/listing-risk-terms',{email:supplier}));
  const {listing}=await request('/api/supplier/listings',{email:supplier,data:{listingRiskConsent,listing:{
-  id:'sandbox-'+run,title:'Synthetic Sandbox rental',city:'Klaipėda',country:'LT',category:'tools',quantity:1,priceDay:100,photos
+  id:'sandbox-'+run,title:'Synthetic Sandbox rental',city:'Klaipėda',country:'LT',category:'tools',quantity:1,priceDay:100,deposit:5,photos
  }}});
  const queue=await request('/api/admin/listing-reviews',{email:admin});
  const review=queue.listings.find(item=>item.listingId===listing.id);assert.ok(review);
@@ -119,13 +122,21 @@ try{
  mark('booking');
  const day=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
  const {booking}=await request('/api/rentals/bookings',{email:renter,data:{
-  listingId:listing.id,startDate:day(7),endDate:day(8),rentalStartTime:'10:00',termsAccepted:true,quantity:1
+  listingId:listing.id,startDate:day(1),endDate:day(2),rentalStartTime:'10:00',termsAccepted:true,quantity:1
  }});
  const id=booking.bookingId,route='/api/rentals/bookings/'+id;
  assert.equal(booking.orderValue,100);
+ assert.equal(booking.securityDepositAmount,5);
  report.bookingId=id;
  const risk=await request(route+'/supplier-risk-consent',{email:supplier});
  await request(route+'/status',{email:supplier,data:{status:'confirmed',supplierRiskConsent:{...accepted(risk),digest:risk.digest}}});
+ mark('deposit-authorization');
+ const deposit=await request('/api/payments/deposit-intent',{email:renter,data:{bookingId:id}});
+ const depositIntent=await stripe.paymentIntents.confirm(deposit.paymentIntentId,{payment_method:'pm_card_visa',return_url:base+'/'});
+ assert.equal(depositIntent.livemode,false);assert.equal(depositIntent.status,'requires_capture');
+ assert.equal(depositIntent.amount_capturable,500);assert.equal(depositIntent.amount_received,0);
+ const proof=await request('/api/payments/deposit-intent',{email:renter,data:{bookingId:id}});
+ assert.equal(proof.paymentIntentId,depositIntent.id);assert.equal(proof.depositStatus,'authorized');
  mark('payment-webhook');
  const balance=()=>stripe.balance.retrieve({},{stripeAccount:recipient});
  const eur=b=>[...b.available,...b.pending].filter(x=>x.currency==='eur').reduce((sum,x)=>sum+x.amount,0);
@@ -148,6 +159,11 @@ try{
  assert.equal((await stripe.transfers.list({transfer_group:id})).data.length,0);
  const second=await request(route+'/return-acceptance',{email:renter,data:{condition:'good'}});
  assert.equal(second.bothAccepted,true);
+ mark('deposit-release');
+ await waitFor(()=>d.getRentalBookingById(id).securityDepositStatus==='released',250);
+ const released=await stripe.paymentIntents.retrieve(depositIntent.id);
+ assert.equal(released.livemode,false);assert.equal(released.status,'canceled');assert.equal(released.amount_received,0);
+ report.deposit={id:released.id,status:released.status,capturedCents:released.amount_received};
  mark('invoice-transfer');
  const transferCommand=await waitFor(()=>db.prepare("SELECT provider_id FROM commercial_sct_commands WHERE booking_id=? AND kind='transfer' AND status='done'").get(id),250);
  const [transfer]= (await stripe.transfers.list({transfer_group:id})).data;
