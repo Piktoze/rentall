@@ -2,7 +2,9 @@ name: Isolated Stripe Sandbox acceptance
 on:
   push:
     branches: [staging/v203]
-    paths: ['.github/workflows/isolated-stripe-sandbox.yml']
+    paths:
+      - '.github/workflows/isolated-stripe-sandbox.yml'
+      - 'ops/isolated-commercial-sandbox.mjs'
   workflow_dispatch:
 permissions:
   contents: read
