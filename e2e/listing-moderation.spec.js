@@ -28,7 +28,7 @@ for(const width of [1280,390])test(`uncovered moderation decisions, approved edi
    const catalog=search.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname==='/api/listings');await search.goto('/');expect((await catalog).ok()).toBeTruthy();await search.locator('#countrySelect').selectOption('LT');await search.locator('#citySelect').selectOption('Klaipėda');await search.locator('#keywordSearch').fill(title);await search.locator('#searchForm button[type="submit"]').click();
    await expect(search.locator(`[data-detail-id="${listing.id}"]`)).toHaveCount(visible?1:0);
   }
-  async function queue(){await reviewer.goto('/');const q=reviewer.locator(`[data-review-listing="${listing.id}"]`);await expect(q).toBeVisible();const box=await q.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(width+1);return q;}
+  async function queue(){await reviewer.goto('/');const q=reviewer.locator(`[data-review-listing="${listing.id}"]`);await expect(q).toBeVisible();await expect.poll(async()=>{const box=await q.boundingBox();return box&&box.width>0?box.x+box.width:Infinity;}).toBeLessThanOrEqual(width+1);return q;}
   async function decide(status,reason=''){
    const q=await queue();if(status==='approved')await q.getByRole('checkbox').check();
    else{await q.locator('.rio-review-actions > .rio-review-reject').first().click();await q.getByRole('textbox').fill(reason);}
