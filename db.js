@@ -467,14 +467,14 @@ const insertRentalBookingStmt = db.prepare(`
     customer_name, customer_email, customer_phone, accommodation_name,
     delivery_city, delivery_address, room_number, contact_person,
     delivery_instructions, order_value, customer_legal_kind, customer_company_name, payment_token_hash, expires_at,
-    supplier_response_due_at, supplier_reminder_stage
+    supplier_response_due_at, supplier_reminder_stage, security_deposit_amount
   )
   VALUES (
     @booking_id, @listing_id, @start_date, @end_date, @quantity, @status, @created_at,
     @customer_name, @customer_email, @customer_phone, @accommodation_name,
     @delivery_city, @delivery_address, @room_number, @contact_person,
     @delivery_instructions, @order_value, @customer_legal_kind, @customer_company_name, @payment_token_hash, @expires_at,
-    @supplier_response_due_at, 0
+    @supplier_response_due_at, 0, @security_deposit_amount
   )
 `);
 
@@ -691,6 +691,7 @@ export function createRentalBookingAtomic({
   contactPerson=null,
   deliveryInstructions=null,
   orderValue=null,
+  securityDepositAmount=0,
   holdMinutes=30,
   rentalStartAt=null, rentalStartTime=null, rentalTimeZone=null,
   commercialFullRefund=false
@@ -699,6 +700,7 @@ export function createRentalBookingAtomic({
   // reserving stock so every internal caller receives identical guarantees.
   const validWindow=validateAtomicBookingWindow({startDate,endDate,quantity});
   quantity=validWindow.quantity;
+  if(!Number.isFinite(securityDepositAmount)||securityDepositAmount<0)throw new Error('Invalid security deposit amount');
   if(!['individual','company'].includes(customerLegalKind))throw new Error('Invalid renter legal kind');
   if(customerLegalKind==='company' && (!String(customerCompanyName||'').trim() || String(customerCompanyName).length>180))throw new Error('Company renter name required');
   const paymentToken=crypto.randomBytes(24).toString('hex');
@@ -755,7 +757,8 @@ export function createRentalBookingAtomic({
       order_value: orderValue == null ? null : Number(orderValue),
       payment_token_hash: paymentTokenHash,
       expires_at: listing.bookingMode==='instant'?expiresAt:null,
-      supplier_response_due_at: supplierResponseDueAt
+      supplier_response_due_at: supplierResponseDueAt,
+      security_deposit_amount: securityDepositAmount
     });
     const cancellationPolicy=commercialFullRefund?'full-before-start':listing.cancellationPolicy||'moderate';
     const cancellationVersion=commercialFullRefund?COMMERCIAL_FULL_REFUND_POLICY:rentalStartAt?policyVersion(cancellationPolicy):'moderate-legacy-v1';
