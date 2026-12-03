@@ -28,6 +28,13 @@ try{
  assert.equal((await stripe.accounts.retrieve()).id,platform);
  assert.equal((await stripe.v2.core.accounts.retrieve(recipient)).livemode,false);
  report.platform=platform;report.recipient=recipient;
+ mark('connected-sandbox-balance');
+ try{
+  assert.equal((await stripe.balance.retrieve({},{stripeAccount:recipient})).livemode,false);
+ }catch(error){
+  if(error.statusCode!==403)throw error;
+  report.missingConnectedPermission='balance_read';
+ }
  mark('webhook-forwarder');
  listener=spawn('npm',['exec','--yes','--package=@stripe/cli@1.55.12','--','stripe','listen','--forward-to',base+'/api/stripe/webhook','--events','payment_intent.succeeded'],{
   detached:true,stdio:['ignore','pipe','pipe'],env:{...process.env,STRIPE_API_KEY:process.env.STRIPE_SECRET_KEY}
@@ -43,8 +50,11 @@ try{
      : /api key|authentication/i.test(tail)
       ? 'TEST_FORWARDER_AUTH_FAILED'
       : 'TEST_FORWARDER_EXITED';
+   const permissionNames=[...tail.matchAll(/\b(?:rak_)?(?:webhook|event|stripe_cli|cli|stripecli|websocket|balance)(?:_[a-z]{2,20}){1,4}\b/g)].map(match=>match[0]);
+   if(permissionNames.length)report.forwarderPermissions=[...new Set(permissionNames)].slice(0,12);
    throw Error(code);
   }return secret;},300);
+ if(report.missingConnectedPermission)throw Error('TEST_CONNECTED_BALANCE_FORBIDDEN');
  mark('temporary-app');
  root=fs.mkdtempSync(path.join(os.tmpdir(),'rio-commercial-sandbox-'));
  const uploads=path.join(root,'uploads');fs.mkdirSync(uploads);
