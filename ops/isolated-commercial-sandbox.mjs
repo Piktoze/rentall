@@ -12,7 +12,7 @@ const run=process.env.RENTINORBIT_COMMERCIAL_SANDBOX_RUN_ID;
 const base='http://127.0.0.1:32897';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const report={type:'commercial_sandbox_acceptance',steps:[]};
-let step='gate',root,listener,server,db;
+let step='gate',root,listener,server,db,tail='';
 const mark=value=>{step=value;report.steps.push(value);};
 async function waitFor(lookup,attempts=180){
  for(let i=0;i<attempts;i++){const found=await lookup();if(found)return found;await sleep(250);}
@@ -39,7 +39,7 @@ try{
  listener=spawn('npm',['exec','--yes','--package=@stripe/cli@1.55.12','--','stripe','listen','--forward-to',base+'/api/stripe/webhook','--events','payment_intent.succeeded'],{
   detached:true,stdio:['ignore','pipe','pipe'],env:{...process.env,STRIPE_API_KEY:process.env.STRIPE_SECRET_KEY}
  });
- let tail='',secret;
+ let secret;
  const capture=bytes=>{tail=(tail+bytes.toString()).slice(-4096);secret||=tail.match(/whsec_[A-Za-z0-9]+/)?.[0];};
  listener.stdout.on('data',capture);listener.stderr.on('data',capture);
  await waitFor(()=>{if(listener.exitCode!==null){
@@ -181,6 +181,13 @@ try{
  assert.equal(db.prepare("SELECT count(*) n FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id).n,1);
  Object.assign(report,{result:'PASS',transfer:transfer.id,invoice:invoices[0],ledger,bookingStatus:final.status,paymentStatus:final.paymentStatus,payoutStatus:final.payoutStatus});
 }catch(error){
+ if(step==='payment-webhook'&&db?.open){
+  report.webhookDiagnostics=db.prepare("SELECT event_type,status,error_message FROM webhook_events ORDER BY id DESC LIMIT 8").all()
+   .map(e=>({type:e.event_type,status:e.status,
+    code:String(e.error_message||'').match(/\b(?:SCT|COMMERCIAL)_[A-Z0-9_]{3,100}\b/)?.[0]
+     ||(/signature/i.test(e.error_message||'')?'SIGNATURE_ERROR':undefined)}));
+  report.forwarderHttpStatuses=[...tail.matchAll(/\[(\d{3})\]\s+POST/g)].map(match=>Number(match[1]));
+ }
  Object.assign(report,{result:'FAIL',step,code:error.code||(/^[A-Z0-9_]+$/.test(error.message)?error.message:error.name)});
  process.exitCode=1;
 }finally{
