@@ -145,7 +145,12 @@ try{
  const pi=await stripe.paymentIntents.confirm(intent.paymentIntentId,{payment_method:'pm_card_bypassPending',return_url:'https://rentinorbit.com/'});
  assert.equal(pi.livemode,false);assert.equal(pi.status,'succeeded');assert.equal(pi.amount,10000);
  report.paymentIntent=pi.id;
- const event=await waitFor(()=>db.prepare("SELECT event_id FROM commercial_sct_events WHERE object_id=? AND status='processed'").get(pi.id),200);
+ const event=await waitFor(()=>{
+  const processed=db.prepare("SELECT event_id FROM commercial_sct_events WHERE object_id=? AND status='processed'").get(pi.id);
+  if(!processed&&db.prepare("SELECT 1 FROM webhook_events WHERE status='failed' AND json_extract(payload_json,'$.objectId')=?").get(pi.id))
+   throw Error('VERIFIED_WEBHOOK_FAILED');
+  return processed;
+ },200);
  assert.equal(d.getRentalBookingById(id).paymentStatus,'paid');
  report.webhook=event.event_id;
  mark('agreements-pickup-return');
@@ -185,6 +190,7 @@ try{
   report.webhookDiagnostics=db.prepare("SELECT event_type,status,error_message FROM webhook_events ORDER BY id DESC LIMIT 8").all()
    .map(e=>({type:e.event_type,status:e.status,
     code:String(e.error_message||'').match(/\b(?:SCT|COMMERCIAL)_[A-Z0-9_]{3,100}\b/)?.[0]
+     ||String(e.error_message||'').match(/(?:no such (?:column|table): [a-z_]+|[a-z_]+ is not (?:defined|a function)|cannot read properties of (?:undefined|null) \(reading '[a-z_]+'\)|more_permissions_required|rak_[a-z_]+_(?:read|write)|stripe[a-z_]+_(?:read|write)|constraint failed)/i)?.[0]
      ||(/signature/i.test(e.error_message||'')?'SIGNATURE_ERROR':undefined)}));
   report.forwarderHttpStatuses=[...tail.matchAll(/\[(\d{3})\]\s+POST/g)].map(match=>Number(match[1]));
  }
