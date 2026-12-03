@@ -29,6 +29,7 @@ jobs:
         env:
           STRIPE_SECRET_KEY: ${{ secrets.RENTINORBIT_SANDBOX_STRIPE_KEY }}
           STRIPE_MODE: test
+          RENTINORBIT_SANDBOX_DAMAGE_CASE: 'true'
           RENTINORBIT_STAGING: 'true'
           RAILWAY_ENVIRONMENT_ID: ca5aa000-83a9-40b9-b9b6-74b3602f3dde
         run: |

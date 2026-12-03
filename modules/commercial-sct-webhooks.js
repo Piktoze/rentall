@@ -22,6 +22,22 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
    }
    return {handled:true};
   }
+  if(runtime.damage&&event.type==='transfer.reversed'&&object.metadata?.purpose==='sct_damage_compensation'){
+   const bookingId=object.metadata.bookingId, posted=runtime.damage.get(bookingId);
+   if(!posted||posted.transfer_id!==object.id||!runtime.owned(bookingId)||event.account!=null||
+      event.livemode!==false||object.livemode!==false)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+   const transfer=await stripe.transfers.retrieve(object.id);
+   if(transfer.id!==posted.transfer_id||transfer.livemode!==false||transfer.currency!=='eur'||
+      oid(transfer.destination)!==posted.destination||oid(transfer.source_transaction)!==posted.charge_id||
+      transfer.amount!==posted.amount_cents||!Number.isSafeInteger(transfer.amount_reversed)||
+      transfer.amount_reversed<=0||transfer.amount_reversed>posted.amount_cents||
+      transfer.metadata?.bookingId!==bookingId||transfer.metadata?.platformAccount!==platformAccount)
+    fail('COMMERCIAL_DAMAGE_REVERSAL_MISMATCH');
+   runtime.damage.adjustment(event.id,bookingId,'transfer_reversal',transfer.id,transfer.amount_reversed,
+    transfer.reversed?'reversed':'partially_reversed');
+   runtime.setHold(bookingId,'Stripe deposit transfer reversal requires ledger reconciliation');
+   return {handled:true};
+  }
   if(!['payment_intent.succeeded','payment_intent.payment_failed','refund.created','refund.updated','refund.failed','charge.dispute.created','charge.dispute.updated','charge.dispute.closed'].includes(event.type))return {handled:false};
   if(runtime.depositTestEnabled&&event.type==='payment_intent.succeeded'&&object.metadata?.purpose==='sct_security_deposit'){
    const claim=db.prepare('SELECT * FROM commercial_sct_deposit_claims WHERE intent_id=?').get(object.id);
@@ -32,6 +48,22 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
    return {handled:true};
   }
   const intentId=event.type.startsWith('payment_intent.')?object.id:oid(object.payment_intent);
+  if(runtime.damage&&['refund.created','refund.updated','refund.failed'].includes(event.type)&&intentId){
+   const bookingId=db.prepare('SELECT booking_id FROM rental_bookings WHERE security_deposit_payment_intent_id=?').get(intentId)?.booking_id;
+   if(bookingId&&runtime.owned(bookingId)){
+    if(event.account!=null||event.livemode!==false||object.livemode!==false)fail('COMMERCIAL_EVENT_BINDING_MISMATCH');
+    const refund=await stripe.refunds.retrieve(object.id);
+    const intent=await stripe.paymentIntents.retrieve(intentId);
+    if(refund.id!==object.id||refund.livemode!==false||refund.currency!=='eur'||oid(refund.payment_intent)!==intentId||
+       oid(refund.charge)!==oid(intent.latest_charge)||intent.id!==intentId||intent.livemode!==false||
+       intent.metadata?.purpose!=='sct_security_deposit'||intent.metadata?.bookingId!==bookingId||
+       intent.metadata?.platformAccount!==platformAccount||!Number.isSafeInteger(refund.amount)||
+       refund.amount<=0||refund.amount>intent.amount_received)fail('COMMERCIAL_DAMAGE_REFUND_MISMATCH');
+    runtime.damage.adjustment(event.id,bookingId,'refund',refund.id,refund.amount,refund.status);
+    runtime.setHold(bookingId,'Stripe deposit refund requires ledger reconciliation');
+    return {handled:true};
+   }
+  }
   if(runtime.depositTestEnabled&&event.type.startsWith('charge.dispute.')&&intentId){
    const bookingId=db.prepare('SELECT booking_id FROM rental_bookings WHERE security_deposit_payment_intent_id=?').get(intentId)?.booking_id;
    if(bookingId&&runtime.owned(bookingId)){
@@ -45,6 +77,7 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
        intent.metadata?.purpose!=='sct_security_deposit'||intent.metadata?.bookingId!==bookingId||
        intent.metadata?.platformAccount!==platformAccount||!Number.isSafeInteger(dispute.amount)||
        dispute.amount<=0||dispute.amount>intent.amount_received)fail('COMMERCIAL_DISPUTE_READBACK_MISMATCH');
+    runtime.damage?.adjustment(event.id,bookingId,'dispute',dispute.id,dispute.amount,dispute.status);
     runtime.setHold(bookingId,'Stripe deposit dispute '+dispute.id+' requires ledger reconciliation');
     return {handled:true};
    }

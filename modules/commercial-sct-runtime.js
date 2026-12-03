@@ -1,3 +1,4 @@
+import {createDamageSettlement} from './commercial-sct-damage-settlement.js';
 import {previewCancellationSplit} from './commercial-cancellation-preview.js';
 import {createCommissionCompletion} from './commission-completion.js';
 // Prepared commercial SCT execution. Disabled until a separately approved cutover.
@@ -65,6 +66,8 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const depositTestEnabled=!live&&env.COMMERCIAL_SCT_DEPOSIT_TEST==='true';
  if(depositTestEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_attempts(booking_id TEXT PRIMARY KEY, created_ms INTEGER NOT NULL, payload_digest TEXT NOT NULL)');
  if(depositTestEnabled)db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_deposit_claims(booking_id TEXT PRIMARY KEY, intent_id TEXT NOT NULL UNIQUE, amount INTEGER NOT NULL, reason TEXT NOT NULL, created_ms INTEGER NOT NULL, status TEXT NOT NULL)');
+ const damage=depositTestEnabled&&env.COMMERCIAL_SCT_DAMAGE_SETTLEMENT_TEST==='true'
+  ?createDamageSettlement({db,stripe,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,now}):null;
  const mode=live?'live':'test';
  installCommercialBindings(db,mode);
  const commission=createCommissionCompletion({db,env,now:()=>new Date(now())});
@@ -600,6 +603,28 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'deposit_release',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}
    }
+   if(damage)for(const claim of db.prepare(`SELECT c.* FROM commercial_sct_deposit_claims c
+    LEFT JOIN commercial_sct_damage_transfers t USING(booking_id)
+    LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=c.booking_id AND w.kind='damage_transfer'
+    WHERE c.status='done' AND t.transfer_id IS NULL ORDER BY COALESCE(w.checked_ms,0),c.created_ms LIMIT 10`).all()){
+    const id=claim.booking_id;
+    try{
+     const booking=row(id),destination=binding(id).destination;
+     const mapped=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(destination);
+     if(!mapped)fail('SCT_RECIPIENT_MAPPING_MISSING');
+     await recipient(destination,mapped.entity_type);
+     const eligible=()=>{
+      const current=row(id);
+      return current?.security_deposit_status==='captured'&&current.security_deposit_payment_intent_id===claim.intent_id&&
+       current.status==='returned'&&['damaged','missing'].includes(current.return_condition)&&
+       current.payment_status==='paid'&&enrollment(id)?.fee_payer==='platform'&&
+       !held(id,{allowResolvedRentalDisputes:true});
+     };
+     results.push({bookingId:id,...await damage.settle({bookingId:id,intentId:claim.intent_id,destination,amount:claim.amount,
+      authorizedAmount:Math.round(Number(booking.security_deposit_amount)*100),eligible})});
+    }catch(error){results.push({bookingId:id,blocked:error.code||'SCT_PROVIDER_UNAVAILABLE'});}
+    finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'damage_transfer',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(id,now());}
+   }
    for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b JOIN commercial_sct_enrollments e USING(booking_id) LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='eligible_transfer'
     WHERE b.status='returned' AND b.payment_status='paid' AND NOT EXISTS
      (SELECT 1 FROM commercial_sct_commands c WHERE c.booking_id=b.booking_id AND c.kind!='payment')
@@ -611,7 +636,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,depositTestEnabled,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,owned,depositTestEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }

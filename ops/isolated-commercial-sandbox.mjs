@@ -9,6 +9,7 @@ import {COMMERCIAL_SANDBOX_PLATFORM as platform,COMMERCIAL_SANDBOX_RECIPIENT as 
 import {createCommissionCompletion,commissionSeriesYear} from '../modules/commission-completion.js';
 
 const run=process.env.RENTINORBIT_COMMERCIAL_SANDBOX_RUN_ID;
+const damageCase=process.env.RENTINORBIT_SANDBOX_DAMAGE_CASE==='true';
 const base='http://127.0.0.1:32897';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const report={type:'commercial_sandbox_acceptance',steps:[]};
@@ -67,7 +68,7 @@ try{
   APP_URL:base,PUBLIC_BASE_URL:base,SESSION_SECRET:randomBytes(32).toString('hex'),
   PRIVATE_TEST_ENABLED:'false',PRIVATE_TEST_REQUIRED:'false',PRIVATE_TEST_STORAGE_MODE:'',
   RENTINORBIT_LISTING_INTAKE_ONLY:'false',RENTINORBIT_CATALOG_ONLY:'false',RENTINORBIT_DEMO_PAYMENTS:'false',
-  RENTINORBIT_COMMERCIAL_SANDBOX:'true',COMMERCIAL_SCT_RUNTIME_ENABLED:'false',COMMERCIAL_SCT_DEPOSIT_TEST:'true',CONNECT_ONBOARDING_ONLY_ENABLED:'false',
+  RENTINORBIT_COMMERCIAL_SANDBOX:'true',COMMERCIAL_SCT_RUNTIME_ENABLED:'false',COMMERCIAL_SCT_DEPOSIT_TEST:'true',COMMERCIAL_SCT_DAMAGE_SETTLEMENT_TEST:damageCase?'true':'false',CONNECT_ONBOARDING_ONLY_ENABLED:'false',
   RENTINORBIT_SCT_TEST_RUNTIME:'false',COMMERCIAL_CANCELLATION_REHEARSAL:'false',
   COMMERCIAL_SCT_POLICY_VERSION:'sct-a-15-85-v1',COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:platform,COMMERCIAL_SCT_STORAGE_ROOT:root,
   COMMISSION_ISSUANCE_ENABLED:'true',COMMISSION_NUMBERING_ACTIVATION_APPROVED:'false',
@@ -132,7 +133,7 @@ try{
  await request(route+'/status',{email:supplier,data:{status:'confirmed',supplierRiskConsent:{...accepted(risk),digest:risk.digest}}});
  mark('deposit-authorization');
  const deposit=await request('/api/payments/deposit-intent',{email:renter,data:{bookingId:id}});
- const depositIntent=await stripe.paymentIntents.confirm(deposit.paymentIntentId,{payment_method:'pm_card_visa',return_url:base+'/'});
+ const depositIntent=await stripe.paymentIntents.confirm(deposit.paymentIntentId,{payment_method:damageCase?'pm_card_bypassPending':'pm_card_visa',return_url:base+'/'});
  assert.equal(depositIntent.livemode,false);assert.equal(depositIntent.status,'requires_capture');
  assert.equal(depositIntent.amount_capturable,500);assert.equal(depositIntent.amount_received,0);
  const proof=await request('/api/payments/deposit-intent',{email:renter,data:{bookingId:id}});
@@ -158,6 +159,24 @@ try{
  const {code}=await request(route+'/transfer-code',{email:renter,data:{purpose:'pickup'}});
  const handover=await request(route+'/transfer-confirm',{email:supplier,data:{purpose:'pickup',code}});
  assert.equal(handover.booking.status,'active');
+ if(damageCase){
+  mark('damage-capture-transfer');
+  const resolution='Synthetic reviewed damage amount for the isolated Stripe test.';
+  await request(route+'/return-confirm',{email:supplier,data:{returnCondition:'damaged',returnNotes:resolution}});
+  const captureRoute='/api/admin/bookings/'+id+'/deposit/capture';
+  const decision={amount:2.5,resolution};
+  await request(captureRoute,{email:admin,data:decision});
+  await request(captureRoute,{email:admin,data:decision});
+  const entry=await waitFor(()=>db.prepare('SELECT * FROM commercial_sct_damage_transfers WHERE booking_id=? AND transfer_id IS NOT NULL').get(id),320);
+  const transfers=await stripe.transfers.list({transfer_group:'damage:'+id});
+  assert.equal(transfers.has_more,false);assert.equal(transfers.data.length,1);
+  assert.equal(transfers.data[0].id,entry.transfer_id);assert.equal(transfers.data[0].amount,250);
+  assert.equal(transfers.data[0].livemode,false);assert.equal(transfers.data[0].destination,recipient);
+  assert.equal(eur(await balance())-before,250);
+  assert.equal((await stripe.transfers.list({transfer_group:id})).data.length,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM commission_documents WHERE booking_id=?').get(id).n,0);
+  Object.assign(report,{result:'PASS',damageCents:entry.amount_cents,platformFeeCents:entry.fee_cents,damageTransfer:entry.transfer_id});
+ }else{
  await request(route+'/return-confirm',{email:supplier,data:{returnCondition:'good'}});
  const first=await request(route+'/return-acceptance',{email:supplier,data:{condition:'good'}});
  assert.equal(first.bothAccepted,false);
@@ -185,6 +204,7 @@ try{
  const transfers=await stripe.transfers.list({transfer_group:id});assert.equal(transfers.data.length,1);assert.equal(transfers.has_more,false);
  assert.equal(db.prepare("SELECT count(*) n FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id).n,1);
  Object.assign(report,{result:'PASS',transfer:transfer.id,invoice:invoices[0],ledger,bookingStatus:final.status,paymentStatus:final.paymentStatus,payoutStatus:final.payoutStatus});
+ }
 }catch(error){
  if(step==='payment-webhook'&&db?.open){
   report.webhookDiagnostics=db.prepare("SELECT event_type,status,error_message FROM webhook_events ORDER BY id DESC LIMIT 8").all()
