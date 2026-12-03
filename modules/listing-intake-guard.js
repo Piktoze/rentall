@@ -9,7 +9,7 @@ const routes = {
  POST: [
   /^\/auth\/(?:register|login|logout|forgot-password|reset-password|enable-supplier)$/,
   /^\/supplier\/(?:account-risk-consent|listings|trader-status|trader-profile)$/,
-  /^\/supplier\/listings\/[^/]+\/archive$/,
+  /^\/supplier\/listings\/[^/]+\/(?:archive|calendar-block)$/,
   /^\/uploads\/image$/,
   /^\/admin\/listings\/[^/]+\/(?:review|moderation)$/,
   /^\/admin\/trader-reviews\/[^/]+$/

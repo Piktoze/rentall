@@ -631,6 +631,24 @@ export function getRentalListing(listingId) {
   return listingStmt.get(String(listingId)) || null;
 }
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS rental_listing_blocked_dates (
+    listing_id TEXT NOT NULL REFERENCES rental_listings(listing_id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    PRIMARY KEY (listing_id, date)
+  );
+`);
+const listingDateBlockInRange = db.prepare(`
+  SELECT 1 FROM rental_listing_blocked_dates
+  WHERE listing_id=? AND date>=? AND date<? LIMIT 1
+`);
+const addListingDateBlock = db.prepare('INSERT OR IGNORE INTO rental_listing_blocked_dates VALUES (?,?)');
+const removeListingDateBlock = db.prepare('DELETE FROM rental_listing_blocked_dates WHERE listing_id=? AND date=?');
+
+export function setRentalListingDateBlocked({listingId,date,blocked}){
+  (blocked?addListingDateBlock:removeListingDateBlock).run(listingId,date);
+}
+
 export function getAvailability({ listingId, startDate, endDate, requestedQuantity=1 }) {
   expireStalePendingBookings();
   const listing = getRentalListing(listingId);
@@ -660,12 +678,14 @@ export function getAvailability({ listingId, startDate, endDate, requestedQuanti
     concurrent+=deltas.get(date);
     booked=Math.max(booked,concurrent);
   }
-  const remaining = Math.max(0, Number(listing.totalQuantity) - booked);
+  const blocked = Boolean(listingDateBlockInRange.get(String(listingId),startDate,endDate));
+  const remaining = blocked ? 0 : Math.max(0, Number(listing.totalQuantity) - booked);
 
   return {
     listingId: String(listingId),
     totalQuantity: Number(listing.totalQuantity),
     bookedQuantity: booked,
+    blocked,
     remainingQuantity: remaining,
     requestedQuantity: Number(requestedQuantity || 1),
     available: remaining >= Number(requestedQuantity || 1)
@@ -855,7 +875,8 @@ export function getAvailabilityCalendar({ listingId, fromDate, toDate }) {
       date: dayStart,
       totalQuantity: a.totalQuantity,
       bookedQuantity: a.bookedQuantity,
-      remainingQuantity: a.remainingQuantity
+      remainingQuantity: a.remainingQuantity,
+      blocked: Boolean(listingDateBlockInRange.get(String(listingId),dayStart,dayEnd))
     });
   }
 

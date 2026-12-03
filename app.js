@@ -3036,6 +3036,13 @@ const SUPPLIER_CALENDAR_COPY={
   de:{loading:'Kalender wird geladen…',booked:'Gebucht',free:'Verfügbar',total:'Gesamtbestand',min:'Mindestens verfügbar',empty:'Keine Tage im Zeitraum.',noListings:'Inserat auswählen.',invalid:'Gültigen Zeitraum wählen.',week:['Mo','Di','Mi','Do','Fr','Sa','So'],end:'Das Mietende ist der Rückgabetag und gilt normalerweise nicht als belegt.'},
   ru:{loading:'Загрузка календаря…',booked:'Занято',free:'Свободно',total:'Всего единиц',min:'Минимум свободных',empty:'Нет дат.',noListings:'Выберите объявление.',invalid:'Выберите верные даты.',week:['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],end:'Дата окончания аренды — день возврата и обычно не считается занятой.'}
 };
+const SUPPLIER_DATE_BLOCK_COPY={
+  lt:{block:'Blokuoti',unblock:'Atblokuoti',blocked:'Užblokuota',failed:'Nepavyko pakeisti datos.'},
+  en:{block:'Block',unblock:'Unblock',blocked:'Blocked',failed:'Could not update the date.'},
+  es:{block:'Bloquear',unblock:'Desbloquear',blocked:'Bloqueado',failed:'No se pudo actualizar la fecha.'},
+  de:{block:'Sperren',unblock:'Freigeben',blocked:'Gesperrt',failed:'Das Datum konnte nicht geändert werden.'},
+  ru:{block:'Заблокировать',unblock:'Разблокировать',blocked:'Заблокировано',failed:'Не удалось изменить дату.'}
+};
 let supplierCalendarRequestSequence=0;
 async function renderSupplierAvailability(){
   const grid=document.getElementById('supplierCalendarGrid');
@@ -3047,6 +3054,7 @@ async function renderSupplierAvailability(){
   const language=window.RentInOrbitI18n?.getLanguage?.()||'lt';
   const locale={lt:'lt-LT',en:'en-GB',es:'es-ES',de:'de-DE',ru:'ru-RU'}[language]||'lt-LT';
   const c=SUPPLIER_CALENDAR_COPY[language]||SUPPLIER_CALENDAR_COPY.lt;
+  const controls=SUPPLIER_DATE_BLOCK_COPY[language]||SUPPLIER_DATE_BLOCK_COPY.lt;
   const request=++supplierCalendarRequestSequence;
   if(!listingId){grid.innerHTML='<p>'+escapeHtml(c.noListings)+'</p>';summary.textContent='';return;}
   const parseDay=value=>{const date=new Date(value+'T00:00:00Z');return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value?date:null;};
@@ -3077,10 +3085,26 @@ async function renderSupplierAvailability(){
       return `<div class="supplier-cal-day ${cls}" role="gridcell" aria-label="${escapeHtml(display)}: ${escapeHtml(c.booked)} ${occupied}; ${escapeHtml(c.free)} ${remaining}">
         <b>${escapeHtml(display)}</b>
         <span class="supplier-calendar-status">${occupied>0?escapeHtml(c.booked)+': '+occupied:escapeHtml(c.free)+': '+remaining}</span>
-        <small>${escapeHtml(c.free)}: ${remaining} / ${total}</small>
+        <small>${day.blocked?escapeHtml(controls.blocked):escapeHtml(c.free)+': '+remaining+' / '+total}</small>
+        <button type="button" class="secondary" data-calendar-block="${escapeHtml(day.date)}" data-block-next="${!day.blocked}">${escapeHtml(day.blocked?controls.unblock:controls.block)}</button>
       </div>`;
     }).join('');
     grid.innerHTML=weekday+spaces+cards;
+    for(const button of grid.querySelectorAll('[data-calendar-block]')){
+      button.addEventListener('click',async ()=>{
+        button.disabled=true;
+        try{
+          await apiJson('/api/supplier/listings/'+encodeURIComponent(listingId)+'/calendar-block',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({date:button.dataset.calendarBlock,blocked:button.dataset.blockNext==='true'})
+          });
+          if(request===supplierCalendarRequestSequence)await renderSupplierAvailability();
+        }catch{
+          if(request===supplierCalendarRequestSequence)summary.textContent=controls.failed;
+          button.disabled=false;
+        }
+      });
+    }
     const lowest=Math.min(...days.map(d=>Number(d.remainingQuantity||0)));
     const total=Number(days[0]?.totalQuantity||0);
     summary.textContent=`${c.total}: ${total} · ${c.min}: ${lowest}. ${c.end}`;

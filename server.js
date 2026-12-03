@@ -51,6 +51,7 @@ import {
   createRentalBookingAtomic,
   updateRentalBookingStatus,
   getAvailabilityCalendar,
+  setRentalListingDateBlocked,
   listRentalBookings,
   cancelRentalBookingWithRefund,
   markRentalReturned,
@@ -3424,6 +3425,26 @@ app.get('/api/rentals/availability', simpleRateLimit({windowMs:60000,max:120,key
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
+});
+
+app.post('/api/supplier/listings/:listingId/calendar-block',requireRole('supplier'),(req,res)=>{
+  const {listingId}=req.params;
+  const listing=getRentalListing(listingId);
+  if(!listing || listing.ownerEmail?.toLowerCase()!==req.appUser.email?.toLowerCase())
+    return res.status(404).json({error:'Listing not found'});
+  const {date,blocked}=req.body||{};
+  if(typeof date!=='string'||typeof blocked!=='boolean')
+    return res.status(400).json({code:'INVALID_CALENDAR_BLOCK'});
+  try {
+    const day=parseRentalDate(date,'date');
+    const next=new Date(day.getTime()+86400000).toISOString().slice(0,10);
+    validateAvailabilityWindow(date,next,{maxDays:1});
+  } catch {
+    return res.status(400).json({code:'INVALID_CALENDAR_BLOCK'});
+  }
+  setRentalListingDateBlocked({listingId,date,blocked});
+  noStoreAvailability(res);
+  res.json({date,blocked});
 });
 
 app.get('/api/rentals/calendar', simpleRateLimit({windowMs:60000,max:60,keyPrefix:'calendar'}), (req, res) => {
