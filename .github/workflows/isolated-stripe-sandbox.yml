@@ -33,4 +33,37 @@ jobs:
           RAILWAY_ENVIRONMENT_ID: ca5aa000-83a9-40b9-b9b6-74b3602f3dde
         run: |
           export RENTINORBIT_COMMERCIAL_SANDBOX_RUN_ID="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(16).toString("hex"))')"
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import {createIsolatedStripeTestClient} from './modules/isolated-stripe-test-client.js';
+          import {COMMERCIAL_SANDBOX_PLATFORM as platform} from './modules/commercial-sct-runtime.js';
+          const stripe = createIsolatedStripeTestClient(process.env.STRIPE_SECRET_KEY);
+          try {
+            assert.equal((await stripe.accounts.retrieve()).id, platform);
+            assert.equal((await stripe.balance.retrieve()).livemode, false);
+            const payment = await stripe.paymentIntents.retrieve('pi_3UiaVRLM72MR015z18RhUBKG');
+            assert.equal(payment.livemode, false);
+            const charge = payment.latest_charge;
+            assert.match(charge, /^ch_/);
+            const queries = {
+              charge: () => stripe.charges.retrieve(charge),
+              refunds: () => stripe.refunds.list({charge, limit: 1}),
+              disputes: () => stripe.disputes.list({charge, limit: 1}),
+              transfers: () => stripe.transfers.list({limit: 1}),
+            };
+            for (const [resource, read] of Object.entries(queries)) {
+              try {
+                await read();
+                console.log(JSON.stringify({resource, read: true}));
+              } catch (error) {
+                const permission = String(error.message || '').match(/\\b(?:rak_)?[a-z_]+_(?:read|write)\\b/)?.[0];
+                console.error(JSON.stringify({resource, status: Number(error.statusCode) || 0, permission}));
+                process.exitCode = 1;
+              }
+            }
+          } catch (error) {
+            console.error(JSON.stringify({check: 'sandbox-reconciliation-preflight', status: Number(error.statusCode) || 0}));
+            process.exitCode = 1;
+          }
+          JS
           node ops/isolated-commercial-sandbox.mjs
