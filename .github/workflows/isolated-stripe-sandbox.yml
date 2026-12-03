@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/isolated-stripe-sandbox.yml'
       - 'ops/isolated-commercial-sandbox.mjs'
+      - 'db.js'
   workflow_dispatch:
 permissions:
   contents: read
