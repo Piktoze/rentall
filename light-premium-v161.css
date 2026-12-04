@@ -1061,3 +1061,11 @@ body.supplier-v178-feature-mode #supplierFeatureTitle:not([hidden]){display:flex
 .p3-listing-share-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
 .p3-listing-share-actions > * { min-height: 44px; }
 .p3-listing-share-url:not([hidden]) { width: 100%; margin: .5rem 0; }
+
+/* Task-based account navigation: the primary routes remain one tap away. */
+.supplier-drawer-nav>[data-account-group]{display:grid;min-width:0;gap:2px;padding:10px 0;border-bottom:1px solid #dde7f7}
+.supplier-drawer-nav>[data-account-group][hidden]{display:none}
+.supplier-drawer-nav>[data-account-group]>h3{margin:2px 0 3px;padding:0 14px;font-size:.81rem;font-weight:800;color:#526781}
+.supplier-drawer-nav>[data-account-group]>button{min-height:44px;padding:9px 14px}
+.supplier-drawer-nav>[data-account-group]>button:focus-visible{outline:2px solid #1664c2;outline-offset:-2px}
+.supplier-drawer-nav>[data-account-group]>button[data-supplier-action="add"]{margin:3px 0 0;background:#eef5ff;color:#194b92;font-size:15px}

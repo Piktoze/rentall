@@ -1,9 +1,9 @@
-const CACHE='rentinorbit-v203-shell-v272';
+const CACHE='rentinorbit-v203-shell-v273';
 const CORE=[
   '/',
   '/index.html',
   '/styles.css?v=235',
-  '/light-premium-v161.css?v=226',
+  '/light-premium-v161.css?v=227',
   '/brand-v193.css?v=227',
   '/modules/brand-migration-v186.js?v=203',
   '/modules/i18n-v161.js?v=230',

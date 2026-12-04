@@ -120,45 +120,74 @@
     setTimeout(()=>section.scrollIntoView({behavior:'smooth',block:'start'}),10);
   }
 
-  function configureAccountDrawer(){
-    const drawer=$('supplierActionDrawer');if(!drawer)return;
-    const u=user();if(!u)return;
-    // All signed-in accounts can be renters, including accounts that also list items.
-    const nav=drawer.querySelector('.supplier-drawer-nav');
-    let renterLink=drawer.querySelector('[data-supplier-action="my-rentals"]');
-    if(!renterLink&&nav){
-      renterLink=document.createElement('button');
-      renterLink.type='button';
-      renterLink.dataset.supplierAction='my-rentals';
-      renterLink.innerHTML='<span></span>';
-      nav.prepend(renterLink);
+  // Keep the reservation and owner workspaces distinct for accounts that use both.
+  const drawerCopy={
+    lt:["Nuomojuosi","Nuomoju","Paskyra ir pagalba","Mano rezervacijos","Gauti užsakymai","Mano skelbimai","Išmokos ir banko sąskaita","Pajamos ir sąskaitos","Nuomos kalendorius","Nuomotojo profilis","Paskyros nustatymai"],
+    en:["Renting","Renting out","Account and help","My reservations","Received orders","My listings","Payouts and bank account","Earnings and invoices","Rental calendar","Owner profile","Account settings"],
+    es:["Alquilo","Alquilo mis artículos","Cuenta y ayuda","Mis reservas","Pedidos recibidos","Mis anuncios","Cobros y cuenta bancaria","Ingresos y facturas","Calendario de alquiler","Perfil de arrendador","Ajustes de la cuenta"],
+    de:["Ich miete","Ich vermiete","Konto und Hilfe","Meine Reservierungen","Erhaltene Buchungen","Meine Inserate","Auszahlungen und Bankkonto","Einnahmen und Rechnungen","Mietkalender","Vermieterprofil","Kontoeinstellungen"],
+    ru:["Я арендую","Я сдаю в аренду","Аккаунт и помощь","Мои бронирования","Полученные заказы","Мои объявления","Выплаты и банковский счёт","Доходы и счета","Календарь аренды","Профиль арендодателя","Настройки аккаунта"]
+  };
+  function drawerGroup(nav,key,label,actions){
+    let group=nav.querySelector('[data-account-group="'+key+'"]');
+    if(!group){
+      group=document.createElement('section');
+      group.dataset.accountGroup=key;
+      const title=document.createElement('h3');
+      title.id='account-menu-'+key;
+      title.setAttribute('data-i18n-skip','');
+      group.setAttribute('aria-labelledby',title.id);
+      group.append(title);
+      nav.append(group);
     }
-    if(renterLink)renterLink.querySelector('span').textContent=t('rentalMenu');
-    let personal=nav?.querySelector('[data-supplier-action="personal"]');
-    if(nav&&!personal){
-      personal=document.createElement('button');
-      personal.type='button';
-      personal.dataset.supplierAction='personal';
-      personal.setAttribute('data-i18n-skip','');
-      nav.append(personal);
-    }
-    if(personal)personal.textContent=window.rioSelfServiceText('personal');
-    drawer.querySelector('[data-supplier-action="messages"]')?.setAttribute('hidden','');
-    const supplierTools=['listings','calendar','earnings','payouts','profile'];
-    supplierTools.forEach(key=>{
-      const el=drawer.querySelector('[data-supplier-action="'+key+'"]');
-      if(el)el.hidden=u.role==='customer';
+    const title=group.firstElementChild;
+    if(title.textContent!==label)title.textContent=label;
+    actions.filter(Boolean).forEach((button,index)=>{
+      if(group.children[index+1]!==button)group.insertBefore(button,group.children[index+1]||null);
     });
-    const add=drawer.querySelector('[data-supplier-action="add"]');
-    if(add)add.textContent=u.role==='customer'?t('startSupplying'):'+ '+(window.RentInOrbitI18n?.t?.('List an item')||'List an item');
-    const orders=drawer.querySelector('[data-supplier-action="orders"]');
-    // "Orders" in the supplier area are orders received for listed items, not renter bookings.
-    if(orders){
-      orders.hidden=u.role==='customer';
-      const label=orders.querySelector('span');
-      if(label)label.textContent=t('supplierOrders');
-    }
+    return group;
   }
+  function configureAccountDrawer(){
+    const drawer=$('supplierActionDrawer'),u=user();
+    if(!drawer||!u)return;
+    const nav=drawer.querySelector('.supplier-drawer-nav');
+    if(!nav)return;
+    const labels=drawerCopy[lang()]||drawerCopy.lt;
+    const action=key=>drawer.querySelector('[data-supplier-action="'+key+'"]');
+    const ensure=(key,label)=>{
+      let button=action(key);
+      if(!button){
+        button=document.createElement('button');
+        button.type='button';
+        button.dataset.supplierAction=key;
+        button.append(document.createElement('span'));
+        nav.append(button);
+      }
+      const node=button.querySelector('span')||button;
+      node.setAttribute('data-i18n-skip','');
+      if(node.textContent!==label)node.textContent=label;
+      return button;
+    };
+    drawerGroup(nav,'renter',labels[0],[ensure('my-rentals',labels[3])]);
+    const ownerActions=['orders','listings','payouts','earnings','calendar','profile']
+      .map((key,i)=>ensure(key,labels[i+4]));
+    const add=action('add');
+    if(add){
+      add.classList.remove('supplier-drawer-primary');
+      add.setAttribute('data-i18n-skip','');
+      const addLabel=isSupplier()?(window.RentInOrbitI18n?.t?.('List an item')||'List an item'):t('startSupplying');
+      if(add.textContent!==addLabel)add.textContent=addLabel;
+    }
+    for(const button of ownerActions)button.hidden=!isSupplier();
+    const owner=drawerGroup(nav,'supplier',labels[1],[...ownerActions,...(isSupplier()?[add]:[])]);
+    owner.hidden=!isSupplier();
+    const messages=action('messages');
+    if(messages)messages.hidden=false;
+    drawerGroup(nav,'account',labels[2],[
+      messages, ensure('personal',labels[10]),action('help'),...(isSupplier()?[]:[add])
+    ]);
+  }
+
   function updateAccountIdentity(){
     const account=user();
     const nav=$('supplierAuthBtn'),drawer=$('supplierDrawerTitle');

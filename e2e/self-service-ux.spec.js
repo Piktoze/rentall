@@ -153,3 +153,62 @@ test('customer signup needs no location, extra contact, card or Stripe registrat
  expect(user.email).toBe(email);
  expect(user.role).toBe('customer');
 });
+
+const accountMenuLabels={
+ lt:['Nuomojuosi','Nuomoju','Paskyra ir pagalba','Mano rezervacijos','Gauti užsakymai','Išmokos ir banko sąskaita'],
+ en:['Renting','Renting out','Account and help','My reservations','Received orders','Payouts and bank account'],
+ es:['Alquilo','Alquilo mis artículos','Cuenta y ayuda','Mis reservas','Pedidos recibidos','Cobros y cuenta bancaria'],
+ de:['Ich miete','Ich vermiete','Konto und Hilfe','Meine Reservierungen','Erhaltene Buchungen','Auszahlungen und Bankkonto'],
+ ru:['Я арендую','Я сдаю в аренду','Аккаунт и помощь','Мои бронирования','Полученные заказы','Выплаты и банковский счёт']
+};
+
+for(const width of [390,1280]) for(const role of ['renter','supplier']){
+ test(`account menu groups · ${width}px · ${role}`,async({page})=>{
+  const account=width===390?'[data-v120-mobile="account"]':'#supplierAuthBtn';
+  await page.setViewportSize({width,height:820});
+  await page.goto('/');
+  await page.locator(account).click();
+  const email=`journey-${role}-${width}@example.test`;
+  await login(page,email,'SyntheticJourney123!');
+  await expect(page.locator('#authModal')).toBeHidden();
+  await expect(page.locator('#supplierAuthBtn')).toContainText(email);
+  const drawer=page.locator('#supplierActionDrawer');
+  const group=(key)=>drawer.locator(`[data-account-group="${key}"]`);
+  const action=(key)=>drawer.locator(`[data-supplier-action="${key}"]`);
+  for(const [lang,labels] of Object.entries(accountMenuLabels)){
+    await page.locator('#lang').selectOption(lang);
+    await page.locator(account).click();
+    await expect(drawer).toHaveAttribute('aria-hidden','false');
+    await expect(group('renter').getByRole('heading')).toHaveText(labels[0]);
+    await expect(group('renter').getByRole('button')).toHaveText(labels[3]);
+    await expect(group('account').getByRole('heading')).toHaveText(labels[2]);
+    await expect(action('messages')).toBeVisible();
+    await expect(action('add')).toBeVisible();
+    if(role==='supplier'){
+      await expect(group('supplier').getByRole('heading')).toHaveText(labels[1]);
+      await expect(action('orders')).toContainText(labels[4]);
+      await expect(action('payouts')).toContainText(labels[5]);
+      await expect(group('supplier').locator('[data-supplier-action=listings]')).toBeVisible();
+      await expect(group('supplier').locator('[data-supplier-action=earnings]')).toBeVisible();
+    }else{
+      await expect(group('supplier')).toBeHidden();
+      await expect(action('orders')).toBeHidden();
+      await expect(action('payouts')).toBeHidden();
+    }
+    const panel=drawer.locator('.supplier-drawer-panel');
+    expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(3);
+    await action('my-rentals').click();
+    await expect(drawer).toHaveAttribute('aria-hidden','true');
+    await expect(page.locator('#customerBookingsSection')).toBeVisible();
+  }
+  if(role==='supplier'){
+    await page.locator(account).click();
+    await action('orders').click();
+    await expect(page.locator('#bookingTableBody')).toBeVisible();
+    await page.locator(account).click();
+    await action('payouts').click();
+    await expect(page.locator('#supplierPaymentsPanel')).toBeVisible();
+    await expect(page.locator('#connectStripeBtn')).toBeAttached();
+  }
+ });
+}
