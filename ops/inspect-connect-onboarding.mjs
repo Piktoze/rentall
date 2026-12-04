@@ -37,14 +37,17 @@ export async function inspectOnboarding(env=process.env,now=Date.now()){
    return {state:'local_binding_conflict'};
  }finally{db.close();}
 
+ const local={created_ms:row.created_ms,retryValid:retryWindow(row.created_ms,now),requestFingerprint:fingerprint(row.request_key),
+  localStatus:['uncertain','created','provider_access_denied'].includes(row.status)?row.status:'unknown',linked:Boolean(row.account_id)};
+ console.log(JSON.stringify({type:'connect_onboarding_review_local',...local}));
  const get=async url=>{
   const response=await fetch(url,{headers:{Authorization:'Bearer '+key,'Stripe-Version':'2026-08-26.dahlia'},redirect:'error',signal:AbortSignal.timeout(2500)});
-  if(!response.ok)throw Error('CONNECT_REVIEW_STRIPE_READ_FAILED');
+  if(!response.ok)throw Error('CONNECT_REVIEW_STRIPE_READ_'+response.status);
   return response.json();
  };
  const stripeOrigin='https://api.stripe.com';
  if((await get(stripeOrigin+'/v1/account')).id!==platform)throw Error('CONNECT_REVIEW_PLATFORM_MISMATCH');
- let cursor=new URL(stripeOrigin+'/v2/core/accounts?limit=100'),matched=0,pages=0;
+ let cursor=new URL(stripeOrigin+'/v2/core/accounts'),matched=0,pages=0;
  while(cursor){
   if(cursor.origin!==stripeOrigin||cursor.pathname!=='/v2/core/accounts'||++pages>4)throw Error('CONNECT_REVIEW_INCOMPLETE_LIST');
   const page=await get(cursor);
