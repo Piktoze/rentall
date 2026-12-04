@@ -864,7 +864,18 @@ function applyStripeLiveStatus(st){
   const [accountLabel,notCreated,created,unknown,review,ready,unconfirmed]=copy;
   const state=st?.state;
   const hasAccount=/^acct_[A-Za-z0-9_]+$/.test(st?.accountId||'')&&state!=='not_created';
-  const reviewRequired=state==='reconciliation_required'||state==='migration_required'||state==='restricted';
+  const legacyMigration=state==='migration_required';
+  const legacyCopy={
+    lt:'Reikalinga Stripe paskyros migracija. Šios senos paskyros negalima automatiškai prijungti prie Direct Charges. Kreipkitės į administratorių.',
+    en:'Stripe account migration required. This legacy account cannot automatically join Direct Charges. Contact the administrator.',
+    es:'Se requiere migrar la cuenta de Stripe. Esta cuenta antigua no puede conectarse automáticamente a Direct Charges. Contacta con administración.',
+    de:'Die Stripe-Kontomigration ist erforderlich. Dieses ältere Konto kann nicht automatisch mit Direct Charges verbunden werden. Administrator kontaktieren.',
+    ru:'Требуется перенос аккаунта Stripe. Старый аккаунт нельзя автоматически подключить к Direct Charges. Обратитесь к администратору.'
+  };
+  const legacyLabel={
+    lt:'Reikalinga migracija',en:'Migration required',es:'Se requiere migración',de:'Migration erforderlich',ru:'Требуется перенос'
+  };
+  const reviewRequired=state==='reconciliation_required'||legacyMigration||state==='restricted';
   const readyAccount=hasAccount&&!reviewRequired&&st?.demo!==true;
   const identity=readyAccount&&st.detailsSubmitted===true;
   const transfers=readyAccount&&st.recipientTransfersReady===true;
@@ -880,7 +891,7 @@ function applyStripeLiveStatus(st){
   };
   setText('stripeAccountLabel',accountLabel);
   setText('stripeAccountText',hasAccount?created:state==='not_created'?notCreated:reviewRequired?review:unknown);
-  setBadge('stripeStatusBadge',reviewRequired?review:hasAccount?created:state==='not_created'?notCreated:unknown,hasAccount&&!reviewRequired);
+  setBadge('stripeStatusBadge',legacyMigration?(legacyLabel[locale]||legacyLabel.en):reviewRequired?review:hasAccount?created:state==='not_created'?notCreated:unknown,hasAccount&&!reviewRequired);
   setBadge('bankStatusBadge',bankReady?ready:unconfirmed,bankReady);
   setText('stripeIdentityText',identity?ready:unconfirmed);
   setText('stripeBankText',bankReady?ready:unconfirmed);
@@ -889,8 +900,9 @@ function applyStripeLiveStatus(st){
     document.getElementById('stripeStep'+id).classList.toggle('done',done);
   }
   document.getElementById('openStripeDashboardBtn').disabled=!identity;
-  document.getElementById('connectStripeBtn').disabled=state==='migration_required'||state==='reconciliation_required';
-  setText('stripeLiveMessage',!st?'':reviewRequired?copy[9]:state==='not_created'?copy[7]
+  const connectButton=document.getElementById('connectStripeBtn');
+  connectButton.disabled=legacyMigration||state==='reconciliation_required';
+  setText('stripeLiveMessage',!st?'':legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?copy[9]:state==='not_created'?copy[7]
     :fullyReady?copy[10]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
       ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}` : copy[8]) : unknown);
 }
@@ -943,7 +955,10 @@ async function refreshLiveStripeStatus(){
     const st=await apiJson('/api/stripe/connect/status');
     if(request===stripeStatusRequest&&owner===stripeStatusOwner())applyStripeLiveStatus(st);
   }catch{
-    if(request===stripeStatusRequest&&owner===stripeStatusOwner())applyStripeLiveStatus({state:'unavailable'});
+    if(request===stripeStatusRequest&&owner===stripeStatusOwner()){
+      supplierPayoutVerified=false;
+      applyStripeLiveStatus({state:'unavailable'});
+    }
   }
 }
 
