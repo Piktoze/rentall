@@ -28,13 +28,23 @@ jobs:
             const data=await response.json();
             const code=typeof data.error?.code==='string'&&/^[a-z0-9_]+$/.test(data.error.code)?data.error.code:'none';
             console.log(path.replace(/acct_[A-Za-z0-9]+/g,'[account]').split('?')[0],response.status,code);
-            if(!response.ok)throw Error('Stripe provider rejected step: '+response.status+' '+code);
+            if(!response.ok){
+              const err=data.error??{};
+              const param=typeof err.param==='string'&&/^[a-z_][a-z0-9_\[\].]{0,80}$/.test(err.param)?err.param:'none';
+              const requestId=response.headers.get('request-id')??'';
+              // This probe sends no user details. Redact even synthetic IDs, URLs and provider tokens from diagnostics.
+              const detail=typeof err.message==='string'?err.message.replace(/https?:\/\/[^\s]+/gi,'[url]')
+                .replace(/\b[^\s@]+@[^\s@]+\b/g,'[email]').replace(/\b(?:[a-z]{2,18}_[a-z0-9_]{8,}|\d{6,})\b/gi,'[redacted]')
+                .replace(/[\r\n\t]/g,' ').slice(0,420):'none';
+              console.log(JSON.stringify({param,requestId:/^req_[A-Za-z0-9]+$/.test(requestId)?requestId:'none',detail}));
+              throw Error('Stripe provider rejected step: '+response.status+' '+code);
+            }
             return data;
           }
           const platform=await stripe('/v1/account'),balance=await stripe('/v1/balance');
           assert.equal(platform.id,'acct_1UT4JCLM72MR015z');
           assert.equal(balance.livemode,false);
-          const account=await stripe('/v1/accounts',{idempotency:'rio-v1-compat-'+process.env.GITHUB_RUN_ID,form:{
+          const account=await stripe('/v1/accounts',{idempotency:'rio-v1-compat-47289984253',form:{
             type:'express',country:'LT',business_type:'individual',
             'capabilities[transfers][requested]':'true','metadata[purpose]':'rentinorbit_synthetic_v1_compatibility'
           }});
