@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="styles.css?v=235"/>
   <link rel="stylesheet" href="password-controls.css?v=1"/>
   <link rel="stylesheet" href="light-premium-v161.css?v=227"/>
-  <link rel="stylesheet" href="brand-v193.css?v=227"/>
+  <link rel="stylesheet" href="brand-v193.css?v=228"/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -85,13 +85,17 @@
       <h1 data-i18n="hero_title">Rent what you need. <span>Earn from what you own.</span></h1>
       <p class="hero-copy" data-i18n="hero_copy">A dress for one night, 10 chairs for New Year’s Eve, a drill for the weekend or travel gear abroad — rent it instead of buying, or list what you already own.</p>
       <div class="hero-intent-actions" aria-label="Choose how to use RentInOrbit">
-        <a class="hero-intent primary" href="#searchForm" data-i18n="hero_rent_cta">I want to rent</a>
-        <a class="hero-intent secondary" href="#list-item" id="heroEarnStartBtn" data-i18n="hero_earn_cta">I want to earn</a>
+        <a class="hero-intent primary" href="#searchForm" data-i18n-text="Search rentals">Search rentals</a>
+        <a class="hero-intent secondary" href="#list-item" id="heroEarnStartBtn" data-i18n-text="List an item">List an item</a>
       </div>
     </div>
     <div class="hero-search-column">
       <div class="search-mode-wrap">
       <form class="search-card universal-search search-mode-form active" id="searchForm" data-mode="local">
+        <label class="wide">
+          <span data-i18n-text="What do you need?">What do you need?</span>
+          <input id="keywordSearch" placeholder="e.g. dress, chairs, drill, projector" data-i18n-placeholder="e.g. dress, chairs, drill, projector">
+        </label>
         <label>
           <span data-i18n-text="Country">Country</span>
           <select id="countrySelect">
@@ -107,10 +111,6 @@
         <label>
           <span data-i18n-text="City">City</span>
           <select id="citySelect"></select>
-        </label>
-        <label class="wide">
-          <span data-i18n-text="What do you need?">What do you need?</span>
-          <input id="keywordSearch" placeholder="e.g. dress, chairs, drill, projector" data-i18n-placeholder="e.g. dress, chairs, drill, projector">
         </label>
         <label>
           <span data-i18n-text="Category">Category</span>
@@ -1592,10 +1592,10 @@
 </section>
 
 <nav class="v120-mobile-nav" aria-label="Primary mobile navigation" data-i18n-aria-label="Primary mobile navigation">
-  <button type="button" data-v120-mobile="discover"><span>⌕</span>Explore</button>
+  <button type="button" data-v120-mobile="discover"><span aria-hidden="true">⌕</span><small data-i18n-text="Explore">Explore</small></button>
   <button type="button" data-v120-mobile="messages" data-self-service-copy="messages" hidden>Messages</button>
-  <button type="button" data-v120-mobile="bookings"><span>✓</span>Bookings</button>
-  <button type="button" data-v120-mobile="account"><span>○</span>Account</button>
+  <button type="button" data-v120-mobile="bookings"><span aria-hidden="true">✓</span><small data-i18n-text="Bookings">Bookings</small></button>
+  <button type="button" data-v120-mobile="account"><span aria-hidden="true">○</span><small data-i18n-text="Account">Account</small></button>
 </nav>
 
 
@@ -1654,7 +1654,7 @@
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
 <script defer src="modules/self-service-copy.js?v=1"></script>
-<script defer src="app.js?v=272"></script>
+<script defer src="app.js?v=273"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
@@ -1684,7 +1684,7 @@
   <script defer src="modules/test-document-downloads.js?v=2"></script>
   <script defer src="modules/supplier-commission-documents-ui.js?v=1"></script>
   <script defer src="modules/issued-commission-documents-ui.js?v=2"></script>
-  <script defer src="modules/p2-payout-guidance.js?v=1"></script>
+  <script defer src="modules/p2-payout-guidance.js?v=2"></script>
   <script defer src="modules/return-completion-ui.js?v=1"></script>
   <script defer src="modules/marketplace-trust-v172.js?v=250"></script>
   <script defer src="modules/supplier-ux-v178.js?v=onboarding-203.4"></script>

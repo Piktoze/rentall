@@ -1,15 +1,15 @@
-const CACHE='rentinorbit-v203-shell-v273';
+const CACHE='rentinorbit-v203-shell-v274';
 const CORE=[
   '/',
   '/index.html',
   '/styles.css?v=235',
   '/light-premium-v161.css?v=227',
-  '/brand-v193.css?v=227',
+  '/brand-v193.css?v=228',
   '/modules/brand-migration-v186.js?v=203',
   '/modules/i18n-v161.js?v=230',
   '/modules/ux-cleanup-v193.js?v=203',
   '/modules/self-service-copy.js?v=1',
-  '/app.js?v=272',
+  '/app.js?v=273',
   '/modules/renter-response-deadline-v189.js?v=203',
   '/modules/renter-booking-status-v190.js?v=203',
   '/modules/renter-alternatives-v191.js?v=204',

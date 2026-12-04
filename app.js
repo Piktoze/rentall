@@ -5697,6 +5697,7 @@ renderUniversalListings=function(items=loadUniversalListings()){
     return;
   }
 
+  const money=new Intl.NumberFormat(window.RentInOrbitI18n?.getLanguage?.()||'lt',{style:'currency',currency:'EUR'});
   grid.innerHTML=cleanItems.slice(0,listingRenderLimit).map(l=>{
     const preview=calculateListingPreview(l,ctx);
     const zones=normalizeDeliveryZones(l.deliveryZones);
@@ -5710,15 +5711,21 @@ renderUniversalListings=function(items=loadUniversalListings()){
 
     return `
       <div class="listing-card" data-listing-id="${escapeHtml(l.id)}" data-source-lang="${escapeHtml(l.sourceLanguage||'')}">
-        ${cover?`<img class="listing-card-cover" src="${cover}" alt="${escapeHtml(l.title)}">`:''}
-        <button class="favorite-btn ${favorite?'active':''}" type="button" data-favorite-id="${escapeHtml(l.id)}" aria-pressed="${favorite?'true':'false'}" aria-label="${escapeHtml(uiText(favorite?'Remove from favorites':'Save to favorites'))}">${favorite?'♥':'♡'}</button>
-        <small>${escapeHtml(ownerLabel)} · ${escapeHtml(l.city||'')}</small>
-        <h4 data-i18n-skip>${escapeHtml(l.title)}</h4>
+        <div class="listing-card-media">
+          ${cover?`<img class="listing-card-cover" src="${cover}" alt="${escapeHtml(l.title)}" loading="lazy" decoding="async" width="640" height="400">`:`<div class="listing-card-placeholder" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg></div>`}
+          <button class="favorite-btn ${favorite?'active':''}" type="button" data-favorite-id="${escapeHtml(l.id)}" aria-pressed="${favorite?'true':'false'}" aria-label="${escapeHtml(uiText(favorite?'Remove from favorites':'Save to favorites'))}">${favorite?'♥':'♡'}</button>
+        </div>
+        <div class="listing-card-overview">
+          <h4 data-i18n-skip>${escapeHtml(l.title)}</h4>
+          <div class="listing-card-facts">
+            <small class="listing-card-location">${l.city?`<span data-i18n-skip>${escapeHtml(l.city)}</span><span aria-hidden="true"> · </span>`:''}<span>${escapeHtml(ownerLabel)}</span></small>
+            <div class="listing-card-rate"><b data-i18n-skip>${escapeHtml(money.format(Number(l.priceDay||0)))}</b><small>${escapeHtml(uiText('Per day'))}</small></div>
+          </div>
+        </div>
         <p ${l.description?'data-i18n-skip':''}>${escapeHtml(l.description||uiText('Local rental listing'))}</p>
 
         <div class="listing-meta">
           <div><span>${escapeHtml(uiText('Available'))}</span><b>${Number(l.quantity||0)}</b></div>
-          <div><span>${escapeHtml(uiText('Per day'))}</span><b>€${Number(l.priceDay||0).toFixed(2)}</b></div>
           <div><span>${escapeHtml(uiText('Per week'))}</span><b>${l.priceWeek?`€${Number(l.priceWeek).toFixed(2)}`:'—'}</b></div>
           <div><span>${escapeHtml(uiText('Deposit'))}</span><b>${l.deposit?`€${Number(l.deposit).toFixed(2)}`:'—'}</b></div>
         </div>
@@ -6626,7 +6633,9 @@ if(registerPasswordV52) registerPasswordV52.autocomplete='new-password';
     const bar=document.createElement('div');
     bar.className='v56-customer-promise';
     bar.setAttribute('role','note');
-    target.prepend(bar);
+    const landing=qs('.hero',target);
+    if(landing)landing.after(bar);
+    else target.prepend(bar);
     updateCustomerPromise();
   }
 

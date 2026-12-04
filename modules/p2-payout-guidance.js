@@ -2,6 +2,8 @@
  const panel=document.getElementById('supplierPaymentsPanel'),button=document.getElementById('openStripeDashboardBtn');
  if(!panel||!button)return;
  const rows={
+  setupDetails:['Išmokų parengties informacija','Payout setup details','Detalles de la configuración de cobros','Details zur Auszahlungseinrichtung','Сведения о настройке выплат'],
+  scheduleDetails:['Kaip veikia išmokų dažnis?','How does the payout schedule work?','¿Cómo funciona la frecuencia de cobros?','Wie funktioniert der Auszahlungszeitplan?','Как работает график выплат?'],
   dashboard:['Tvarkyti banko sąskaitą per Stripe (TEST)','Manage bank account in Stripe (TEST)','Gestionar cuenta bancaria en Stripe (TEST)','Bankkonto in Stripe verwalten (TEST)','Управление банковским счётом в Stripe (TEST)'],
   bankHow:['Stripe formoje pasirinkite „Balance“ arba „Account settings“ ir pridėkite ar pakeiskite išmokų sąskaitą. Naudokite tik bandomuosius duomenis. Pakeitę grįžkite čia ir atnaujinkite būseną.','In Stripe, open Balance or Account settings to add or change your payout account. Use test details only. Return here and refresh the status after changing it.','En Stripe, abre Saldo o Configuración de la cuenta para añadir o cambiar la cuenta de cobro. Usa solo datos de prueba. Después vuelve aquí y actualiza el estado.','Öffnen Sie in Stripe den Saldo oder die Kontoeinstellungen, um Ihr Auszahlungskonto hinzuzufügen oder zu ändern. Verwenden Sie nur Testdaten. Kehren Sie anschließend zurück und aktualisieren Sie den Status.','В Stripe откройте «Баланс» или настройки аккаунта, чтобы добавить или изменить счёт для выплат. Используйте только тестовые данные. Затем вернитесь сюда и обновите статус.'],
   setup:['Norėdami pradėti, atidarykite Stripe patvirtinimą aukščiau, jei jis pasiekiamas. Banko duomenis įveskite tik Stripe.','To get started, use the Stripe verification button above if available. Enter bank details only in Stripe.','Para empezar, abre la verificación de Stripe si está disponible. Introduce los datos bancarios solo en Stripe.','Starten Sie die Stripe-Verifizierung oben, sofern verfügbar. Geben Sie Bankdaten ausschließlich in Stripe ein.','Чтобы начать, откройте проверку Stripe выше, если она доступна. Вводите банковские данные только в Stripe.'],
@@ -42,10 +44,19 @@
  const supportLink=fallback?.parentElement?.querySelector('[data-self-service-copy="support"]');
  const box=fallback?.parentElement;if(!box)return;
  box.append(actions,how,state);actions.append(button);button.removeAttribute('data-i18n-text');button.dataset.i18nSkip='';
+ const steps=panel.querySelector('.connect-card .setup-steps');
+ const setupDetails=make('details','payout-disclosure'),setupSummary=make('summary');
+ if(steps){
+  const actionMessage=panel.querySelector('#stripeLiveMessage');
+  if(actionMessage)actionMessage.after(setupDetails);else steps.before(setupDetails);
+  setupDetails.append(setupSummary,steps);
+ }
  const cadence=make('section','dashboard-panel'),freq=make('h4'),interval=make('p'),help=make('p','muted');
+ const scheduleDetails=make('details','payout-disclosure'),scheduleSummary=make('summary');
  const history=make('section','dashboard-panel'),historyTitle=make('h4'),historyHelp=make('p','muted'),list=make('ul');
  history.id='rioP2PayoutHistory';history.tabIndex=-1;
- cadence.append(freq,interval,help);history.append(historyTitle,historyHelp,list);
+ scheduleDetails.append(scheduleSummary,help);
+ cadence.append(freq,interval,scheduleDetails);history.append(historyTitle,historyHelp,list);
  box.append(cadence,history);
  const docsNotice=make('p');docsNotice.setAttribute('role','status');panel.append(docsNotice);
  const quick=document.getElementById('supplierFinanceOverview')?.querySelector('.panel-head');
@@ -65,6 +76,7 @@
   if(supportLink)supportLink.hidden=test;
   how.textContent=t(test?'bankHow':st?.state==='not_created'||st?.state==='needs_information'?'setup':'unavailable');
   state.textContent=t(message||(refreshQuery&&owner?'expired':''));
+  setupSummary.textContent=t('setupDetails');scheduleSummary.textContent=t('scheduleDetails');
   freq.textContent=t('frequency');const value=scope?st.payoutSchedule?.interval:null;
   interval.textContent=t(intervals.has(value)?value:'notVerified');help.textContent=t('schedules');
   historyTitle.textContent=t('history');list.replaceChildren();
