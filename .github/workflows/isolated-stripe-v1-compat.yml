@@ -1,0 +1,60 @@
+name: Isolated Stripe v1 recipient compatibility
+on:
+  push:
+    branches: [staging/v203]
+    paths: ['.github/workflows/isolated-stripe-v1-compat.yml']
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    environment: rentall-stripe-sandbox
+    timeout-minutes: 3
+    env:
+      STRIPE_SANDBOX_KEY: ${{ secrets.RENTINORBIT_SANDBOX_STRIPE_KEY }}
+    steps:
+      - name: Check synthetic LT Express onboarding without financial operations
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const key=process.env.STRIPE_SANDBOX_KEY;
+          assert.match(key||'',/^rk_test_|^sk_test_/,'a TEST key is required');
+          async function stripe(path,{form,idempotency,version}={}){
+            const response=await fetch('https://api.stripe.com'+path,{
+              method:form?'POST':'GET',signal:AbortSignal.timeout(15000),
+              headers:{Authorization:'Bearer '+key,...(form?{'Content-Type':'application/x-www-form-urlencoded'}:{}),
+                ...(idempotency?{'Idempotency-Key':idempotency}:{}),...(version?{'Stripe-Version':version}:{})},
+              body:form?new URLSearchParams(form):undefined
+            });
+            const data=await response.json();
+            const code=typeof data.error?.code==='string'&&/^[a-z0-9_]+$/.test(data.error.code)?data.error.code:'none';
+            console.log(path.replace(/acct_[A-Za-z0-9]+/g,'[account]').split('?')[0],response.status,code);
+            if(!response.ok)throw Error('Stripe provider rejected step: '+response.status+' '+code);
+            return data;
+          }
+          const platform=await stripe('/v1/account'),balance=await stripe('/v1/balance');
+          assert.equal(platform.id,'acct_1UT4JCLM72MR015z');
+          assert.equal(balance.livemode,false);
+          const account=await stripe('/v1/accounts',{idempotency:'rio-v1-compat-'+process.env.GITHUB_RUN_ID,form:{
+            type:'express',country:'LT',business_type:'individual',
+            'capabilities[transfers][requested]':'true','metadata[purpose]':'rentinorbit_synthetic_v1_compatibility'
+          }});
+          assert.match(account.id,/^acct_[A-Za-z0-9]+$/);
+          assert.equal(account.country,'LT');
+          assert.equal(account.type,'express');
+          const q=new URLSearchParams();
+          for(const item of ['identity','configuration.recipient','configuration.merchant','requirements','defaults'])q.append('include[]',item);
+          const v2=await stripe('/v2/core/accounts/'+account.id+'?'+q,{version:'2026-08-26.dahlia'});
+          assert.equal(v2.livemode,false);
+          const link=await stripe('/v1/account_links',{form:{account:account.id,type:'account_onboarding',
+            refresh_url:'https://example.test/refresh',return_url:'https://example.test/return'}});
+          assert.equal(new URL(link.url).hostname,'connect.stripe.com');
+          const report={express:v2.dashboard==='express',recipient:!!v2.configuration?.recipient,
+            merchant:!!v2.configuration?.merchant,platformFees:v2.defaults?.responsibilities?.fees_collector==='application',
+            platformLosses:v2.defaults?.responsibilities?.losses_collector==='application',
+            transferStatus:v2.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status??null,
+            requested:v2.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.requested??null};
+          console.log(JSON.stringify(report));
+          assert.ok(report.express&&report.recipient&&!report.merchant&&report.platformFees&&report.platformLosses
+            &&(report.requested===true||['active','pending','restricted'].includes(report.transferStatus)),
+            'V1 account does not satisfy the existing SCT recipient shape');
+          JS
