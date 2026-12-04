@@ -86,9 +86,26 @@ for(const width of [1280,390])test(`two accounts ${width}px: new checkout, suppl
   await renter.goto(`/?view=my-bookings&booking=${id}`);const card=renter.locator(`.customer-booking-card[data-booking-id="${id}"]`);
   await expect(card).toHaveAttribute('data-booking-status','confirmed');await expect(card.locator('.v231-pay-booking')).toBeVisible();
   await expect(card.locator('.rio-renter-code')).toHaveCount(0);
-  await card.locator('.rio-extra-booking-actions summary').click();renter.once('dialog',d=>d.accept('Synthetic unpaid cancellation'));
-  await card.locator('.v46-cancel-booking').click();
-  await expect.poll(async()=>{const r=await renter.request.get('/api/customer/bookings');return (await r.json()).bookings?.find(x=>x.bookingId===id)?.status}).toBe('cancelled');
+  await card.locator('.rio-extra-booking-actions summary').click();
+  const bookingStatus=async()=>{const r=await renter.request.get('/api/customer/bookings');return (await r.json()).bookings?.find(x=>x.bookingId===id)?.status;};
+  const dismissReason=async dialog=>{if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();};
+  renter.on('dialog',dismissReason);
+  try{
+   await card.locator('.v46-cancel-booking').click();
+   expect(await bookingStatus()).toBe('confirmed');
+  }finally{renter.off('dialog',dismissReason);}
+  const dialogs=[];
+  const approveCancellation=async dialog=>{
+   dialogs.push(dialog.type());
+   if(dialog.type()==='confirm')await dialog.accept();
+   else await dialog.accept('Synthetic unpaid cancellation');
+  };
+  renter.on('dialog',approveCancellation);
+  try{
+   await card.locator('.v46-cancel-booking').click();
+   await expect.poll(bookingStatus).toBe('cancelled');
+   expect(dialogs).toEqual(['confirm','prompt']);
+  }finally{renter.off('dialog',approveCancellation);}
   const final=(await (await renter.request.get('/api/customer/bookings')).json()).bookings.find(x=>x.bookingId===id);
   expect(Number(final.refundAmount||0)).toBe(0);expect(final.stripePaymentIntentId||null).toBeNull();
  }finally{await Promise.allSettled([rc.close(),sc.close()]);}
