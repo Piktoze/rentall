@@ -44,13 +44,17 @@ jobs:
           const platform=await stripe('/v1/account'),balance=await stripe('/v1/balance');
           assert.equal(platform.id,'acct_1UT4JCLM72MR015z');
           assert.equal(balance.livemode,false);
-          const account=await stripe('/v1/accounts',{idempotency:'rio-v1-compat-47289984253',form:{
-            type:'express',country:'LT',business_type:'individual',
+          const account=await stripe('/v1/accounts',{idempotency:'rio-v1-controller-compat-20261204',form:{
+            country:'LT',business_type:'individual',
+            'controller[stripe_dashboard][type]':'express','controller[fees][payer]':'application',
+            'controller[losses][payments]':'application','controller[requirement_collection]':'stripe',
             'capabilities[transfers][requested]':'true','metadata[purpose]':'rentinorbit_synthetic_v1_compatibility'
           }});
           assert.match(account.id,/^acct_[A-Za-z0-9]+$/);
           assert.equal(account.country,'LT');
-          assert.equal(account.type,'express');
+          assert.equal(account.controller?.stripe_dashboard?.type,'express');
+          assert.equal(account.controller?.fees?.payer,'application');
+          assert.equal(account.controller?.losses?.payments,'application');
           const q=new URLSearchParams();
           for(const item of ['identity','configuration.recipient','configuration.merchant','requirements','defaults'])q.append('include[]',item);
           const v2=await stripe('/v2/core/accounts/'+account.id+'?'+q,{version:'2026-08-26.dahlia'});
