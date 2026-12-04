@@ -41,6 +41,14 @@ try{
     notifications:config.notifications
   }));
   if(process.env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED==='true'&&process.env.BACKUP_SCHEDULER_ENABLED==='true')throw Error('BACKUP_SCHEDULERS_MUST_NOT_OVERLAP');
+  if(process.env.RENTINORBIT_CONNECT_REVIEW){
+    try{
+      const {inspectOnboarding}=await import('./inspect-connect-onboarding.mjs');
+      console.log(JSON.stringify({type:'connect_onboarding_review',...await inspectOnboarding()}));
+    }catch{
+      console.warn(JSON.stringify({type:'connect_onboarding_review',state:'diagnostic_blocked'}));
+    }
+  }
   await import('../server.js');
   if(String(process.env.BACKUP_SCHEDULER_ENABLED||'').toLowerCase()==='true'){
     const {startBackupScheduler}=await import('./backup-scheduler.js');
