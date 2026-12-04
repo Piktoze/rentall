@@ -15,9 +15,24 @@
  async function render(){
   const f=finance(),e=document.getElementById('v133EarningsPanel');
   if(e)e.innerHTML=`<div class="v133-finance-kpis"><article><small>${tr("Gross paid rentals")}</small><strong>${euro(f.gross)}</strong></article><article><small>${tr("Platform fees")}</small><strong>${euro(f.fee)}</strong></article><article><small>${tr("Estimated supplier earnings")}</small><strong>${euro(f.net)}</strong></article><article><small>${tr("Paid bookings")}</small><strong>${f.paid.length}</strong></article></div><p class="muted">${tr("Figures are derived from recorded booking payment state. Stripe settlement remains authoritative.")}</p>`;
-  const p=document.getElementById('v133PayoutsPanel'),st=await payoutStatus();if(!p)return;
-  const ready=st?.demo===true||(st?.connectApi==='v2_merchant_direct'&&st?.merchantCapabilityStatus==='active');
-  p.innerHTML=ready?`<div class="v133-payout-ready"><strong>${st?.demo?tr("Demo payouts active"):tr("Payout account ready")}</strong><span>${st?.demo?tr("Demo mode records the full payout lifecycle without moving real money."):tr("Direct card payments are active. Stripe collects processing fees from the supplier account and controls payout timing.")}</span></div>`:`<div class="v133-payout-attention"><strong>${tr("Payout setup needs attention")}</strong><span>${st?.accountId?tr("Continue Stripe verification before paid rentals are transferred."):tr("Connect and verify Stripe before accepting paid rentals.")}</span></div>`;
+  const p=document.getElementById('v133PayoutsPanel'),owner=currentServerUser?.userId,st=await payoutStatus();if(!p||owner!==currentServerUser?.userId)return;
+  const copy=window.rioSelfServiceText;
+  const badge=key=>st?.[key]===true&&!st?.demo?tr('Ready'):tr('Not confirmed');
+  p.replaceChildren();
+  for(const [label,value] of [
+    [copy('transferReady'),badge('recipientTransfersReady')],
+    [copy('bankReady'),badge('bankPayoutsReady')]
+  ]){
+    const row=document.createElement('p');
+    row.textContent=label+': '+value;
+    p.append(row);
+  }
+  if(st?.demo===true||String(st?.connectApi||'').endsWith('_test')){
+    const note=document.createElement('p');
+    note.textContent=copy('testMode');
+    p.append(note);
+  }
+
  }
  document.addEventListener('click',e=>{const b=e.target.closest('[data-v133-tab]');if(!b)return;document.querySelectorAll('[data-v133-tab]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.v133-finance-panel').forEach(x=>x.classList.remove('active'));document.getElementById(`v133${b.dataset.v133Tab[0].toUpperCase()+b.dataset.v133Tab.slice(1)}Panel`)?.classList.add('active')});
  window.refreshSupplierFinance=render;document.addEventListener('DOMContentLoaded',()=>setTimeout(render,150));

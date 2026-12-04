@@ -1039,3 +1039,14 @@ body.supplier-authenticated:not(.supplier-v178-feature-mode) #supplier-dashboard
 #supplierFeatureTitle[hidden]{display:none!important}
 body.supplier-v178-feature-mode #supplier-dashboard{display:block!important}
 body.supplier-v178-feature-mode #supplierFeatureTitle:not([hidden]){display:flex!important}
+
+/* Self-service: hidden controls must stay hidden even inside flex/grid panels. */
+#paymentHoldRow[hidden], #openStripeDashboardBtn[hidden], #connectStripeBtn[hidden],
+#checkoutResumeSignIn[hidden], [data-supplier-register-field][hidden],
+[data-v120-mobile][hidden], [data-supplier-action][hidden] { display:none !important; }
+#personalSettingsDialog { width:min(30rem, calc(100vw - 2rem)); max-height:85dvh; padding:1.5rem; border:1px solid #b9ccec; border-radius:1rem; background:#fff; color:#102550; }
+#personalSettingsDialog::backdrop { background:#10255070; }
+#personalSettingsDialog [data-personal-identity] { overflow-wrap:anywhere; }
+#checkoutResumeSignIn, #bookingForm .step-actions button, .supplier-drawer-nav button, .v120-mobile-nav button { min-height:44px; }
+#loginMsg:not(:empty), #registerMsg:not(:empty) { display:block; color:#a21d28; }
+#authModal :focus-visible, #checkoutModal :focus-visible, #supplierActionDrawer :focus-visible, #personalSettingsDialog :focus-visible { outline:2px solid #175bad; outline-offset:3px; }

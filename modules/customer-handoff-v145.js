@@ -41,7 +41,7 @@
    if(data.available){
     const money=new Intl.NumberFormat(document.documentElement.lang,{style:'currency',currency:'EUR'});
     const preview=calculateListingPreview(listing,{from,to,qty:quantity,mode:'local'});
-    const deposit=Number(listing.deposit||0)*quantity;
+    const deposit=Number(listing.deposit||0);
     result.textContent+=' · '+(daysLabel[document.documentElement.lang]||daysLabel.en)+': '+rentalDays(from,to)+' · '+t('Rental')+': '+money.format(preview.rental)+' · '+t('Deposit')+': '+money.format(deposit)+' · '+t('Total')+': '+money.format(preview.total+deposit);
    }
    result.dataset.state=data.available?'success':'error';proceed.disabled=!data.available;
@@ -79,7 +79,20 @@
  const oldRefresh=document.getElementById('refreshAvailabilityBtn');
  if(oldRefresh){const fresh=oldRefresh.cloneNode(true);oldRefresh.replaceWith(fresh);fresh.addEventListener('click',checkSelection)}
  document.getElementById('availabilityFrom')?.addEventListener('change',e=>{const to=document.getElementById('availabilityTo');if(to){to.min=e.target.value?nextDate(e.target.value):today();if(to.value<=e.target.value)to.value=''}checkSelection();});
- ['availabilityTo','availabilityQuantity'].forEach(id=>document.getElementById(id)?.addEventListener('change',checkSelection));
+ document.getElementById('availabilityTo')?.addEventListener('change',checkSelection);
+ const qtyInput=document.getElementById('availabilityQuantity');
+ const checkQuantity=()=>{
+  const listingId=activeAvailabilityListing?.id;
+  if(!listingId)return;
+  // A blur can dispatch change just before the Continue click. Don't clear
+  // a result for the identical selection that input already checked.
+  const prior=selections.get(String(listingId));
+  const quantity=Math.max(1,Number(qtyInput.value||1));
+  if(prior?.quantity===quantity&&prior.from===document.getElementById('availabilityFrom')?.value&&prior.to===document.getElementById('availabilityTo')?.value)return;
+  void checkSelection();
+ };
+ qtyInput?.addEventListener('input',checkQuantity);
+ qtyInput?.addEventListener('change',checkQuantity);
  document.getElementById('v145AvailabilityContinue')?.addEventListener('click',()=>{
   if(!activeAvailabilityListing||!checked?.available)return;
   if(document.body.classList.contains('listing-intake-only')){

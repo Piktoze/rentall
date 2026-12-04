@@ -188,6 +188,34 @@ export const HELP_CENTER_COPY = {
   }
 };
 
+// The four setup and payment actions below describe only the enabled UI.
+const SELF_SERVICE_FAQ={
+ lt:[
+  ['Kada galiu apmokėti rezervaciją?','Pateikę užklausą, būseną matysite „Mano užsakymuose“. Mokėkite tik atsiradus mokėjimo veiksmui. Jei taikomas užstatas, jis rodomas atskirai kaip laikina kortelės rezervacija.'],
+  ['Kaip aktyvuoti išmokas arba pakeisti banko sąskaitą?','Skiltyje „Išmokos“, jei aktyvavimas pasiekiamas, rinkitės „Aktyvuoti išmokas“ arba „Tęsti patvirtinimą“. Stripe formoje gali reikėti tapatybės, veiklos ir banko duomenų. Dėl banko pakeitimo kreipkitės į pagalbą. Pervedimas į Stripe balansą ir išmoka bankui yra skirtingi veiksmai.']
+ ],
+ en:[
+  ['When can I pay for my booking?','After sending a request, check its status in My Bookings. Only pay when the payment action is available. If a deposit applies, it is shown separately as a temporary card hold.'],
+  ['How do I activate payouts or change my bank account?','In Payouts, choose Activate payouts or Continue verification if available. Stripe may ask for identity, business and bank details. Contact support to change your bank account. Transfers to your Stripe balance are separate from bank payouts.']
+ ],
+ es:[
+  ['¿Cuándo puedo pagar mi reserva?','Tras enviar la solicitud, consulta su estado en Mis reservas. Paga solo cuando esté disponible la opción de pago. Si se aplica un depósito, se muestra por separado como retención temporal en la tarjeta.'],
+  ['¿Cómo activo los cobros o cambio mi cuenta bancaria?','En Cobros, elige Activar cobros o Continuar verificación si está disponible. Stripe puede pedir datos de identidad, actividad y cuenta bancaria. Contacta con soporte para cambiar de banco. Las transferencias a Stripe y los pagos al banco son distintos.']
+ ],
+ de:[
+  ['Wann kann ich meine Buchung bezahlen?','Nach der Anfrage siehst du den Status unter Meine Buchungen. Zahle erst, wenn die Zahlungsoption angezeigt wird. Eine Kaution wird separat als vorübergehende Kartenreservierung angezeigt.'],
+  ['Wie aktiviere ich Auszahlungen oder ändere mein Bankkonto?','Wähle unter Auszahlungen, sofern verfügbar, Auszahlungen aktivieren oder Verifizierung fortsetzen. Stripe kann Identitäts-, Geschäfts- und Bankdaten verlangen. Wende dich für einen Kontowechsel an den Support. Überweisungen an Stripe sind keine Bankauszahlungen.']
+ ],
+ ru:[
+  ['Когда можно оплатить бронирование?','После отправки заявки проверяйте её статус в разделе «Мои бронирования». Платите только тогда, когда появится возможность оплаты. Залог, если он предусмотрен, показан отдельно как временная блокировка на карте.'],
+  ['Как активировать выплаты или сменить банковский счёт?','В разделе выплат выберите активацию или продолжение проверки, если действие доступно. Stripe может запросить сведения о личности, деятельности и счёте. Для смены счёта обратитесь в поддержку. Перевод на баланс Stripe и выплата в банк выполняются отдельно.']
+ ]
+};
+for(const [lang,[renter,supplier]] of Object.entries(SELF_SERVICE_FAQ)){
+  HELP_CENTER_COPY[lang].renter.push(renter);
+  HELP_CENTER_COPY[lang].supplier.push(supplier);
+}
+
 export const POLICY_COPY = {
   lt:{
     stagingTitle:'Staging versija',stagingText:'Šis tekstas yra produkto informacinis juodraštis. Prieš viešą komercinį paleidimą taisykles, privatumo politiką, slapukus ir mokesčių formuluotes turi peržiūrėti Lietuvos / ES teisės ir apskaitos specialistai.',

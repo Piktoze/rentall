@@ -361,7 +361,10 @@ function openAuth(tab='login'){
   authModal.setAttribute('aria-hidden','false');
   switchAuthTab(tab);
 }
-function closeAuth(){
+function closeAuth({preserveCheckout=false}={}){
+  if(!preserveCheckout)checkoutSignInDraft=null;
+  authFeedback(document.getElementById('supplierLoginForm'));
+  authFeedback(document.getElementById('supplierRegisterForm'));
   window.RentInOrbitPasswords?.hide(authModal);
   authModal.classList.remove('open');
   authModal.setAttribute('aria-hidden','true');
@@ -519,7 +522,6 @@ function v5FillProfile(s){
   document.getElementById('accPayoutCountry').value=s.payoutCountry ?? '';
   document.getElementById('accIban').value=''; // Bank details are handled by Stripe.
   document.getElementById('accTaxId').value=''; // Do not mirror tax ID into localStorage.
-  document.getElementById('accPayoutSchedule').value=s.payoutSchedule ?? 'Weekly';
 }
 
 document.getElementById('supplierAccountBtn').addEventListener('click',(e)=>{
@@ -550,8 +552,7 @@ document.getElementById('supplierAccountForm').addEventListener('submit',(e)=>{
     deliveryFee:Number(document.getElementById('accDeliveryFee').value||0),
     freeDeliveryAbove:Number(document.getElementById('accFreeDeliveryAbove').value||0),
     payoutName:document.getElementById('accPayoutName').value.trim(),
-    payoutCountry:document.getElementById('accPayoutCountry').value,
-    payoutSchedule:document.getElementById('accPayoutSchedule').value
+    payoutCountry:document.getElementById('accPayoutCountry').value
   };
   saveAccounts(accounts);
   document.getElementById('accountMsg').textContent='Supplier profile saved.';
@@ -560,44 +561,8 @@ document.getElementById('supplierAccountForm').addEventListener('submit',(e)=>{
 
 
 // --- Supplier payments settings MVP ---
-const paymentHistory = [];
-
-function maskIban(iban){
-  if(!iban) return 'Not set';
-  const clean=iban.replace(/\s+/g,'');
-  if(clean.length<8) return iban;
-  return clean.slice(0,4)+' •••• •••• '+clean.slice(-4);
-}
-function renderPaymentHistory(){
-  const filter=document.getElementById('paymentHistoryFilter').value;
-  const rows=paymentHistory.filter(r=>filter==='all'||r.type===filter).map(r=>`
-    <tr>
-      <td>${r.date}</td>
-      <td>${r.type.charAt(0).toUpperCase()+r.type.slice(1)}</td>
-      <td><b>${r.ref}</b></td>
-      <td>${r.gross ? money(r.gross) : '—'}</td>
-      <td class="${r.fee<0?'amount-negative':''}">${r.fee ? money(r.fee) : '—'}</td>
-      <td class="${r.net>=0?'amount-positive':'amount-negative'}">${money(r.net)}</td>
-      <td><span class="status ${r.status==='Sent'||r.status==='Paid'?'confirmed':'pending'}">${r.status}</span></td>
-    </tr>`).join('');
-  document.getElementById('paymentHistoryBody').innerHTML=rows||'<tr><td colspan="7">No payment activity yet.</td></tr>';
-}
 function refreshPaymentsPanel(){
-  const legacySupplier=currentSupplier();
-  // Legacy payout fields may be shown only if they belong to the same
-  // authenticated account; never show another browser profile's bank data.
-  const signedIn=currentServerUser;
-  const sameUser=!!(signedIn?.email&&legacySupplier?.email&&
-    String(signedIn.email).toLowerCase()===String(legacySupplier.email).toLowerCase());
-  const s=sameUser?legacySupplier:{};
-  document.getElementById('bankHolderDisplay').textContent=s.payoutName||s.businessName||'Not set';
-  document.getElementById('bankIbanDisplay').textContent=maskIban(s.iban);
-  document.getElementById('bankCountryDisplay').textContent=s.payoutCountry||'Not set';
-  document.getElementById('paymentsScheduleSelect').value=s.payoutSchedule||'Weekly';
-  document.getElementById('payoutScheduleBadge').textContent=s.payoutSchedule||'Weekly';
-
   applyStripeLiveStatus(null);
-  renderPaymentHistory();
 }
 
 document.getElementById('supplierPaymentsBtn').addEventListener('click',()=>{
@@ -609,27 +574,10 @@ document.getElementById('supplierPaymentsBtn').addEventListener('click',()=>{
 document.getElementById('closePaymentsPanel').addEventListener('click',()=>{
   document.getElementById('supplierPaymentsPanel').classList.remove('open');
 });
-document.getElementById('paymentHistoryFilter').addEventListener('change',renderPaymentHistory);
 
 // V229: the legacy localStorage-only "connect" simulation was removed.
 // Secure Connect onboarding is handled below using the authenticated API.
 
-document.getElementById('paymentsScheduleSelect').addEventListener('change',(e)=>{
-  const email=getSession();
-  const accounts=loadAccounts();
-  const idx=accounts.findIndex(a=>a.email===email);
-  if(idx<0) return;
-  accounts[idx].payoutSchedule=e.target.value;
-  saveAccounts(accounts);
-  refreshPaymentsPanel();
-});
-
-document.getElementById('editBankFromPayments').addEventListener('click',()=>{
-  document.getElementById('supplierPaymentsPanel').classList.remove('open');
-  document.getElementById('supplierAccountBtn').click();
-});
-
-if(document.getElementById('paymentHistoryBody')) renderPaymentHistory();
 
 
 // --- V7: real Stripe Connect test-mode onboarding controller ---
@@ -884,6 +832,7 @@ function applyStripeLiveStatus(st){
   const transfers=readyAccount&&st.recipientTransfersReady===true;
   const bankReady=readyAccount&&st.bankPayoutsReady===true;
   const fullyReady=transfers&&bankReady;
+  const testMode=st?.demo===true||String(st?.connectApi||'').endsWith('_test');
 
   supplierPayoutVerified=st?.recipientTransfersReady===true;
   syncInstantBookEligibility();
@@ -898,14 +847,18 @@ function applyStripeLiveStatus(st){
   setBadge('bankStatusBadge',bankReady?ready:unconfirmed,bankReady);
   setText('stripeIdentityText',identity?ready:unconfirmed);
   setText('stripeBankText',bankReady?ready:unconfirmed);
-  setText('stripePayoutText',fullyReady?ready:unconfirmed);
-  for(const [id,done] of [['Account',hasAccount],['Identity',identity],['Bank',bankReady],['Payout',fullyReady]]){
+  setText('stripePayoutText',transfers?ready:unconfirmed);
+  document.getElementById('stripeTestPayoutNote').hidden=!testMode;
+  document.getElementById('stripeLastBankPayout').hidden=!(hasAccount&&st?.bankPayoutExecuted===true&&st?.lastBankPayout?.status==='paid');
+  for(const [id,done] of [['Account',hasAccount],['Identity',identity],['Bank',bankReady],['Payout',transfers]]){
     document.getElementById('stripeStep'+id).classList.toggle('done',done);
   }
-  document.getElementById('openStripeDashboardBtn').disabled=!identity;
+  // Hosted bank management is not advertised by the recipient status API.
   const connectButton=document.getElementById('connectStripeBtn');
-  connectButton.disabled=legacyMigration||state==='reconciliation_required';
-  setText('stripeLiveMessage',!st?'':legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?copy[9]:state==='not_created'?copy[7]
+  connectButton.textContent=window.rioSelfServiceText(hasAccount?'continueSetup':'activate');
+  connectButton.hidden=fullyReady||st?.demo===true;
+  connectButton.disabled=!st||reviewRequired||state==='retry_after_permission'||state==='unavailable';
+  setText('stripeLiveMessage',!st?'':testMode?window.rioSelfServiceText('testMode'):legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?copy[9]:state==='not_created'?copy[7]
     :retry?(state==='retry_after_permission'?permissionNote:retryNote)
     :fullyReady?copy[10]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
       ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}` : copy[8]) : unknown);
@@ -1035,10 +988,16 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
   e.stopImmediatePropagation();
   const msg=document.getElementById('stripeLiveMessage');
   const copy=stripeOnboardingCopy[(document.documentElement.lang||'lt').slice(0,2)]||stripeOnboardingCopy.lt;
+  const owner=stripeStatusOwner(),button=e.currentTarget;
+  if(!owner||button.disabled||button.hidden)return;
+  button.disabled=true;
   msg.textContent=copy[0];
   try{
-    const status=await ensureStripeAccount();
+    // Continuing verification must not try to create a second account.
+    const status=stripeStatusSnapshot?.accountId ? stripeStatusSnapshot : await ensureStripeAccount();
+    if(owner!==stripeStatusOwner())return;
     applyStripeLiveStatus(status);
+    button.disabled=true;
     if(status.demo){
       msg.textContent='Demo Stripe account is active. No real onboarding is required in demo mode.';
       return;
@@ -1046,28 +1005,16 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
     msg.textContent=copy[1];
     const link=await apiJson('/api/stripe/connect/hosted-onboarding-link',{method:'POST',body:JSON.stringify({})});
     if(!link.url) throw new Error('Stripe onboarding link was not created');
-    window.location.assign(link.url);
+    if(owner===stripeStatusOwner())window.location.assign(link.url);
   }catch(err){
+    if(owner!==stripeStatusOwner())return;
+    button.disabled=err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED';
     msg.textContent=err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED'?copy[4]
       :/REVIEW|RECONCILIATION_REQUIRED|IMMUTABLE|CONFLICT/.test(err.code||'')?copy[3]:copy[2];
   }
 }, true);
 
 document.getElementById('refreshStripeStatusBtn').addEventListener('click',refreshLiveStripeStatus);
-
-document.getElementById('openStripeDashboardBtn').addEventListener('click',async()=>{
-  const msg=document.getElementById('stripeLiveMessage');
-  try{
-    const supplierId=supplierStableId();
-    const link=await apiJson('/api/stripe/connect/login-link',{
-      method:'POST',
-      body:JSON.stringify({supplierId})
-    });
-    window.location.href=link.url;
-  }catch(err){
-    msg.textContent=`Could not open Stripe Dashboard: ${err.message}`;
-  }
-});
 
 document.getElementById('simulateWebhookBtn').addEventListener('click',async()=>{
   const result=document.getElementById('webhookSimResult');
@@ -1078,20 +1025,6 @@ document.getElementById('simulateWebhookBtn').addEventListener('click',async()=>
       body:JSON.stringify({type,supplierId:supplierStableId()||'demo'})
     });
     result.textContent=`Simulated ${event.type} · ${event.id}`;
-    if(type==='account.updated'){
-      // UI-only reaction to illustrate the event-driven state transition.
-      applyStripeLiveStatus({
-        state:'active',
-        detailsSubmitted:true,
-        payoutsEnabled:true,
-        chargesEnabled:true,
-        currentlyDue:[]
-      });
-    }
-    if(type==='payout.failed'){
-      document.getElementById('bankStatusBadge').textContent='Attention required';
-      document.getElementById('bankStatusBadge').className='status pending';
-    }
   }catch(err){
     result.textContent=`Simulation failed: ${err.message}`;
   }
@@ -1829,6 +1762,43 @@ oldTripForm?.addEventListener('submit',()=>{
 
 // --- V15 automatic delivery pricing in checkout ---
 let activeCheckoutListing = null;
+let checkoutSignInDraft=null;
+let activeCheckoutOwner=null;
+let activeCheckoutQuantity=null;
+const checkoutQuantity=()=>activeCheckoutQuantity||Math.max(1,Number(getTripContext()?.qty||document.getElementById('quantitySearch')?.value||1));
+const checkoutInput=id=>document.getElementById(id);
+const checkoutOwner=()=>String(currentServerUser?.userId||'');
+const checkoutMethods=['Pickup from owner','Delivery to my address'];
+function clearCheckoutFields(){
+  checkoutInput('bookingForm')?.reset();
+  for(const id of ['firstName','lastName','email','phone','whatsapp','supplierNotes','deliveryAddress','deliveryInstructions','hotelName','hotelBookingName','roomNumber','flightNumber']){
+    const field=checkoutInput(id);
+    if(field)field.value='';
+  }
+}
+function invalidateCheckout(){
+  checkoutSignInDraft=null;
+  activeCheckoutOwner=null;
+  activeCheckoutQuantity=null;
+  activeCheckoutListing=null;
+  cart=[];
+  renderCart();
+  clearCheckoutFields();
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden','true');
+}
+async function resumeCheckoutAfterAuthentication(){
+  const draft=checkoutSignInDraft;
+  checkoutSignInDraft=null;
+  if(!draft||!checkoutOwner()||Date.now()-draft.createdAt>15*60*1000)return false;
+  const listing=loadUniversalListings().find(l=>String(l.id)===draft.listingId);
+  if(!listing){showToast(window.rioSelfServiceText('unavailableListing'),'error',3200);return false;}
+  openAuthoritativeCheckout(listing,draft);
+  // This is a read-only check. Step 1 and booking creation also recheck.
+  if(draft.from&&draft.to&&draft.to>draft.from)
+    void window.rentinorbitCheckoutAvailabilityPreflight?.({listing,startDate:draft.from,endDate:draft.to,quantity:draft.quantity});
+  return true;
+}
 
 function getTripContext(){
   try{
@@ -1867,7 +1837,7 @@ function getCheckoutRentalSubtotal(){
     const startMs=Date.parse(`${start}T00:00:00Z`),endMs=Date.parse(`${end}T00:00:00Z`);
     const days=(Number.isFinite(startMs)&&Number.isFinite(endMs)&&endMs>startMs)?Math.max(1,Math.round((endMs-startMs)/86400000)):1;
     const trip=getTripContext();
-    const qty=Math.max(1,Number(trip?.qty||document.getElementById('quantitySearch')?.value||1));
+    const qty=checkoutQuantity();
     const day=Math.max(0,Number(activeCheckoutListing.priceDay||0)),week=Math.max(0,Number(activeCheckoutListing.priceWeek||0));
     const dailyTotal=days*day,weekMix=week>0?Math.floor(days/7)*week+(days%7)*day:dailyTotal;
     return Number((Math.min(dailyTotal,weekMix)*qty).toFixed(2));
@@ -1967,10 +1937,10 @@ function renderCheckoutPriceBreakdown({rental,delivery,total,securityDeposit=0})
   const sm=Date.parse(`${start}T00:00:00Z`),em=Date.parse(`${end}T00:00:00Z`);
   const days=(Number.isFinite(sm)&&Number.isFinite(em)&&em>sm)?Math.max(1,Math.round((em-sm)/86400000)):1;
   const trip=getTripContext();
-  const qty=Math.max(1,Number(trip?.qty||document.getElementById('quantitySearch')?.value||1));
+  const qty=checkoutQuantity();
   box.innerHTML=`<div class="price-breakdown-row"><span>${escapeHtml(uiText('Rental'))} · ${days} ${escapeHtml(uiText(days===1?'day':'days'))} · ${qty} ${escapeHtml(uiText(qty===1?'item':'items'))}</span><strong>${money(rental)}</strong></div>
   ${delivery>0?`<div class="price-breakdown-row"><span>${escapeHtml(uiText('Delivery'))}</span><strong>${money(delivery)}</strong></div>`:''}
-  ${securityDeposit>0?`<div class="price-breakdown-row v97-deposit-row"><span>${escapeHtml(uiText('Refundable security deposit'))}</span><strong>${money(securityDeposit)}</strong></div>`:''}
+  ${securityDeposit>0?`<div class="price-breakdown-row v97-deposit-row"><span>${escapeHtml(window.rioSelfServiceText('hold'))}</span><strong>${money(securityDeposit)}</strong></div>`:''}
   <div class="price-breakdown-total"><span>${escapeHtml(uiText('Estimated total'))}</span><strong>${money(total)}</strong></div>
   <p class="price-breakdown-note">${escapeHtml(uiText("Final price is verified securely before the booking is created."))}</p>`;
 }
@@ -1989,16 +1959,16 @@ function refreshCheckoutTotals(){
     if(option){
       option.disabled=!canDeliver;
       option.textContent=canDeliver
-        ? 'Pristatymas nurodytu adresu · +€'+supplierFee.toFixed(2)
-        : 'Pristatymas nesiūlomas';
+        ? window.rioSelfServiceText('toAddress')+' · +€'+supplierFee.toFixed(2)
+        : window.rioSelfServiceText('noDelivery');
     }
     if(!canDeliver && choice.value==='Delivery to my address'){
       choice.value='Pickup from owner';
       if(step2Method)step2Method.value='Pickup from owner';
     }
     if(handoverNote)handoverNote.textContent=canDeliver
-      ? 'Pristatymas galimas tiekėjo aptarnaujamoje teritorijoje. Galutinė suma perskaičiuojama prieš rezervaciją.'
-      : 'Šio daikto tiekėjas siūlo tik atsiėmimą.';
+      ? window.rioSelfServiceText('deliveryNote')
+      : window.rioSelfServiceText('pickupOnly');
   }
   const rental=getCheckoutRentalSubtotal();
   const deliveryRule=resolveDeliveryPricing();
@@ -2011,9 +1981,10 @@ function refreshCheckoutTotals(){
   document.getElementById('paymentRental').textContent=money(rental);
   document.getElementById('paymentDelivery').textContent=deliveryRule.eligible ? money(delivery) : '—';
   document.getElementById('paymentTotal').textContent=money(total);
-  document.getElementById('payBtn').textContent=`${uiText("Continue to secure payment")} · ${money(total)}`;
-  const selectedListing=loadUniversalListings().find(l=>String(l.id)===String(getTripContext()?.listingId||'')) || null;
-  const securityDeposit=Math.max(0,Number(selectedListing?.deposit||0));
+  document.getElementById('payBtn').textContent=window.rioSelfServiceText('request');
+  const securityDeposit=Math.max(0,Number(activeCheckoutListing?.deposit||0));
+  document.getElementById('paymentHoldRow').hidden=securityDeposit<=0;
+  document.getElementById('paymentHold').textContent=money(securityDeposit);
   renderCheckoutPriceBreakdown({rental,delivery,total,securityDeposit});
 
   const note=document.getElementById('deliveryRuleNote');
@@ -2054,11 +2025,11 @@ function inferCheckoutListing(){
 }
 
 // Override checkout fill so totals come from listing delivery rules.
-fillCheckout = function(){
+fillCheckout = function(listingOverride){
   const items = document.getElementById('checkoutItems');
-  items.innerHTML = cart.map(i=>`<div class="checkout-item"><div><b>${i.name}</b><small>Rental item</small></div><b>${money(i.price)}</b></div>`).join('');
+  items.innerHTML = cart.map(i=>`<div class="checkout-item"><div><b>${escapeHtml(i.name)}</b><small>${escapeHtml(uiText('Rental item'))}</small></div><b>${money(i.price)}</b></div>`).join('');
 
-  activeCheckoutListing=inferCheckoutListing();
+  activeCheckoutListing=listingOverride||inferCheckoutListing();
   const step1Choice=document.getElementById('rioCheckoutHandoverMethod');
   const step2Method=document.getElementById('accommodationType');
   if(step1Choice){
@@ -2345,46 +2316,6 @@ function getDeliveryFormData(){
     instructions: document.getElementById('deliveryInstructions')?.value.trim() || ''
   };
 }
-
-function saveDeliveryFormData(){
-  const data=getDeliveryFormData();
-  localStorage.setItem('rentinorbit_delivery_details', JSON.stringify(data));
-}
-
-function loadDeliveryFormData(){
-  let saved=null;
-  try{
-    saved=JSON.parse(localStorage.getItem('rentinorbit_delivery_details')||'null');
-  }catch{}
-
-  const trip=getTripContext();
-
-  // Hotel-specific fields are intentionally not part of Lithuania-first checkout.
-  // Do not restore old hotel data into hidden compatibility fields.
-  if(document.getElementById('hotelName'))document.getElementById('hotelName').value='';
-  if(document.getElementById('deliveryAddress') && !document.getElementById('deliveryAddress').value){
-    document.getElementById('deliveryAddress').value=saved?.address || '';
-  }
-  if(document.getElementById('hotelBookingName'))document.getElementById('hotelBookingName').value='';
-  if(document.getElementById('roomNumber'))document.getElementById('roomNumber').value='';
-  if(document.getElementById('deliveryInstructions') && !document.getElementById('deliveryInstructions').value){
-    document.getElementById('deliveryInstructions').value=saved?.instructions || '';
-  }
-}
-
-['hotelName','deliveryAddress','hotelBookingName','roomNumber','deliveryInstructions'].forEach(id=>{
-  document.getElementById(id)?.addEventListener('input',()=>{
-    saveDeliveryFormData();
-    if(typeof refreshCheckoutTotals==='function') refreshCheckoutTotals();
-  });
-});
-
-const previousFillCheckout = fillCheckout;
-fillCheckout = function(){
-  previousFillCheckout();
-  loadDeliveryFormData();
-  refreshCheckoutTotals();
-};
 
 renderReview = function(){
   const price=refreshCheckoutTotals();
@@ -4445,6 +4376,7 @@ async function refreshServerUser(){
     serverUser=null;
   }
   currentServerUser=serverUser;
+  if(activeCheckoutOwner!==null&&activeCheckoutOwner!==checkoutOwner())invalidateCheckout();
   prefillBookingFromAccount();
 
   document.body.classList.toggle('is-admin',serverUser?.role==='admin');
@@ -4454,6 +4386,11 @@ async function refreshServerUser(){
   document.body.classList.toggle('rio-customer',activeUser?.role==='customer');
   const hasGuestBooking=Object.keys(bookingAccessMap?.()||{}).length>0;
   document.body.classList.toggle('rio-guest-booking',hasGuestBooking);
+  const identityDialog=document.getElementById('personalSettingsDialog');
+  if(identityDialog?.open&&identityDialog.dataset.owner!==String(activeUser?.userId||'')){
+    identityDialog.close();
+    identityDialog.querySelector('[data-personal-identity]').textContent='';
+  }
   const bookingsBtn=document.getElementById('myBookingsBtn');
   if(bookingsBtn) bookingsBtn.hidden=!(activeUser||hasGuestBooking);
   document.getElementById('moreNotificationsBtn')?.toggleAttribute('hidden',!activeUser);
@@ -4576,6 +4513,7 @@ async function initializeSupplierInvitation(){
 setTimeout(()=>initializeSupplierInvitation(),100);
 
 async function serverLogout(){
+  invalidateCheckout();
   try{await apiJson('/api/auth/logout',{method:'POST',body:'{}'});}catch{}
   serverUser=null;
   currentServerUser=null;
@@ -5047,6 +4985,30 @@ function authoritativeCustomerData(){
   };
 }
 
+function openAuthoritativeCheckout(listing=null,draft=null){
+  clearCheckoutFields();
+  activeCheckoutOwner=checkoutOwner();
+  activeCheckoutQuantity=null;
+  activeCheckoutQuantity=draft?.quantity||checkoutQuantity();
+  if(draft)cart=[{name:listing.title,price:0}];
+  fillCheckout(listing);
+  if(draft){
+    checkoutInput('rentalStart').value=draft.from;
+    checkoutInput('rentalEnd').value=draft.to;
+    checkoutInput('rentalStartTime').value=draft.time;
+    checkoutInput('rioCheckoutHandoverMethod').value=draft.method;
+    checkoutInput('accommodationType').value=draft.method;
+  }
+  refreshCheckoutTotals();
+  refreshLithuaniaHandoverFields();
+  prefillBookingFromAccount();
+  checkoutInput('checkoutResumeSignIn').hidden=Boolean(checkoutOwner())||!activeCheckoutListing;
+  checkoutInput('bookingSuccess')?.classList.remove('show');
+  liveBookingForm.style.display='block';
+  showStep(1);
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden','false');
+}
 function wireAuthoritativeCheckout(){
   const oldForm=document.getElementById('bookingForm');
   if(!oldForm) return;
@@ -5061,16 +5023,28 @@ function wireAuthoritativeCheckout(){
     oldCheckout.replaceWith(cleanCheckout);
     cleanCheckout.addEventListener('click',()=>{
       if(!cart.length) return;
-      fillCheckout();
-      prefillBookingFromAccount();
-      document.getElementById('bookingSuccess')?.classList.remove('show');
-      liveBookingForm.style.display='block';
-      showStep(1);
-      modal.classList.add('open');
-      modal.setAttribute('aria-hidden','false');
+      checkoutSignInDraft=null;
+      const listingId=getTripContext()?.listingId;
+      const listing=listingId?loadUniversalListings().find(l=>String(l.id)===String(listingId)):inferCheckoutListing();
+      if(!listing){showToast(window.rioSelfServiceText('unavailableListing'),'error',3200);return;}
+      openAuthoritativeCheckout(listing);
     });
   }
 
+  checkoutInput('checkoutResumeSignIn').addEventListener('click',()=>{
+    if(checkoutOwner()||!activeCheckoutListing)return;
+    const method=checkoutInput('rioCheckoutHandoverMethod').value;
+    checkoutSignInDraft={listingId:String(activeCheckoutListing.id),from:checkoutInput('rentalStart').value,
+      to:checkoutInput('rentalEnd').value,time:checkoutInput('rentalStartTime').value,
+      quantity:checkoutQuantity(),method:checkoutMethods.includes(method)?method:checkoutMethods[0],createdAt:Date.now()};
+    clearCheckoutFields();
+    activeCheckoutOwner=null;
+    activeCheckoutListing=null;
+    activeCheckoutQuantity=null;
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden','true');
+    openAuth('login');
+  });
   cleanForm.querySelectorAll('.next-step').forEach(btn=>{
     btn.addEventListener('click',async()=>{
       const pricing=refreshCheckoutTotals();
@@ -5080,8 +5054,7 @@ function wireAuthoritativeCheckout(){
         const listing=activeCheckoutListing || inferCheckoutListing();
         const startDate=document.getElementById('rentalStart')?.value||'';
         const endDate=document.getElementById('rentalEnd')?.value||'';
-        const trip=getTripContext();
-        const quantity=Math.max(1,Number(trip?.qty||document.getElementById('quantitySearch')?.value||1));
+        const quantity=checkoutQuantity();
         btn.disabled=true;
         try{
           const available=await window.rentinorbitCheckoutAvailabilityPreflight?.({listing,startDate,endDate,quantity});
@@ -5099,13 +5072,17 @@ function wireAuthoritativeCheckout(){
     btn.addEventListener('click',()=>showStep(Number(btn.dataset.prev)));
   });
 
+  for(const [id,other] of [['rioCheckoutHandoverMethod','accommodationType'],['accommodationType','rioCheckoutHandoverMethod']]){
+    checkoutInput(id).addEventListener('change',()=>{
+      checkoutInput(other).value=checkoutInput(id).value;
+      if(checkoutInput(id).value==='Pickup from owner')checkoutInput('deliveryAddress').value='';
+      refreshCheckoutTotals();
+      refreshLithuaniaHandoverFields();
+    });
+  }
   ['accommodationType','deliveryArea','hotelName','rentalStart','rentalEnd'].forEach(id=>{
     document.getElementById(id)?.addEventListener('input',refreshCheckoutTotals);
     document.getElementById(id)?.addEventListener('change',refreshCheckoutTotals);
-  });
-
-  ['hotelName','deliveryAddress','hotelBookingName','roomNumber','deliveryInstructions'].forEach(id=>{
-    document.getElementById(id)?.addEventListener('input',saveDeliveryFormData);
   });
 
   const renterKindField=document.getElementById('customerLegalKind');
@@ -5132,8 +5109,7 @@ function wireAuthoritativeCheckout(){
     const listing=activeCheckoutListing || inferCheckoutListing();
     const startDate=document.getElementById('rentalStart')?.value||'';
     const endDate=document.getElementById('rentalEnd')?.value||'';
-    const trip=getTripContext();
-    const quantity=Number(trip?.qty || document.getElementById('quantitySearch')?.value || 1);
+    const quantity=checkoutQuantity();
     const delivery=getDeliveryFormData();
     const pickupOnly=/pickup|atsiim|atsiėm/i.test(document.getElementById('accommodationType')?.value||'');
     const customer=authoritativeCustomerData();
@@ -5162,7 +5138,7 @@ function wireAuthoritativeCheckout(){
           customerCompanyName:document.getElementById('customerLegalKind')?.value==='company'?(document.getElementById('customerCompanyName')?.value.trim()||''):null,
           // For pickup, optional meeting details must not be billed as delivery.
           accommodationName:pickupOnly?null:delivery.accommodationName,
-          deliveryCity:document.getElementById('deliveryArea')?.value?.trim()||'',
+          deliveryCity:pickupOnly?'':(document.getElementById('deliveryArea')?.value?.trim()||''),
           deliveryAddress:pickupOnly?null:delivery.address,
           roomNumber:delivery.roomNumber,
           contactPerson:delivery.bookingName || customer.name,
@@ -5171,6 +5147,7 @@ function wireAuthoritativeCheckout(){
           termsAccepted:document.getElementById('termsCheck')?.checked===true
         });
 
+      checkoutSignInDraft=null;
       renderBookingConfirmation(result);
       const bookingId=result.booking?.bookingId;
       const accessToken=result.paymentToken;
@@ -5202,6 +5179,8 @@ function wireAuthoritativeCheckout(){
       document.dispatchEvent(new CustomEvent('rentinorbit:booking-created',{
         detail:{bookingId,paymentToken:accessToken,supplierResponseDueAt:result.booking?.supplierResponseDueAt||null}
       }));
+      clearCheckoutFields();
+      activeCheckoutQuantity=null;
       loadCustomerBookingsSecure().catch(()=>{});
       unlockBookingSubmit(cleanForm,{completed:true});
     }catch(err){
@@ -5219,24 +5198,35 @@ function wireAuthoritativeCheckout(){
 }
 
 
+function authFeedback(form,key='',fieldId=null){
+  if(!form)return;
+  const msg=form.querySelector('small[role="alert"]');
+  if(msg)msg.textContent=key?window.rioSelfServiceText(key):'';
+  form.querySelectorAll('[data-auth-error]').forEach(field=>{delete field.dataset.authError;field.removeAttribute('aria-invalid');});
+  const field=fieldId&&form.querySelector('#'+fieldId);
+  if(field){field.setAttribute('aria-invalid','true');field.dataset.authError='';field.focus();}
+}
 function wireAuthoritativeAuth(){
   const oldLogin=document.getElementById('supplierLoginForm');
   if(oldLogin){
     const form=oldLogin.cloneNode(true);
     oldLogin.replaceWith(form);
+    form.addEventListener('input',()=>authFeedback(form));
     form.addEventListener('submit',async e=>{
       e.preventDefault();
+      authFeedback(form);
       const email=form.querySelector('input[type="email"]')?.value?.trim()||'';
       const password=form.querySelector('#loginPassword')?.value||'';
       try{
         await serverLogin(email,password);
-        closeAuth();
+        closeAuth({preserveCheckout:true});
         await hydrateListingsFromServer();
+        const resumed=await resumeCheckoutAfterAuthentication();
         await renderBookings();
         if(typeof showToast==='function') showToast(uiText('Signed in successfully.'),'success',2200);
-        if(serverUser?.role==='supplier') document.getElementById('supplier-dashboard')?.scrollIntoView({behavior:'smooth'});
+        if(!resumed&&serverUser?.role==='supplier') document.getElementById('supplier-dashboard')?.scrollIntoView({behavior:'smooth'});
         if(serverUser?.role==='admin') loadAdminDashboard().catch(()=>{});
-      }catch(err){alert(err.message);}
+      }catch(err){authFeedback(form,err.status===401||err.message==='Invalid email or password'?'invalidLogin':'authFailed','loginPassword');}
     });
   }
 
@@ -5244,6 +5234,7 @@ function wireAuthoritativeAuth(){
   if(oldRegister){
     const form=oldRegister.cloneNode(true);
     oldRegister.replaceWith(form);
+    form.addEventListener('input',()=>authFeedback(form));
     const guardedInputs=[...form.querySelectorAll('input[readonly]')];
     guardedInputs.forEach(input=>{
       input.dataset.registrationAutofillGuard='';
@@ -5255,7 +5246,8 @@ function wireAuthoritativeAuth(){
       e.preventDefault();
       if(submit.disabled)return;
       // Browsers exclude read-only controls from required-field validation.
-      const untouched=guardedInputs.find(input=>input.readOnly && !input.value);
+      authFeedback(form);
+      const untouched=guardedInputs.find(input=>input.required&&input.readOnly&&!input.value);
       if(untouched){
         untouched.focus();
         untouched.reportValidity();
@@ -5271,22 +5263,23 @@ function wireAuthoritativeAuth(){
       const profileName=document.getElementById('regBusinessName')?.value?.trim()
         || document.getElementById('regContactName')?.value?.trim()
         || 'RentInOrbit user';
-      const contactName=document.getElementById('regContactName')?.value?.trim()||profileName;
+      const contactName=role==='supplier'?(document.getElementById('regContactName')?.value?.trim()||profileName):profileName;
       submit.disabled=true;
       try{
         const user=await serverRegister({
           email,password,role,
           displayName:contactName,businessName:role==='supplier'?profileName:null,
-          country:document.getElementById('regCountry')?.value||null,
-          city:document.getElementById('regArea')?.value?.trim()||null,
+          country:role==='supplier'?document.getElementById('regCountry')?.value||null:null,
+          city:role==='supplier'?document.getElementById('regArea')?.value?.trim()||null:null,
           termsAccepted:document.getElementById('regTerms')?.checked===true
         });
         if(!user)return;
-        closeAuth();
+        closeAuth({preserveCheckout:true});
         await hydrateListingsFromServer();
+        const resumed=await resumeCheckoutAfterAuthentication();
         if(typeof showToast==='function') showToast(uiText('Account created — you are now signed in.'),'success',2600);
-        if(role==='supplier') document.getElementById('supplier-dashboard')?.scrollIntoView({behavior:'smooth'});
-      }catch(err){alert(err.message);}
+        if(!resumed&&role==='supplier') document.getElementById('supplier-dashboard')?.scrollIntoView({behavior:'smooth'});
+      }catch(err){authFeedback(form,err.code==='EMAIL_EXISTS'?'emailExists':'authFailed',err.code==='EMAIL_EXISTS'?'regEmail':null);}
       finally{submit.disabled=false;}
     });
   }
@@ -5425,7 +5418,10 @@ function wireSecureReviewForm(){
 
 function updateRegistrationRoleUI(){
   const role=document.getElementById('regRole')?.value||'customer';
-  document.querySelectorAll('[data-supplier-register-field]').forEach(el=>el.hidden=role!=='supplier');
+  document.querySelectorAll('[data-supplier-register-field]').forEach(el=>{
+    el.hidden=role!=='supplier';
+    el.querySelectorAll('[data-required-for-supplier]').forEach(input=>{input.required=role==='supplier';});
+  });
   const note=document.getElementById('registerNextNote');
   if(note){
     const key=role==='supplier'?'Next: publish your first rental item and configure availability.':'Next: browse rentals, save bookings and message suppliers.';
@@ -6282,6 +6278,7 @@ async function loadUnifiedCustomerBookings(){
     const canPayNow=bookingStatus==='confirmed' && ['unpaid','requires_payment_method','requires_confirmation'].includes(paymentStatus);
     return `<div class="customer-booking-card" data-rio-authenticated-customer-booking="${currentServerUser?'true':'false'}" data-booking-id="${escapeHtml(b.bookingId)}" data-booking-status="${escapeHtml(bookingStatus)}" data-payment-status="${escapeHtml(String(b.paymentStatus||'').toLowerCase())}" data-listing-id="${escapeHtml(b.listingId||'')}">
       <div class="customer-booking-head"><div><small>${escapeHtml(b.bookingId)}</small><h3>${escapeHtml(b.title||b.listingTitle||'Rental item')} × ${Number(b.quantity||1)}</h3></div><span class="status ${escapeHtml(b.status||'pending')}">${escapeHtml(uiText(b.status||'pending'))}</span></div>
+      <p class="rio-booking-next">${escapeHtml(window.customerBookingNextAction?.(b)||'')}</p>
       ${currentServerUser?`<p><a data-contract-withdrawal href="/contract-withdrawal?reference=${encodeURIComponent(b.bookingId)}">${escapeHtml(window.contractWithdrawalLabel?.()||'Atsisakyti sutarties čia')}</a></p>`:''}
       <div class="customer-booking-grid">
         <div><span>${escapeHtml(uiText('Rental dates'))}</span><b>${escapeHtml(b.startDate||'—')} → ${escapeHtml(b.endDate||'—')}</b></div>
@@ -6302,7 +6299,7 @@ async function loadUnifiedCustomerBookings(){
         ${currentServerUser && ['paid','succeeded'].includes(paymentStatus) &&
         !['cancelled','declined','expired'].includes(bookingStatus) &&
         !b.stripeRefundId && !(Number(b.refundAmount||0)>0)?
-          `<a class="secondary" href="/api/rentals/bookings/${encodeURIComponent(b.bookingId)}/transaction-confirmation.pdf" target="_blank" rel="noopener">Nuomos sandorio patvirtinimas (PDF)</a>`:''}
+          `<a class="secondary" href="/api/rentals/bookings/${encodeURIComponent(b.bookingId)}/transaction-confirmation.pdf" target="_blank" rel="noopener">${escapeHtml(window.rioSelfServiceText('receipt'))}</a>`:''}
         ${currentServerUser&&b.paymentStatus==='paid'&&['confirmed','active','returned','completed'].includes(b.status)?`<button class="secondary v172-booking-message" data-id="${escapeHtml(b.bookingId)}" data-listing-id="${escapeHtml(b.listingId||'')}">${escapeHtml(uiText('Messages'))}</button>`:''}
         ${canDispute?`<button class="secondary v89-open-dispute" data-id="${escapeHtml(b.bookingId)}">${escapeHtml(uiText('Report a problem'))}</button>`:''}
         ${currentServerUser && !guestAccess?.revoked?`<button class="secondary v88-revoke-guest" data-id="${escapeHtml(b.bookingId)}">${escapeHtml(uiText('Revoke guest link'))}</button>`:''}
@@ -6336,17 +6333,9 @@ async function loadUnifiedCustomerBookings(){
       if(panel){
         const b=row.booking;
         const status=String(b.status||'pending').toLowerCase();
-        const payment=String(b.paymentStatus||b.payment_status||'unpaid').toLowerCase();
-        const next=status==='completed'?'Nuoma užbaigta. Galite palikti atsiliepimą.'
-          :status==='returned'?'Daiktas grąžintas. Laukiama nuomos užbaigimo.'
-          :status==='cancelled'||status==='canceled'?'Rezervacija atšaukta. Patikrinkite mokėjimo grąžinimo būseną.'
-          :status==='active'?'Nuoma vyksta. Grąžinkite daiktą sutartu laiku.'
-          :status==='confirmed'&&payment!=='paid'?'Rezervacija patvirtinta. Galite pereiti prie apmokėjimo.'
-          :status==='confirmed'?'Rezervacija patvirtinta. Peržiūrėkite perdavimo informaciją.'
-          :'Laukite tiekėjo patvirtinimo arba patikrinkite užsakymo būseną.';
-        panel.querySelector('.rio-selected-booking-heading').textContent=String(b.title||b.listingTitle||'Užsakymas')+' · '+String(b.bookingId||'');
-        panel.querySelector('.rio-selected-booking-summary').textContent='Būsena: '+uiText(status)+' · Mokėjimas: '+String(window.customerBookingPaymentCopy?.(b)||b.paymentStatus||'—');
-        panel.querySelector('.rio-selected-booking-note').textContent=next;
+        panel.querySelector('.rio-selected-booking-heading').textContent=String(b.title||b.listingTitle||uiText('Rental item'))+' · '+String(b.bookingId||'');
+        panel.querySelector('.rio-selected-booking-summary').textContent=uiText(status)+' · '+String(window.customerBookingPaymentCopy?.(b)||b.paymentStatus||'—');
+        panel.querySelector('.rio-selected-booking-note').textContent=window.customerBookingNextAction?.(b)||'';
         panel.hidden=false;
         card.querySelector('.v203-select-booking')?.setAttribute('aria-expanded','true');
         panel.scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -6440,7 +6429,7 @@ async function loadUnifiedCustomerBookings(){
       if(!bookingId||!card||!panel)return;
       button.disabled=true;
       const originalLabel=button.textContent;
-      button.textContent='Ruošiamas mokėjimas…';
+      button.textContent=window.rioSelfServiceText('loadingPayment');
       try{
         // One shared Stripe payment panel belongs to the active booking card.
         if(panel.parentElement!==card)card.appendChild(panel);
@@ -6449,7 +6438,7 @@ async function loadUnifiedCustomerBookings(){
         panel.hidden=false;
         panel.setAttribute('aria-hidden','false');
         const notice=document.getElementById('securePaymentMessage');
-        if(notice)notice.textContent='Tikrinamas užsakymas ir ruošiamas saugus mokėjimas…';
+        if(notice)notice.textContent=window.rioSelfServiceText('loadingPayment');
         const state=document.getElementById('stripePaymentState');
         if(state)state.textContent='';
         const accessToken=typeof bookingAccessToken==='function'?bookingAccessToken(bookingId)||'':'';
@@ -6463,8 +6452,8 @@ async function loadUnifiedCustomerBookings(){
         panel.style.display='';
         const state=document.getElementById('stripePaymentState');
         const notice=document.getElementById('securePaymentMessage');
-        if(notice)notice.textContent='Mokėjimo atidaryti nepavyko.';
-        if(state)state.textContent=String(error?.message||'Nepavyko gauti mokėjimo formos.');
+        if(notice)notice.textContent=window.rioSelfServiceText('paymentUnavailable');
+        if(state)state.textContent='';
         panel.scrollIntoView({behavior:'smooth',block:'center'});
       }finally{
         button.disabled=false;
@@ -6478,7 +6467,10 @@ async function loadUnifiedCustomerBookings(){
 
   list.querySelectorAll('.v46-cancel-booking').forEach(btn=>btn.addEventListener('click',async()=>{
     const id=btn.dataset.id;
-    const reason=prompt(uiText('Cancellation reason (optional):'),'')||null;
+    if(!confirm(window.rioSelfServiceText('cancelSummary')))return;
+    const input=prompt(uiText('Cancellation reason (optional):'),'');
+    if(input===null)return;
+    const reason=input.trim()||null;
     try{
       const result=await apiJson(`/api/rentals/bookings/${encodeURIComponent(id)}/cancel`,{method:'POST',body:JSON.stringify({reason,accessToken:bookingAccessToken(id)})});
       showToast(`${uiText('Booking cancelled. Refund:')} ${money(result.refundAmount||0)}.`,'success',2200);
@@ -6936,10 +6928,10 @@ function renderSupplierFinanceV95(){
   set('v95FeeNote',authoritativeCount===rows.length && rows.length
     ?'Naujų SCT užsakymų Stripe, Connect ir banko išmokų kaštus dengia platforma; nuomotojo dalis nemažinama'
     :`${authoritativeCount}/${rows.length} from payment records · remaining rows forecast at ${(SUPPLIER_FEE_RATE_V95*100).toFixed(0)}%`);
-  set('v95LedgerSummary',`${rows.length} booking${rows.length===1?'':'s'}`);
-  body.innerHTML=rows.length?rows.slice().sort((x,y)=>String(y.booking.startDate||'').localeCompare(String(x.booking.startDate||''))).slice(0,8).map(r=>`<tr><td><b>${escapeHtml(r.booking.bookingId||'—')}</b><small>${escapeHtml(r.booking.title||'Rental item')}</small></td><td><span class="status ${escapeHtml(r.booking.status)}">${escapeHtml(r.booking.status)}</span></td><td>${escapeHtml(r.booking.startDate||'—')} → ${escapeHtml(r.booking.endDate||'—')}</td><td>${money(r.gross)}</td><td>${money(r.fee)}</td><td><b>${money(r.net)}</b><small>${r.authoritative?'Recorded split':'Forecast'} · Payout: ${escapeHtml(r.payoutStatus)}</small></td></tr>`).join(''):'<tr><td colspan="6">No earnings activity yet.</td></tr>';
+  set('v95LedgerSummary',String(rows.length)+' '+uiText('bookings'));
+  body.innerHTML=rows.length?rows.slice().sort((x,y)=>String(y.booking.startDate||'').localeCompare(String(x.booking.startDate||''))).slice(0,8).map(r=>`<tr><td><b>${escapeHtml(r.booking.bookingId||'—')}</b><small>${escapeHtml(r.booking.title||'Rental item')}</small></td><td><span class="status ${escapeHtml(r.booking.status)}">${escapeHtml(r.booking.status)}</span></td><td>${escapeHtml(r.booking.startDate||'—')} → ${escapeHtml(r.booking.endDate||'—')}</td><td>${money(r.gross)}</td><td>${money(r.fee)}</td><td><b>${money(r.net)}</b><small>${escapeHtml(window.rioSelfServiceText(r.payoutStatus==='transferred'?'transferred':r.authoritative?'recordedSplit':'forecast'))}</small></td></tr>`).join(''):'<tr><td colspan="6">No earnings activity yet.</td></tr>';
 }
-document.getElementById('v95OpenPayouts')?.addEventListener('click',()=>document.getElementById('openPaymentsPanel')?.click());
+document.getElementById('v95OpenPayouts')?.addEventListener('click',()=>document.getElementById('supplierPaymentsBtn')?.click());
 const v95RenderBookings=renderBookings;
 renderBookings=async function(){await v95RenderBookings();renderSupplierFinanceV95()};
 setTimeout(renderSupplierFinanceV95,0);

@@ -14,7 +14,7 @@
   <script src="modules/preboot-route-v197.js?v=197"></script>
   <link rel="stylesheet" href="styles.css?v=235"/>
   <link rel="stylesheet" href="password-controls.css?v=1"/>
-  <link rel="stylesheet" href="light-premium-v161.css?v=223"/>
+  <link rel="stylesheet" href="light-premium-v161.css?v=224"/>
   <link rel="stylesheet" href="brand-v193.css?v=227"/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -434,9 +434,9 @@
       <h2 id="loginDialogTitle" data-i18n-text="Log in to RentInOrbit">Log in to RentInOrbit</h2>
       <form id="supplierLoginForm" class="auth-form">
         <label><span data-i18n-text="Email">Email</span><input type="email" id="loginEmail" name="login-email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="name@example.com"></label>
-        <div class="password-group"><label for="loginPassword"><span data-i18n-text="Password">Password</span></label><span class="password-field"><input type="password" id="loginPassword" name="login-password" autocomplete="current-password" required placeholder="••••••••"><button class="password-toggle" type="button" data-password-toggle="loginPassword" aria-controls="loginPassword" aria-label="Show password"></button></span></div>
+        <div class="password-group"><label for="loginPassword"><span data-i18n-text="Password">Password</span></label><span class="password-field"><input type="password" id="loginPassword" aria-describedby="loginMsg" name="login-password" autocomplete="current-password" required placeholder="••••••••"><button class="password-toggle" type="button" data-password-toggle="loginPassword" aria-controls="loginPassword" aria-label="Show password"></button></span></div>
         <button class="primary" type="submit" data-i18n-text="Log in">Log in</button>
-        <small id="loginMsg"></small>
+        <small id="loginMsg" role="alert"></small>
         <a href="/password-reset" data-password-reset-link data-password-copy="forgot">Forgot your password?</a>
       </form>
       
@@ -446,7 +446,6 @@
       <div class="eyebrow" data-i18n-text="Create an account">Create an account</div>
       <h2 id="registerDialogTitle" data-i18n-text="Create your RentInOrbit account">Create your RentInOrbit account</h2>
       <p class="v110-onboarding-lead" data-i18n-text="Create one RentInOrbit account. You can rent items now and enable renting-out tools later without creating another account.">Create one RentInOrbit account. You can rent items now and enable renting-out tools later without creating another account.</p>
-      <div class="v110-onboarding-steps" aria-label="Account setup steps" data-i18n-aria-label="Account setup steps"><span class="active" data-i18n-text="1 · Account">1 · Account</span><span data-i18n-text="2 · Profile">2 · Profile</span><span data-i18n-text="3 · Start using RentInOrbit">3 · Start using RentInOrbit</span></div>
       <form id="supplierRegisterForm" class="auth-form" autocomplete="off">
         <div class="form-grid two">
           <label><span data-i18n-text="How do you want to start?">How do you want to start?</span>
@@ -455,19 +454,19 @@
               <option value="supplier" data-i18n-text="Rent items and rent out my items">Rent items and rent out my items</option>
             </select>
           </label>
-          <label data-supplier-register-field><span data-i18n-text="Account type">Account type</span>
+          <label data-supplier-register-field hidden><span data-i18n-text="Account type">Account type</span>
             <select id="regAccountType">
               <option value="individual" data-i18n-text="Individual">Individual</option>
               <option value="business" data-i18n-text="Business">Business</option>
             </select>
           </label>
           <label><span data-i18n-text="Profile name">Profile name</span><input id="regBusinessName" name="registration-profile" autocomplete="off" readonly required placeholder="e.g. Jonas or Klaipėda Rentals" data-i18n-placeholder="e.g. Jonas or Klaipėda Rentals"></label>
-          <label><span data-i18n-text="Contact person">Contact person</span><input id="regContactName" name="registration-contact" autocomplete="off" readonly required placeholder="Anna Smith"></label>
-          <label><span data-i18n-text="Email">Email</span><input type="email" id="regEmail" name="registration-email" autocomplete="off" autocapitalize="none" spellcheck="false" readonly required></label>
-          <label data-supplier-register-field><span data-i18n-text="Phone / WhatsApp">Phone / WhatsApp</span><input id="regPhone" placeholder="+370..."></label>
+          <label data-supplier-register-field hidden><span data-i18n-text="Contact person">Contact person</span><input id="regContactName" name="registration-contact" autocomplete="off" readonly data-required-for-supplier placeholder="Anna Smith"></label>
+          <label><span data-i18n-text="Email">Email</span><input type="email" id="regEmail" aria-describedby="registerMsg" name="registration-email" autocomplete="off" autocapitalize="none" spellcheck="false" readonly required></label>
+          <label data-supplier-register-field hidden><span data-i18n-text="Phone / WhatsApp">Phone / WhatsApp</span><input id="regPhone" placeholder="+370..."></label>
           
-          <label><span data-i18n-text="Country">Country</span>
-            <select id="regCountry" required>
+          <label data-supplier-register-field hidden><span data-i18n-text="Country">Country</span>
+            <select id="regCountry" data-required-for-supplier>
               <option value="LT" data-i18n-text="Lithuania">Lithuania</option>
               <option value="ES" data-i18n-text="Spain">Spain</option>
               <option value="PT" data-i18n-text="Portugal">Portugal</option>
@@ -477,7 +476,7 @@
               <option value="FR" data-i18n-text="France">France</option>
             </select>
           </label>
-          <label><span data-i18n-text="City">City</span><input id="regArea" required placeholder="e.g. Klaipėda" data-i18n-placeholder="e.g. Klaipėda"></label>
+          <label data-supplier-register-field hidden><span data-i18n-text="City">City</span><input id="regArea" data-required-for-supplier placeholder="e.g. Klaipėda" data-i18n-placeholder="e.g. Klaipėda"></label>
           
           <div class="password-group"><label for="regPassword"><span data-i18n-text="Password">Password</span></label><span class="password-field"><input type="password" id="regPassword" name="registration-password" autocomplete="new-password" readonly required minlength="8" aria-describedby="registrationPasswordHint"><button class="password-toggle" type="button" data-password-toggle="regPassword" aria-controls="regPassword" aria-label="Show password"></button></span>
             <small id="registrationPasswordHint" data-password-copy="minimum">Use at least 8 characters.</small></div>
@@ -488,7 +487,7 @@
         </div>
         <label class="checkline"><input type="checkbox" id="regTerms" required> <span class="registration-terms-copy"><span data-i18n-text="I agree to the">I agree to the</span> <a href="/terms" data-legal-link="/terms" target="_blank" rel="noopener" data-i18n-text="platform terms">platform terms</a> <span data-i18n-text="and confirm that my account information is correct.">and confirm that my account information is correct.</span> <a href="/privacy" data-legal-link="/privacy" target="_blank" rel="noopener" data-i18n-text="Privacy">Privacy</a></span></label>
         <button class="primary" type="submit" data-i18n-text="Create account">Create account</button><small class="v110-next-note" id="registerNextNote" data-i18n-text="Next: browse rentals, save bookings and message suppliers.">Next: browse rentals, save bookings and message suppliers.</small>
-        <small id="registerMsg"></small>
+        <small id="registerMsg" role="alert"></small>
       </form>
     </div>
   </div>
@@ -504,6 +503,8 @@
     <h2 id="listingDialogTitle" data-i18n-text="Create your first rental listing">Create your first rental listing</h2>
     <p class="v111-listing-lead" data-i18n-text="Start with the essentials. You can refine delivery and pricing before publishing.">Start with the essentials. You can refine delivery and pricing before publishing.</p>
     <div class="v111-listing-progress" aria-label="Listing creation"><span class="active" data-i18n-text="1 · Item">1 · Item</span><span data-i18n-text="2 · Price">2 · Price</span><span data-i18n-text="3 · Fulfilment">3 · Fulfilment</span><span data-i18n-text="4 · Photos">4 · Photos</span></div>
+    <p class="section-note" data-self-service-copy="listingChecklist">Get your photos, price, dates and handover details ready. Your listing is not public until approved.</p>
+    <a class="secondary" href="/help#suppliers" data-help-section="suppliers" data-self-service-copy="listingHelp">Listing help</a>
     <form id="listingForm" class="auth-form">
       <div class="v111-form-section"><h3 data-i18n-text="Item basics">Item basics</h3><p data-i18n-text="What are you renting and where is it available?">What are you renting and where is it available?</p><div class="form-grid two">
         <label class="full"><span data-i18n-text="Listing title">Listing title</span><input id="listingTitle" required placeholder="Evening dress or 10 folding chairs" data-i18n-placeholder="Evening dress or 10 folding chairs"></label>
@@ -789,7 +790,7 @@
         <div>
           <div class="eyebrow" data-i18n-text="Payments">Payments</div>
           <h3 data-i18n-text="Stripe Connect &amp; payouts">Stripe Connect & payouts</h3>
-          <p data-i18n-text="Manage payout setup, bank status and payment history.">Manage payout setup, bank status and payment history.</p>
+          <p data-self-service-copy="payoutPanel">Check payout setup and bank status.</p>
         </div>
         <button class="secondary" id="closePaymentsPanel" data-i18n-text="Close">Close</button>
       </div>
@@ -808,8 +809,8 @@
           <div class="setup-steps">
             <div class="setup-step" id="stripeStepAccount"><span>1</span><div><b id="stripeAccountLabel" data-i18n-skip>Stripe account</b><small id="stripeAccountText" data-i18n-skip>—</small></div></div>
             <div class="setup-step" id="stripeStepIdentity"><span>2</span><div><b id="rioStripeVerificationLabel" data-i18n-text="Business verification">Business verification</b><small id="stripeIdentityText" data-i18n-skip>Not started</small></div></div>
-            <div class="setup-step" id="stripeStepBank"><span>3</span><div><b data-i18n-text="Bank account">Bank account</b><small id="stripeBankText" data-i18n-skip>Not connected</small></div></div>
-            <div class="setup-step" id="stripeStepPayout"><span>4</span><div><b data-i18n-text="Payouts enabled">Payouts enabled</b><small id="stripePayoutText" data-i18n-skip>Pending</small></div></div>
+            <div class="setup-step" id="stripeStepBank"><span>3</span><div><b data-self-service-copy="bankReady">Stripe payouts to your bank</b><small id="stripeBankText" data-i18n-skip>Not connected</small></div></div>
+            <div class="setup-step" id="stripeStepPayout"><span>4</span><div><b data-self-service-copy="transferReady">Transfers to your Stripe balance</b><small id="stripePayoutText" data-i18n-skip>Pending</small></div></div>
           </div>
 
           <label class="field"><span data-i18n-text="Supplier type">Supplier type</span>
@@ -819,11 +820,11 @@
             </select>
           </label>
           <div class="stripe-action-stack">
-            <button class="primary" id="connectStripeBtn" data-i18n-text="Connect with Stripe">Connect with Stripe</button>
-            <button class="secondary" id="openStripeDashboardBtn" disabled data-i18n-text="Open Stripe Dashboard">Open Stripe Dashboard</button>
+            <button class="primary" id="connectStripeBtn" data-i18n-skip>Activate payouts</button>
+            <button class="secondary" id="openStripeDashboardBtn" hidden disabled data-i18n-text="Open Stripe Dashboard">Open Stripe Dashboard</button>
             <button class="secondary" id="refreshStripeStatusBtn" data-i18n-text="Refresh Stripe status">Refresh Stripe status</button>
           </div>
-          <small class="section-note" data-i18n-text="Identity and bank details are collected securely by Stripe. RentInOrbit does not store those KYC details.">Identity and bank details are collected securely by Stripe. RentInOrbit does not store those KYC details.</small>
+          <small class="section-note" data-self-service-copy="stripeNote">Stripe may ask for identity, business and bank details. Enter them only in Stripe.</small>
           <div class="stripe-live-message" id="stripeLiveMessage"></div>
           <div id="stripeNotificationBanner"></div>
           <div id="stripeEmbeddedOnboarding"></div>
@@ -836,34 +837,10 @@
             <span class="status pending" id="bankStatusBadge" data-i18n-skip>Pending</span>
           </div>
 
-          <div class="bank-summary">
-            <div><span data-i18n-text="Account holder">Account holder</span><b id="bankHolderDisplay" data-i18n-text="Not set">Not set</b></div>
-            <div><span data-i18n-text="IBAN">IBAN</span><b id="bankIbanDisplay" data-i18n-text="Not set">Not set</b></div>
-            <div><span data-i18n-text="Country">Country</span><b id="bankCountryDisplay" data-i18n-text="Not set">Not set</b></div>
-          </div>
-
-          <button class="secondary" id="editBankFromPayments" data-i18n-text="Edit payout details">Edit payout details</button>
-        </div>
-
-        <div class="payment-card">
-          <div class="payment-card-head">
-            <b data-i18n-text="Payout schedule">Payout schedule</b>
-            <span class="status confirmed" id="payoutScheduleBadge" data-i18n-text="Weekly">Weekly</span>
-          </div>
-
-          <label class="payment-select-label"><span data-i18n-text="How often should we send your payouts?">How often should we send your payouts?</span>
-            <select id="paymentsScheduleSelect">
-              <option value="Weekly" data-i18n-text="Weekly">Weekly</option>
-              <option value="Every 2 weeks" data-i18n-text="Every 2 weeks">Every 2 weeks</option>
-              <option value="Monthly" data-i18n-text="Monthly">Monthly</option>
-            </select>
-          </label>
-
-          <div class="next-payout-box">
-            <span data-i18n-text="Estimated next payout">Estimated next payout</span>
-            <strong id="nextPayoutAmount">€0.00</strong>
-            <small id="nextPayoutDate" data-i18n-text="No payout scheduled">No payout scheduled</small>
-          </div>
+          <p data-self-service-copy="bankHelp">Contact support to change your bank account.</p>
+          <a class="secondary" href="/help#safety" data-help-section="safety" data-self-service-copy="support">Contact support</a>
+          <p id="stripeLastBankPayout" hidden data-self-service-copy="bankPaid"></p>
+          <p id="stripeTestPayoutNote" hidden data-self-service-copy="testMode"></p>
         </div>
       </div>
 
@@ -924,21 +901,7 @@
         </div>
       </div>
 
-      <div class="payment-card history-card">
-        <div class="payment-card-head history-head">
-          <div>
-            <b data-i18n-text="Payment history">Payment history</b>
-            <p data-i18n-text="Bookings, fees and owner payouts.">Bookings, fees and owner payouts.</p>
-          </div>
-          <select id="paymentHistoryFilter">
-            <option value="all" data-i18n-text="All activity">All activity</option>
-            <option value="booking" data-i18n-text="Bookings">Bookings</option>
-            <option value="fee" data-i18n-text="Platform fees">Platform fees</option>
-            <option value="payout" data-i18n-text="Payouts">Payouts</option>
-          </select>
-        </div>
-
-        
+      <div class="payment-card admin-only">
         <div class="webhook-simulator admin-only">
           <div>
             <b data-i18n-text="Webhook simulator">Webhook simulator</b>
@@ -955,22 +918,7 @@
           <span id="webhookSimResult"></span>
         </div>
 
-        <div class="payment-history-wrap">
-          <table class="payment-history-table">
-            <thead>
-              <tr>
-                <th data-i18n-text="Date">Date</th>
-                <th data-i18n-text="Type">Type</th>
-                <th data-i18n-text="Reference">Reference</th>
-                <th data-i18n-text="Gross">Gross</th>
-                <th data-i18n-text="Fee">Fee</th>
-                <th data-i18n-text="Net">Net</th>
-                <th data-i18n-text="Status">Status</th>
-              </tr>
-            </thead>
-            <tbody id="paymentHistoryBody"></tbody>
-          </table>
-        </div>
+
       </div>
     </div>
 
@@ -1136,6 +1084,8 @@
         <div class="eyebrow" data-i18n-text="Rental details">Rental details</div>
         <h2 data-i18n-text="Your rental">Your rental</h2>
         <div id="checkoutItems" class="checkout-items"></div>
+        <p><a href="/help#renters" data-help-section="renters" data-self-service-copy="bookingHelp">Booking help</a></p>
+        <button type="button" class="secondary" id="checkoutResumeSignIn" data-self-service-copy="resume" hidden>Sign in and continue this request</button>
 
         <div class="form-grid two">
           <label><span data-i18n-text="Rental start date">Rental start date</span><input type="date" id="rentalStart" required></label>
@@ -1144,9 +1094,9 @@
         </div>
 
         <div class="rio-checkout-handover-choice">
-          <label for="rioCheckoutHandoverMethod">Kaip norite gauti daiktą?</label>
+          <label for="rioCheckoutHandoverMethod" data-self-service-copy="deliveryMethod">Kaip norite gauti daiktą?</label>
           <select id="rioCheckoutHandoverMethod" aria-describedby="rioCheckoutHandoverNote">
-            <option value="Pickup from owner">Atsiimsiu pats – 0 €</option>
+            <option value="Pickup from owner" data-self-service-copy="pickupFree">Atsiimsiu pats – 0 €</option>
             <option value="Delivery to my address">Pristatymas nurodytu adresu</option>
           </select>
           <p id="rioCheckoutHandoverNote" aria-live="polite">Pristatymo kaina priklauso nuo tiekėjo nustatytų sąlygų.</p>
@@ -1250,22 +1200,22 @@
 
         <div class="step-actions">
           <button type="button" class="secondary prev-step" data-prev="3" data-i18n-text="Back">Back</button>
-          <button type="button" class="primary next-step" data-next="5" data-i18n-text="Continue to payment">Continue to payment</button>
+          <button type="button" class="primary next-step" data-next="5" data-self-service-copy="review">Review request</button>
         </div>
       </section>
 
       <section class="checkout-step" data-step="5">
-        <div class="eyebrow" data-i18n-text="Secure payment">Secure payment</div>
-        <h2 data-i18n-text="Payment">Payment</h2>
+        <h2 data-self-service-copy="review">Review request</h2>
 
         <div class="payment-methods">
-          <div class="secure-note" data-i18n-text="Payment details are entered only in Stripe's secure payment form after the reservation is created.">Payment details are entered only in Stripe's secure payment form after the reservation is created.</div>
+          <div class="secure-note" data-self-service-copy="requestNote">Send your request. Enter card details only if the secure Stripe form appears.</div>
         </div>
 
         <div class="checkout-summary">
           <div><span data-i18n-text="Rental">Rental</span><b id="paymentRental">€0.00</b></div>
           <div><span data-i18n-text="Delivery">Delivery</span><b id="paymentDelivery">€0.00</b></div>
-          <div class="summary-total"><span data-i18n-text="Pay now">Pay now</span><b id="paymentTotal">€0.00</b></div>
+          <div class="summary-total"><span data-self-service-copy="rentalTotal">Rental and delivery</span><b id="paymentTotal">€0.00</b></div>
+          <div id="paymentHoldRow" hidden><span data-self-service-copy="hold">Deposit: separate temporary card hold</span><b id="paymentHold">€0.00</b></div>
         </div>
 
         <div class="rio-trader-disclosure" id="rioCheckoutTraderDisclosure" aria-live="polite">
@@ -1275,11 +1225,11 @@
             Susipažinau su nuomotojo statusu ir informacija apie vartotojų teises.
           </label>
         </div>
-        <p class="secure-note" data-i18n-text="🔒 Availability is reserved first; secure Stripe payment opens immediately afterwards.">🔒 Availability is reserved first; secure Stripe payment opens immediately afterwards.</p>
+
 
         <div class="step-actions">
           <button type="button" class="secondary prev-step" data-prev="4" data-i18n-text="Back">Back</button>
-          <button type="submit" class="primary" id="payBtn" data-i18n-text="Reserve &amp; continue">Reserve & continue</button>
+          <button type="submit" class="primary" id="payBtn" data-self-service-copy="request">Send booking request</button>
           <p id="checkoutSubmitError" role="alert" aria-live="assertive" hidden style="color:#a21d28;font-weight:600;padding:8px 0;"></p>
         </div>
       </section>
@@ -1368,13 +1318,6 @@
           </label>
           <label class="full"><span data-i18n-text="IBAN">IBAN</span><input id="accIban" placeholder="Tvarkoma saugiai per Stripe" disabled autocomplete="off"></label>
           <label><span data-i18n-text="VAT / Tax ID">VAT / Tax ID</span><input id="accTaxId" placeholder="Pateikiama per saugią tiekėjo patikrą" disabled autocomplete="off"></label>
-          <label><span data-i18n-text="Payout schedule">Payout schedule</span>
-            <select id="accPayoutSchedule">
-              <option value="Weekly" data-i18n-text="Weekly">Weekly</option>
-              <option value="Every 2 weeks" data-i18n-text="Every 2 weeks">Every 2 weeks</option>
-              <option value="Monthly" data-i18n-text="Monthly">Monthly</option>
-            </select>
-          </label>
           <label><span data-i18n-text="Plan">Plan</span>
             <select id="accPlan">
               <option value="Free" data-i18n-text="Pilot — Free">Pilot — Free</option>
@@ -1650,7 +1593,7 @@
 
 <nav class="v120-mobile-nav" aria-label="Primary mobile navigation" data-i18n-aria-label="Primary mobile navigation">
   <button type="button" data-v120-mobile="discover"><span>⌕</span>Explore</button>
-  <button type="button" data-v120-mobile="browse"><span>▦</span>Browse</button>
+  <button type="button" data-v120-mobile="messages" data-self-service-copy="messages" hidden>Messages</button>
   <button type="button" data-v120-mobile="bookings"><span>✓</span>Bookings</button>
   <button type="button" data-v120-mobile="account"><span>○</span>Account</button>
 </nav>
@@ -1710,26 +1653,27 @@
 <script defer src="modules/i18n-v161.js?v=230"></script>
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
-<script defer src="app.js?v=269"></script>
+<script defer src="modules/self-service-copy.js?v=1"></script>
+<script defer src="app.js?v=270"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
-  <script defer src="modules/customer-handoff-v145.js?v=205"></script>
+  <script defer src="modules/customer-handoff-v145.js?v=206"></script>
   <script defer src="modules/customer-notifications.js?v=203"></script>
   <script defer src="modules/post-booking-live-status.js?v=203"></script>
   <script defer src="modules/post-booking-journey.js?v=203"></script>
-  <script defer src="modules/supplier-finance.js?v=203"></script>
+  <script defer src="modules/supplier-finance.js?v=204"></script>
   <script defer src="modules/supplier-workspace.js?v=203"></script>
   <script defer src="modules/supplier-command-v143.js?v=203"></script>
   <script defer src="modules/supplier-pro-v144.js?v=203"></script>
-  <script defer src="modules/supplier-operations.js?v=203"></script>
+  <script defer src="modules/supplier-operations.js?v=204"></script>
   <script defer src="modules/launch-readiness.js?v=203"></script>
-  <script defer src="modules/mobile-checkout-journey.js?v=203"></script>
+  <script defer src="modules/mobile-checkout-journey.js?v=204"></script>
   <script defer src="modules/checkout-confidence.js?v=203"></script>
   <script defer src="modules/integration-readiness.js?v=203"></script>
   <script defer src="modules/booking-command-center.js?v=203"></script>
   <script defer src="modules/customer-booking-hub.js?v=204"></script>
-  <script defer src="modules/customer-journey.js?v=203"></script>
+  <script defer src="modules/customer-journey.js?v=204"></script>
   <script defer src="modules/supplier-revenue.js?v=203"></script>
   <script defer src="modules/product-polish.js?v=203"></script>
   <script defer src="modules/supplier-onboarding.js?v=203"></script>
@@ -1761,8 +1705,14 @@
 
 
 <div class="v102-notification-panel" id="v102NotificationPanel" hidden aria-hidden="true"><div class="v102-notification-head"><div><div class="eyebrow" data-i18n-text="Updates">Updates</div><h3 data-i18n-text="Notifications">Notifications</h3></div><button type="button" class="close-modal" id="v102CloseNotifications" aria-label="Close notifications" data-i18n-aria-label="Close notifications">×</button></div><div id="v102NotificationList" class="v102-notification-list"></div></div>
-  <script defer src="modules/supplier-ux-v179.js?v=205"></script>
+  <script defer src="modules/supplier-ux-v179.js?v=206"></script>
   <script defer src="modules/privacy-requests-ui-v254.js?v=254"></script>
+<dialog id="personalSettingsDialog" aria-labelledby="personalSettingsTitle">
+  <h2 id="personalSettingsTitle" data-self-service-copy="personal">Personal details and settings</h2>
+  <p data-personal-identity></p>
+  <p><a href="/privacy" data-legal-link="/privacy" data-i18n-text="Privacy">Privacy</a> · <a href="/password-reset" data-password-reset-link data-password-copy="forgot">Forgot your password?</a></p>
+  <form method="dialog"><button class="secondary" data-i18n-text="Close">Close</button></form>
+</dialog>
 <script src="/modules/withdrawal-links.js" defer></script>
 </body>
 </html>

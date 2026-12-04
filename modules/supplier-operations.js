@@ -13,7 +13,24 @@
   set('v128LiveListings',live.length);set('v128NeedsAction',action.length);set('v128UpcomingBookings',upcoming.length);set('v128EstimatedEarnings',eur(earning));
   const q=document.getElementById('v128ActionQueue');if(q)q.innerHTML=action.length?action.slice(0,5).map(b=>`<div class="v128-action-row"><div><strong>${esc(b.title||'Rental')}</strong><span>${esc(tr(status(b)))}</span></div><small>${esc(b.startDate||'')}</small></div>`).join(''):`<p class="muted">${esc(tr('No urgent booking actions.'))}</p>`;
  }
- async function payout(){const box=document.getElementById('v128PayoutReadiness');if(!box)return;try{const r=await fetch('/api/stripe/connect/status',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw 0;const st=await r.json(),ready=st.demo===true||(st.connectApi==='v2_merchant_direct'&&st.merchantCapabilityStatus==='active');box.innerHTML=ready?`<strong>${esc(tr('Payments ready'))}</strong><span>${esc(tr('Stripe direct card payments are active; payouts are managed by Stripe.'))}</span>`:`<strong>${esc(tr('Payout setup required'))}</strong><span>${esc(tr(st.accountId?'Continue Stripe verification.':'Connect Stripe before accepting paid rentals.'))}</span>`}catch{box.innerHTML=`<strong>${esc(tr('Payout status unavailable'))}</strong><span>${esc(tr('Refresh after signing in as a supplier.'))}</span>`}}
+ async function payout(){
+  const box=document.getElementById('v128PayoutReadiness');if(!box)return;
+  const owner=currentServerUser?.userId;
+  box.textContent=tr('Payout status unavailable');
+  if(!owner)return;
+  try{
+   const r=await fetch('/api/stripe/connect/status',{credentials:'same-origin',cache:'no-store'});
+   if(!r.ok||owner!==currentServerUser?.userId)return;
+   const st=await r.json();if(owner!==currentServerUser?.userId)return;
+   const copy=window.rioSelfServiceText;
+   const testMode=st.demo===true||String(st.connectApi||'').endsWith('_test');
+   box.textContent=testMode?copy('testMode'):[
+     copy('transferReady')+': '+tr(st.recipientTransfersReady===true?'Ready':'Not confirmed'),
+     copy('bankReady')+': '+tr(st.bankPayoutsReady===true?'Ready':'Not confirmed')
+   ].join(' · ');
+  }catch{}
+ }
+
  window.addEventListener('rentinorbit:supplier-bookings',e=>{bookings=Array.isArray(e.detail?.bookings)?e.detail.bookings:[];render()});window.addEventListener('rentinorbit:supplier-inventory',e=>{listings=Array.isArray(e.detail?.listings)?e.detail.listings:[];render()});
  document.addEventListener('click',e=>{if(e.target.closest('#v128RefreshSupplier')){window.renderBookings?.();payout()}const j=e.target.closest('[data-v128-jump]');if(j)document.getElementById(j.dataset.v128Jump)?.scrollIntoView({behavior:'smooth',block:'start'})});document.addEventListener('DOMContentLoaded',payout);
 })();

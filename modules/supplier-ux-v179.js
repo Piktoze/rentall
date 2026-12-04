@@ -26,14 +26,23 @@
     localStorage.setItem('rentinorbit_server_user',JSON.stringify(next));
     try{currentServerUser=next}catch{}
   }
+  let enablingSupplier=false;
   async function enableSupplierMode(){
     const current=user();
     if(!current){ $('supplierAuthBtn')?.click(); return null; }
     if(['supplier','admin'].includes(current.role))return current;
-    const data=await call('/api/auth/enable-supplier',{method:'POST',body:'{}'});
-    saveUser(data.user);
-    if(typeof showToast==='function')showToast(t('upgradeOk'),'success',2400);
-    return data.user;
+    if(enablingSupplier)return null;
+    enablingSupplier=true;
+    try{
+      const supplierAccountRisk=await collectSupplierAccountRisk();
+      if(!supplierAccountRisk||user()?.userId!==current.userId)return null;
+      const data=await call('/api/auth/enable-supplier',{method:'POST',body:JSON.stringify({supplierAccountRisk})});
+      if(user()?.userId!==current.userId||data.user?.userId!==current.userId)return null;
+      await refreshServerUser();
+      refreshAuthUI();
+      if(typeof showToast==='function')showToast(t('upgradeOk'),'success',2400);
+      return data.user;
+    }finally{enablingSupplier=false;}
   }
 
   function portalizeModals(){
@@ -43,6 +52,7 @@
   }
   function closeModal(modal){
     if(!modal)return;
+    if(modal.id==='authModal'&&typeof closeAuth==='function')closeAuth();
     modal.classList.remove('open');modal.setAttribute('aria-hidden','true');
     if(!document.querySelector('.availability-modal.open,.account-modal.open,.auth-modal.open'))document.body.classList.remove('modal-open');
   }
@@ -93,9 +103,14 @@
     }
   }
   async function openListing(){
-    await enableSupplierMode();
-    portalizeModals();
-    $('openListingFormBtn')?.click();
+    try{
+      if(!await enableSupplierMode())return;
+      portalizeModals();
+      $('openListingFormBtn')?.click();
+    }catch(err){
+      if(typeof showToast==='function')showToast(err.message,'error',2600);
+      else alert(err.message);
+    }
   }
   function openCalendar(){
     const section=$('supplierAvailabilitySection');if(!section)return;
@@ -119,13 +134,23 @@
       nav.prepend(renterLink);
     }
     if(renterLink)renterLink.querySelector('span').textContent=t('rentalMenu');
+    let personal=nav?.querySelector('[data-supplier-action="personal"]');
+    if(nav&&!personal){
+      personal=document.createElement('button');
+      personal.type='button';
+      personal.dataset.supplierAction='personal';
+      personal.setAttribute('data-i18n-skip','');
+      nav.append(personal);
+    }
+    if(personal)personal.textContent=window.rioSelfServiceText('personal');
+    drawer.querySelector('[data-supplier-action="messages"]')?.setAttribute('hidden','');
     const supplierTools=['listings','calendar','earnings','payouts','profile'];
     supplierTools.forEach(key=>{
       const el=drawer.querySelector('[data-supplier-action="'+key+'"]');
       if(el)el.hidden=u.role==='customer';
     });
     const add=drawer.querySelector('[data-supplier-action="add"]');
-    if(add)add.textContent=u.role==='customer'?t('startSupplying'):'+ Įkelti skelbimą';
+    if(add)add.textContent=u.role==='customer'?t('startSupplying'):'+ '+(window.RentInOrbitI18n?.t?.('List an item')||'List an item');
     const orders=drawer.querySelector('[data-supplier-action="orders"]');
     // "Orders" in the supplier area are orders received for listed items, not renter bookings.
     if(orders){
@@ -168,7 +193,7 @@
     }
   }
   document.addEventListener('rentinorbit:auth-ui-updated',()=>queueMicrotask(sync));
-  document.addEventListener('rentinorbit:language-changed',()=>setTimeout(updateAccountIdentity,0));
+  document.addEventListener('rentinorbit:language-changed',()=>setTimeout(()=>{updateAccountIdentity();configureAccountDrawer()},0));
 
   function openExistingDrawer(){
     const drawer=$('supplierActionDrawer');if(!drawer)return;
@@ -204,6 +229,16 @@
         else $('customerBookingsSection')?.scrollIntoView({behavior:'smooth',block:'start'});
         return;
       }
+      if(action==='personal'){
+        e.preventDefault();e.stopImmediatePropagation();
+        const account=user(),dialog=$('personalSettingsDialog');
+        if(!account||!dialog)return;
+        closeExistingDrawer();
+        dialog.dataset.owner=String(account.userId);
+        dialog.querySelector('[data-personal-identity]').textContent=[account.displayName,account.email].filter(Boolean).join(' · ');
+        dialog.showModal();
+        return;
+      }
       if(action==='messages'){e.preventDefault();e.stopImmediatePropagation();closeExistingDrawer();openMessages();return;}
       if(action==='calendar'){e.preventDefault();e.stopImmediatePropagation();closeExistingDrawer();openCalendar();return;}
       if(action==='add'){e.preventDefault();e.stopImmediatePropagation();closeExistingDrawer();await openListing();return;}
@@ -211,6 +246,16 @@
     },true);
   }
 
+  function interceptListingUpgrade(){
+    const button=$('openListingFormBtn');
+    if(!button||button.dataset.rioUpgrade)return;
+    button.dataset.rioUpgrade='1';
+    button.addEventListener('click',e=>{
+      if(user()?.role!=='customer')return;
+      e.preventDefault();e.stopImmediatePropagation();
+      void openListing();
+    },true);
+  }
   function interceptPartnerUpgrade(){
     const form=$('partnerLead');if(!form||form.dataset.v179Upgrade)return;form.dataset.v179Upgrade='1';
     form.addEventListener('submit',async e=>{
@@ -230,7 +275,7 @@
     const refresh=$('refreshSupplierAvailabilityBtn');if(refresh)refresh.textContent=t('refresh');
   }
 
-  function sync(){portalizeModals();bindAccountForAnyMember();interceptDrawerActions();interceptPartnerUpgrade();localizeCalendar();configureAccountDrawer();updateAccountIdentity();}
+  function sync(){portalizeModals();bindAccountForAnyMember();interceptDrawerActions();interceptListingUpgrade();interceptPartnerUpgrade();localizeCalendar();configureAccountDrawer();updateAccountIdentity();}
   document.addEventListener('rentinorbit:language-changed',()=>setTimeout(sync,0));
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{sync();strengthenModalExit();},{once:true});else{sync();strengthenModalExit();}
 })();
