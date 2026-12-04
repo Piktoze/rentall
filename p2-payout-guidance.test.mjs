@@ -7,7 +7,7 @@ import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js'
 const key='rk_test_mock_p2_dashboard_provider_never_sent';
 const binding={user_id:'U1',email:'sandbox-u1@example.test',role:'supplier'};
 const user={userId:binding.user_id,email:binding.email};
-function scenario(){
+function scenario(dashboardEnabled=true){
  const recipient={id:'acct_verified1',livemode:false,dashboard:'express',identity:{country:'LT',entity_type:'individual'},defaults:{responsibilities:{fees_collector:'application',losses_collector:'application'}},configuration:{recipient:{capabilities:{stripe_balance:{stripe_transfers:{status:'active'}}}}},requirements:{entries:[]}};
  const payload='{}',linked=[],readHistory=[];
  const db={exec(){},prepare(sql){return {
@@ -31,7 +31,7 @@ function scenario(){
   linked.push({request,options});
   return {account:recipient.id,livemode:false,use_case:{type:'account_dashboard'},url:'https://accounts.stripe.com/r/acct_verified1#mock',...response};
  };
- const env={STRIPE_MODE:'test',STRIPE_SECRET_KEY:key,APP_URL:'https://rentinorbit.test',CONNECT_BANK_READBACK_ENABLED:'true'};
+ const env={STRIPE_MODE:'test',STRIPE_SECRET_KEY:key,APP_URL:'https://rentinorbit.test',CONNECT_BANK_READBACK_ENABLED:'true',RENTINORBIT_TEST_EXPRESS_DASHBOARD_LINK_ENABLED:String(dashboardEnabled)};
  const runtime={registerRecipient:async()=>{}};
  return {recipient,linked,readHistory,setResponse:value=>{response=value;},service:()=>createSctSupplierOnboarding({db,stripe,env,runtime})};
 }
@@ -65,4 +65,11 @@ test('TEST payout records and cadence come from reconciled owner data, not a fic
  assert.deepEqual(status.payoutSchedule,{interval:'weekly',weekly_anchor:'wednesday'});
  assert.deepEqual(x.readHistory,[[x.recipient.id]]);
  assert.deepEqual(status.testPayoutHistory,[{amount:1200,currency:'eur',status:'paid',checkedAt:'2026-12-04T10:00:00Z'}]);
+});
+
+test('TEST bank management stays unavailable until that environment has explicitly verified Dashboard link access',async()=>{
+ const x=scenario(false),service=await x.service();
+ assert.equal((await service.status(user)).testExpressDashboardEligible,false);
+ await assert.rejects(service.dashboard(user),/TEST_DASHBOARD_NOT_ENABLED/);
+ assert.equal(x.linked.length,0);
 });

@@ -14,6 +14,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
  const platform=await stripe.accounts.retrieve();
  if(!/^acct_[A-Za-z0-9]+$/.test(platform?.id||'')||(live&&platform.id!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID))fail('SCT_ONBOARDING_PLATFORM_MISMATCH');
  const connectApi='v2_recipient_sct_'+mode;
+ const testDashboardEnabled=!live&&env.RENTINORBIT_TEST_EXPRESS_DASHBOARD_LINK_ENABLED==='true';
  const origin=new URL(env.PUBLIC_BASE_URL||env.APP_URL).origin;
  db.exec(`CREATE TABLE IF NOT EXISTS sct_supplier_onboarding(user_id TEXT PRIMARY KEY,user_email TEXT NOT NULL,
   mode TEXT NOT NULL,platform_account TEXT NOT NULL,entity_type TEXT NOT NULL,payload TEXT NOT NULL,digest TEXT NOT NULL,
@@ -56,7 +57,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
   // Read only previously reconciled TEST events, not unverified webhook payloads.
   const testHistory=!live&&hasPayoutRecords?db.prepare("SELECT amount,currency,status,checked_at AS checkedAt FROM connect_bank_payouts WHERE account_id=? ORDER BY checked_at DESC,payout_id DESC LIMIT 12").all(r.account_id):[];
   return {state:checked.blocked?'needs_information':'active',accountId:r.account_id,connectApi,
-   ...(!live?{testExpressDashboardEligible:!checked.blocked,testPayoutHistory:testHistory}:{}),
+   ...(!live?{testExpressDashboardEligible:testDashboardEnabled&&!checked.blocked,testPayoutHistory:testHistory}:{}),
    recipientTransfersReady:!checked.blocked,detailsSubmitted:!checked.blocked,payoutsEnabled:false,bankPayoutsReady:false,
    ...(env.CONNECT_BANK_READBACK_ENABLED==='true'?await inspectBankPayoutReadiness(stripe,r.account_id,live):{bankPayoutReadiness:'not_checked',bankPayoutExecuted:false}),
    bankPayoutExecuted:paid?.status==='paid',bankReceiptConfirmed:false,lastBankPayout:paid||null,
@@ -109,6 +110,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
  async function dashboard(user){
   const r=await account(user);
   if(!live){
+   if(!testDashboardEnabled)fail('SCT_ONBOARDING_TEST_DASHBOARD_NOT_ENABLED');
    // Accounts v2 accounts use a v2 Dashboard Account Link, not a v1 Login Link.
    const a=verify(await stripe.v2.core.accounts.retrieve(r.account_id,{include}),r);
    if(inspectIsolatedSctRecipientAccount(a,{expectedAccountId:r.account_id,expectedCountry:'LT',expectedEntityType:r.entity_type}).blocked)fail('SCT_ONBOARDING_TEST_DASHBOARD_NOT_READY');
