@@ -1,16 +1,13 @@
 import Database from 'better-sqlite3';
 import {createHash} from 'node:crypto';
 import {resolveDatabaseConfig} from '../config.js';
+import {isSctOnboardingRetrySafe} from '../modules/sct-supplier-onboarding.js';
 
 const project='a9cc79be-565a-4b5b-a237-09d91977f68b';
 const environment='ca5aa000-83a9-40b9-b9b6-74b3602f3dde';
 const service='dc5bb7ad-5e0c-4c52-81b1-4fe9700f7b77';
 const platform='acct_1UT4J2LlutaSFdau';
 const fingerprint=value=>createHash('sha256').update(value).digest('hex');
-export function retryWindow(createdMs,now){
- const age=now-createdMs;
- return Number.isSafeInteger(createdMs)&&age>=0&&age<23*3600000;
-}
 export async function inspectOnboarding(env=process.env,now=Date.now()){
  const {RENTINORBIT_CONNECT_REVIEW:raw,CONNECT_ONBOARDING_SECRET_KEY:key}=env;
  const args=JSON.parse(raw);
@@ -37,7 +34,7 @@ export async function inspectOnboarding(env=process.env,now=Date.now()){
    return {state:'local_binding_conflict'};
  }finally{db.close();}
 
- const local={created_ms:row.created_ms,retryValid:retryWindow(row.created_ms,now),requestFingerprint:fingerprint(row.request_key),
+ const local={created_ms:row.created_ms,retryValid:isSctOnboardingRetrySafe(row.created_ms,now),requestFingerprint:fingerprint(row.request_key),
   localStatus:['uncertain','created','provider_access_denied'].includes(row.status)?row.status:'unknown',linked:Boolean(row.account_id)};
  console.log(JSON.stringify({type:'connect_onboarding_review_local',...local}));
  const get=async url=>{
@@ -58,7 +55,7 @@ export async function inspectOnboarding(env=process.env,now=Date.now()){
   cursor=page.next_page_url?new URL(page.next_page_url,stripeOrigin):null;
  }
  const requestFingerprint=fingerprint(row.request_key);
- const retryValid=retryWindow(row.created_ms,now);
+ const retryValid=isSctOnboardingRetrySafe(row.created_ms,now);
  return {state:row.account_id?'already_linked':matched?'candidate_requires_ownership_review':retryValid?'original_key_retry_window_open':'expired_requires_workbench_reconciliation',
   created_ms:row.created_ms,retryValid,requestFingerprint,matched,pages,
   localStatus:['uncertain','created','provider_access_denied'].includes(row.status)?row.status:'unknown',

@@ -7,6 +7,12 @@ import {inspectIsolatedSctRecipientAccount} from './isolated-sct-recipient-accou
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const include=['identity','configuration.recipient','configuration.merchant','requirements','defaults'];
+// Stripe API v2 recognizes replays for 30 days in the same API and platform.
+// Use 29 days to retain a safety margin. This applies only to Accounts v2.
+export function isSctOnboardingRetrySafe(createdMs,now){
+ const age=now-createdMs;
+ return Number.isSafeInteger(createdMs)&&age>=0&&age<29*24*3600000;
+}
 export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Date.now}){
  const live=env.STRIPE_MODE==='live',mode=live?'live':'test';
  if(!runtime||!(live?isCommercialStripeClient(stripe,env.STRIPE_SECRET_KEY):env.STRIPE_MODE==='test'&&isIsolatedStripeTestClient(stripe,env.STRIPE_SECRET_KEY)))fail('SCT_ONBOARDING_TRUSTED_CLIENT_REQUIRED');
@@ -24,7 +30,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
  function command(user){const u=owner(user),r=db.prepare('SELECT * FROM sct_supplier_onboarding WHERE user_id=?').get(u.user_id);
   if(r&&(r.mode!==mode||r.platform_account!==platform.id||r.user_email.toLowerCase()!==u.email.toLowerCase()||r.digest!==hash(r.payload)))fail('SCT_ONBOARDING_IMMUTABLE_BINDING_CONFLICT');return r;}
  // Retry only while the original Stripe idempotency key can safely be reused.
- const canRetry=r=>{const elapsed=now()-r.created_ms;return elapsed>=0&&elapsed<23*3600000;};
+ const canRetry=r=>isSctOnboardingRetrySafe(r.created_ms,now());
  function verify(account,r){
   if(account?.id!==r.account_id||account.livemode!==live||account.dashboard!=='express'||account.identity?.country!=='LT'||account.identity?.entity_type!==r.entity_type||
    !account.configuration?.recipient||account.configuration?.merchant||account.defaults?.responsibilities?.fees_collector!=='application'||account.defaults?.responsibilities?.losses_collector!=='application'||

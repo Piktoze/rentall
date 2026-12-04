@@ -70,6 +70,8 @@ test('Stripe 403 remains retryable with the original key, but expired attempts s
   assert.equal((await submit('permission')).data.code,'SCT_ONBOARDING_PROVIDER_ACCESS_DENIED');
   assert.equal((await request('status',{user:'permission'})).data.state,'retry_after_permission');
   const first=requestKeys.at(-1),count=accounts.length;
+  clock+=23*3600000;
+  assert.equal((await request('status',{user:'permission'})).data.state,'retry_after_permission');
   denyAccess=false;
   assert.equal((await submit('permission')).r.status,200);
   assert.equal(requestKeys.at(-1),first);
@@ -77,7 +79,7 @@ test('Stripe 403 remains retryable with the original key, but expired attempts s
   denyAccess=true;
   assert.equal((await submit('expired')).r.status,409);
   const hits=requestKeys.length;
-  clock+=23*3600000;
+  clock+=29*24*3600000;
   assert.equal((await request('status',{user:'expired'})).data.state,'reconciliation_required');
   denyAccess=false;
   assert.equal((await submit('expired')).data.code,'SCT_ONBOARDING_RECONCILIATION_REQUIRED');

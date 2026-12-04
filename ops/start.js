@@ -46,7 +46,7 @@ try{
       const {inspectOnboarding}=await import('./inspect-connect-onboarding.mjs');
       console.log(JSON.stringify({type:'connect_onboarding_review',...await inspectOnboarding()}));
     }catch(error){
-      const reason=/^CONNECT_REVIEW_[A-Z_]+$/.test(error?.message||'')?error.message:'CONNECT_REVIEW_INTERNAL';
+      const reason=/^CONNECT_REVIEW_[A-Z_0-9]+$/.test(error?.message||'')?error.message:'CONNECT_REVIEW_INTERNAL';
       console.warn(JSON.stringify({type:'connect_onboarding_review',state:'diagnostic_blocked',reason}));
     }
   }
