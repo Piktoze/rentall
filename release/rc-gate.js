@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 
-// Railway provides runtime variables to builds. Keep intake activation and its
-// bootstrap credential out of every build-time test and provider probe.
+// Railway provides runtime variables to builds. Keep LIVE Connect and public
+// listing intake out of build-time child processes, including production-mode HTTP fixtures.
 process.env.RENTINORBIT_LISTING_INTAKE_ONLY='false';
 delete process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE;
 delete process.env.RENTINORBIT_PUBLIC_CONNECT_PILOT;
+delete process.env.RENTINORBIT_PUBLIC_CONNECT_ENABLED;
 delete process.env.CONNECT_ONBOARDING_SECRET_KEY;
+delete process.env.STRIPE_LIVE_CONNECT_CANDIDATE_KEY;
+delete process.env.STRIPE_LIVE_PAYMENTS_CANDIDATE_KEY;
 delete process.env.RENTINORBIT_LIVE_WEBHOOK_PREFLIGHT;
 delete process.env.STRIPE_LIVE_PREFLIGHT_PLATFORM_SECRET;
 delete process.env.STRIPE_LIVE_PREFLIGHT_CONNECT_SECRET;
