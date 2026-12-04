@@ -84,3 +84,27 @@ test('payout activation stays outside the localized technical disclosure',async(
   await expect(activate).toBeVisible();
   await expect(panel.locator('[data-self-service-copy="support"]')).toBeVisible();
 });
+
+test('bank onboarding explains the provider before redirecting, in all five languages',async({page})=>{
+  await page.route('**/api/config',async route=>{
+    const response=await route.fetch(), data=await response.json();
+    await route.fulfill({response,json:{...data,publicConnectPilot:true}});
+  });
+  await page.route('**/api/stripe/connect/status',route=>route.fulfill({json:{bankPayoutsReady:false}}));
+  await page.goto('/');
+  const pilot=page.locator('#supplierBankOnboarding');
+  const help=pilot.locator('[data-bank-onboarding-help]');
+  const names={lt:'Pridėti banko sąskaitą',en:'Add bank account',es:'Añadir cuenta bancaria',de:'Bankkonto hinzufügen',ru:'Добавить банковский счёт'};
+  for(const [lang,name] of Object.entries(names)){
+    await page.locator('#lang').selectOption(lang);
+    const button=pilot.getByRole('button',{name,exact:true});
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAttribute('aria-describedby','supplierBankOnboardingHelp');
+    for(const word of ['Stripe','IBAN','RentInOrbit'])await expect(help).toContainText(word);
+  }
+  await page.locator('#lang').selectOption('lt');
+  await pilot.getByRole('button',{name:'Patikrinti išmokų parengtį'}).click();
+  await expect(pilot.getByRole('status')).toContainText('Banko sąskaita dar nepatvirtinta.');
+  await page.locator('#lang').selectOption('en');
+  await expect(pilot.getByRole('status')).toContainText('Your bank account is not verified yet.');
+});

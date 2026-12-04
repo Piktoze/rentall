@@ -1,4 +1,4 @@
-const CACHE='rentinorbit-v203-shell-v274';
+const CACHE='rentinorbit-v203-shell-v275';
 const CORE=[
   '/',
   '/index.html',
@@ -8,8 +8,8 @@ const CORE=[
   '/modules/brand-migration-v186.js?v=203',
   '/modules/i18n-v161.js?v=230',
   '/modules/ux-cleanup-v193.js?v=203',
-  '/modules/self-service-copy.js?v=1',
-  '/app.js?v=273',
+  '/modules/self-service-copy.js?v=2',
+  '/app.js?v=274',
   '/modules/renter-response-deadline-v189.js?v=203',
   '/modules/renter-booking-status-v190.js?v=203',
   '/modules/renter-alternatives-v191.js?v=204',

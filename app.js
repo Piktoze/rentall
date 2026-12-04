@@ -7726,11 +7726,33 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 {
   const pilot = document.createElement('section');
   pilot.className = 'dashboard-section';
+  pilot.id = 'supplierBankOnboarding';
   pilot.hidden = true;
-  pilot.innerHTML = '<h2>Banko sąskaita išmokoms</h2><button class="primary" type="button">Prijungti per Stripe</button> <button class="secondary" type="button">Patikrinti būseną</button><p role="status"></p>';
+  pilot.innerHTML = '<h2></h2><p data-bank-onboarding-help></p><button class="primary" type="button" aria-describedby="supplierBankOnboardingHelp"></button> <button class="secondary" type="button"></button><p role="status"></p>';
   document.querySelector('#list-item')?.after(pilot);
   const [connect, refresh] = pilot.querySelectorAll('button');
   const message = pilot.querySelector('[role=status]');
+  const help = pilot.querySelector('[data-bank-onboarding-help]');
+  help.id = 'supplierBankOnboardingHelp';
+  const bankCopy = {
+    lt:['Banko sąskaita išmokoms','Atidarysime „Stripe“, mūsų mokėjimų partnerio, saugią formą. Joje įveskite savo banko sąskaitos numerį (IBAN) ir, jei reikės, patvirtinkite tapatybę. Baigę grįšite į „RentInOrbit“.','Pridėti banko sąskaitą','Patikrinti išmokų parengtį','Nepavyko atidaryti banko sąskaitos pridėjimo formos. Pabandykite vėliau.','Banko sąskaita parengta išmokoms.','Banko sąskaita dar nepatvirtinta. Užbaikite patvirtinimą mokėjimų partnerio formoje.','Nepavyko patikrinti išmokų parengties. Pabandykite vėliau.'],
+    en:['Bank account for payouts','We’ll open a secure form provided by Stripe, our payments partner. Enter your bank account number (IBAN) and verify your identity if asked. When you finish, you’ll return to RentInOrbit.','Add bank account','Check payout readiness','Couldn’t open the bank account form. Try again later.','Your bank account is ready for payouts.','Your bank account is not verified yet. Complete verification in our payments partner’s form.','Couldn’t check payout readiness. Try again later.'],
+    es:['Cuenta bancaria para cobros','Abriremos un formulario seguro de Stripe, nuestro proveedor de pagos. Introduce el número de tu cuenta bancaria (IBAN) y verifica tu identidad si se te solicita. Al terminar, volverás a RentInOrbit.','Añadir cuenta bancaria','Comprobar el estado de los cobros','No se pudo abrir el formulario de cuenta bancaria. Inténtalo más tarde.','Tu cuenta bancaria está lista para recibir cobros.','Tu cuenta bancaria aún no está verificada. Completa la verificación en el formulario de nuestro proveedor de pagos.','No se pudo comprobar el estado de los cobros. Inténtalo más tarde.'],
+    de:['Bankkonto für Auszahlungen','Wir öffnen ein sicheres Formular unseres Zahlungspartners Stripe. Gib dort deine Bankverbindung (IBAN) ein und bestätige bei Bedarf deine Identität. Danach kehrst du zu RentInOrbit zurück.','Bankkonto hinzufügen','Auszahlungsstatus prüfen','Das Formular für das Bankkonto konnte nicht geöffnet werden. Versuche es später erneut.','Dein Bankkonto ist für Auszahlungen bereit.','Dein Bankkonto ist noch nicht bestätigt. Schließe die Bestätigung im Formular unseres Zahlungspartners ab.','Der Auszahlungsstatus konnte nicht geprüft werden. Versuche es später erneut.'],
+    ru:['Банковский счёт для выплат','Мы откроем защищённую форму нашего платёжного партнёра Stripe. Укажите номер банковского счёта (IBAN) и при необходимости подтвердите личность. Затем вы вернётесь в RentInOrbit.','Добавить банковский счёт','Проверить готовность к выплатам','Не удалось открыть форму для добавления банковского счёта. Попробуйте позже.','Банковский счёт готов к выплатам.','Банковский счёт ещё не подтверждён. Завершите проверку в форме нашего платёжного партнёра.','Не удалось проверить готовность к выплатам. Попробуйте позже.']
+  };
+  let messageIndex = null;
+  function localizeBankOnboarding() {
+    const lang=window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang;
+    const copy=bankCopy[lang]||bankCopy.lt;
+    pilot.querySelector('h2').textContent=copy[0];
+    help.textContent=copy[1];
+    connect.textContent=copy[2];
+    refresh.textContent=copy[3];
+    message.textContent=messageIndex===null?'':copy[messageIndex];
+  }
+  document.addEventListener('rentinorbit:language-changed',localizeBankOnboarding);
+  localizeBankOnboarding();
   let generation = 0;
   async function showPilot() {
     const current = ++generation;
@@ -7751,18 +7773,19 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
       const {url} = await apiJson('/api/stripe/connect/hosted-onboarding-link', {method:'POST', body:'{}'});
       window.location.assign(url);
     } catch {
-      message.textContent = 'Nepavyko atidaryti Stripe registracijos. Pabandyk vėliau.';
+      messageIndex = 4;
+      localizeBankOnboarding();
     } finally { connect.disabled = false; }
   });
   refresh.addEventListener('click', async () => {
     refresh.disabled = true;
     try {
       const status = await apiJson('/api/stripe/connect/status');
-      message.textContent = status.bankPayoutsReady
-        ? 'Stripe patvirtino banko sąskaitos parengtį išmokoms.'
-        : 'Banko sąskaitos parengtis dar nepatvirtinta. Užbaik registraciją Stripe.';
+      messageIndex = status.bankPayoutsReady ? 5 : 6;
+      localizeBankOnboarding();
     } catch {
-      message.textContent = 'Nepavyko patikrinti Stripe būsenos. Pabandyk vėliau.';
+      messageIndex = 7;
+      localizeBankOnboarding();
     } finally { refresh.disabled = false; }
   });
 }
