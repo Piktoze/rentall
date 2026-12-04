@@ -2185,7 +2185,7 @@ body:not(.supplier-drawer-open) {overscroll-behavior-y:auto;}
 
 .rio-account-identity {display:inline-flex;align-items:center;text-align:left;gap:8px;max-width:min(36vw,260px)}
 .rio-account-identity>span:last-child {min-width:0}
-.rio-account-identity>span:last-child>span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+.rio-account-identity>span:last-child>span {display:block;overflow-wrap:anywhere;white-space:normal;line-height:1.2}
 .rio-account-identity>span:last-child>span:not(:first-child) {font-size:.72rem}
 .rio-account-avatar {display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:#dbf2ff;color:#113e65;font-size:.8rem}
 #supplierDrawerTitle .rio-account-identity {max-width:100%}

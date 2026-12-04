@@ -29,7 +29,7 @@
   }
   function localizeDrawer(){
     const drawer=$('supplierActionDrawer'); if(!drawer)return;
-    drawer.querySelector('#supplierDrawerTitle').textContent=t('drawer');
+    if(!$('supplierAuthBtn')?.dataset.v179Account)drawer.querySelector('#supplierDrawerTitle').textContent=t('drawer');
     drawer.querySelector('[data-supplier-action="add"]').textContent=t('add');
     ['listings','orders','calendar','messages','earnings','payouts','profile','help'].forEach(key=>{const el=drawer.querySelector(`[data-supplier-action="${key}"] span`);if(el)el.textContent=t(key);});
     drawer.querySelector('[data-supplier-action="logout"]').textContent=t('logout');
@@ -97,7 +97,7 @@
   function interceptAccountButton(){
     const btn=$('supplierAuthBtn');if(!btn||btn.dataset.v178Bound)return;btn.dataset.v178Bound='1';
     btn.addEventListener('click',e=>{
-      if(!isSupplier())return;
+      if(!isSupplier()||btn.dataset.v179Account)return;
       e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();openDrawer();
     },true);
   }
@@ -164,7 +164,7 @@
       auth.title=t('menu');
       auth.classList.add('supplier-account-trigger');
       const accountLabel=t('drawer');
-      if(auth.textContent!==accountLabel)auth.textContent=accountLabel;
+      if(!auth.dataset.v179Account&&auth.textContent!==accountLabel)auth.textContent=accountLabel;
     }else if(auth){
       auth.classList.remove('supplier-account-trigger');
       auth.removeAttribute('aria-haspopup');

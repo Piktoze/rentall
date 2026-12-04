@@ -1,7 +1,6 @@
 // RentInOrbit V179 — reliable modal portals, universal account mode and simplified supplier actions.
 (function supplierUxV179(){
   const $=id=>document.getElementById(id);
-  const safeJson=value=>{try{return JSON.parse(value||'null')}catch{return null}};
   const lang=()=>window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt';
   const copy={
     lt:{rentalMenu:'Mano nuomos',supplierOrders:'Gauti užsakymai',account:'Paskyros meniu',startSupplying:'Pradėti nuomoti',upgradeOk:'Tiekėjo funkcijos įjungtos tai pačiai paskyrai.',myBookings:'Mano užsakymai',noListings:'Kalendorius atsiras, kai įkelsi pirmą skelbimą.',addFirst:'+ Įkelti pirmą skelbimą',messages:'Žinutės',help:'Pagalba ir DUK',logout:'Atsijungti',close:'Uždaryti',calendar:'Kalendorius',item:'Skelbimas',from:'Nuo',to:'Iki',refresh:'Atnaujinti'},
@@ -11,7 +10,7 @@
     ru:{rentalMenu:'Моя аренда',supplierOrders:'Полученные заказы',account:'Меню аккаунта',startSupplying:'Начать сдавать',upgradeOk:'Функции поставщика включены в этом же аккаунте.',myBookings:'Мои бронирования',noListings:'Календарь появится после публикации первого объявления.',addFirst:'+ Добавить первое объявление',messages:'Сообщения',help:'Помощь и вопросы',logout:'Выйти',close:'Закрыть',calendar:'Календарь',item:'Объявление',from:'С',to:'По',refresh:'Обновить'}
   };
   const t=k=>(copy[lang()]||copy.lt)[k]||k;
-  const user=()=>safeJson(localStorage.getItem('rentinorbit_server_user'));
+  const user=()=>typeof currentServerUser==='undefined'?null:currentServerUser;
   const isLogged=()=>!!user();
   const isSupplier=()=>['supplier','admin'].includes(user()?.role);
 
@@ -109,9 +108,7 @@
   function configureAccountDrawer(){
     const drawer=$('supplierActionDrawer');if(!drawer)return;
     const u=user();if(!u)return;
-    const title=drawer.querySelector('#supplierDrawerTitle');
     // All signed-in accounts can be renters, including accounts that also list items.
-    if(title)title.textContent=t('account');
     const nav=drawer.querySelector('.supplier-drawer-nav');
     let renterLink=drawer.querySelector('[data-supplier-action="my-rentals"]');
     if(!renterLink&&nav){
@@ -138,11 +135,12 @@
     }
   }
   function updateAccountIdentity(){
-    const account=typeof currentServerUser==='undefined'?null:currentServerUser;
+    const account=user();
     const nav=$('supplierAuthBtn'),drawer=$('supplierDrawerTitle');
     if(!account){
       nav?.querySelector('.rio-account-identity')?.remove();
-      if(drawer)drawer.textContent=t('account');
+      if(drawer&&drawer.textContent!==t('account'))drawer.textContent=t('account');
+      closeExistingDrawer();
       return;
     }
     const roles={
@@ -153,19 +151,23 @@
       ru:['Администратор','Арендодатель и арендатор','Арендатор']
     };
     const role=(roles[lang()]||roles.en)[account.role==='admin'?0:account.role==='supplier'?1:2];
-    const name=account.displayName||account.businessName||account.email;
+    const name=account.displayName?.trim()||account.businessName?.trim()||account.email;
+    const values=[name,account.email,role];
     for(const host of [nav,drawer]){
       if(!host)continue;
+      const existing=host.querySelector('.rio-account-identity > span:last-child');
+      if(existing?.children.length===values.length&&values.every((value,index)=>existing.children[index].textContent===value))continue;
       const identity=document.createElement('span'),avatar=document.createElement('span'),lines=document.createElement('span');
       identity.className='rio-account-identity';identity.setAttribute('data-i18n-skip','');
       avatar.className='rio-account-avatar';avatar.textContent=name.trim().split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase();
-      for(const value of [name,account.email,role]){
+      avatar.setAttribute('aria-hidden','true');
+      for(const value of values){
         const line=document.createElement('span');line.textContent=value;lines.append(line);
       }
       identity.append(avatar,lines);host.replaceChildren(identity);
     }
   }
-  document.addEventListener('rentinorbit:auth-ui-updated',()=>queueMicrotask(updateAccountIdentity));
+  document.addEventListener('rentinorbit:auth-ui-updated',()=>queueMicrotask(sync));
   document.addEventListener('rentinorbit:language-changed',()=>setTimeout(updateAccountIdentity,0));
 
   function openExistingDrawer(){
@@ -177,6 +179,7 @@
 
   function bindAccountForAnyMember(){
     const btn=$('supplierAuthBtn');if(!btn||btn.dataset.v179Account)return;btn.dataset.v179Account='1';
+    new MutationObserver(updateAccountIdentity).observe(btn,{childList:true,subtree:true,characterData:true});
     btn.addEventListener('click',e=>{
       if(!isLogged())return;
       e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();openExistingDrawer();
@@ -227,7 +230,7 @@
     const refresh=$('refreshSupplierAvailabilityBtn');if(refresh)refresh.textContent=t('refresh');
   }
 
-  function sync(){portalizeModals();bindAccountForAnyMember();interceptDrawerActions();interceptPartnerUpgrade();localizeCalendar();configureAccountDrawer();}
+  function sync(){portalizeModals();bindAccountForAnyMember();interceptDrawerActions();interceptPartnerUpgrade();localizeCalendar();configureAccountDrawer();updateAccountIdentity();}
   document.addEventListener('rentinorbit:language-changed',()=>setTimeout(sync,0));
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{sync();strengthenModalExit();},{once:true});else{sync();strengthenModalExit();}
 })();
