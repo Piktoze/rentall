@@ -144,6 +144,11 @@ jobs:
         # The workflow still fails overall when any critical step fails.
         if: ${{ success() || failure() }}
         run: npx playwright test e2e/isolated-ci.spec.js e2e/customer-journey.spec.js e2e/privacy-requests-v261.spec.js e2e/two-account-handover.spec.js --config=e2e/playwright.config.js
+      - name: Verify P2 wallet, guidance and permissions without provider access
+        if: ${{ success() || failure() }}
+        run: |
+          node --test test-card-wallet.test.mjs p2-payout-guidance.test.mjs p2-booking-guidance.test.mjs
+          npx playwright test e2e/p2-self-service.spec.js --config=e2e/playwright.config.js --retries=0
       - name: Verify self-service UX in all five languages and two widths
         if: ${{ success() || failure() }}
         run: npx playwright test e2e/self-service-ux.spec.js --config=e2e/playwright.config.js --retries=0

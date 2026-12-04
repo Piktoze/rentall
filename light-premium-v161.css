@@ -1050,3 +1050,8 @@ body.supplier-v178-feature-mode #supplierFeatureTitle:not([hidden]){display:flex
 #checkoutResumeSignIn, #bookingForm .step-actions button, .supplier-drawer-nav button, .v120-mobile-nav button { min-height:44px; }
 #loginMsg:not(:empty), #registerMsg:not(:empty) { display:block; color:#a21d28; }
 #authModal :focus-visible, #checkoutModal :focus-visible, #supplierActionDrawer :focus-visible, #personalSettingsDialog :focus-visible { outline:2px solid #175bad; outline-offset:3px; }
+.rio-p2-card-panel { padding: .8rem 0; border-top: 1px solid #d5e0f1; }
+.rio-p2-card-panel ul { list-style: none; padding: 0; }
+.rio-p2-card-panel li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; margin-block: .4rem; }
+.rio-p2-card-panel button { min-height: 44px; margin-block: .3rem; }
+.rio-p2-card-panel [role="status"]:empty { display: none; }

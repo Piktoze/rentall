@@ -320,6 +320,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   }fail('SCT_PROVIDER_LIST_LIMIT');
  }
  function savePayment(id,pi){
+  const walletTest=!live&&env.RENTINORBIT_CARD_WALLET_TEST_ENABLED==='true';
+  const recordedCustomer=walletTest?(JSON.parse(command(id,'payment')?.payload_json||'{}').customer||null):null;
+  if(walletTest&&(typeof pi.customer==='string'?pi.customer:pi.customer?.id||null)!==recordedCustomer)
+   fail('SCT_TEST_CARD_CUSTOMER_MISMATCH');
   const wanted=snapshot(id),proof=verifyCommercialPaymentIntent(wanted,pi,live);
   if(proof.blocked)fail(proof.blocked);
   if(!['requires_payment_method','requires_confirmation','requires_action','processing','succeeded'].includes(pi.status))fail('SCT_PAYMENT_STATE_INVALID');
@@ -337,9 +341,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    clientSecret:pi.client_secret,amount:wanted.amountCents/100,platformFee:wanted.feeCents/100,
    supplierShareBeforeStripeFees:(wanted.amountCents-wanted.feeCents)/100,
    supplierAmount:(wanted.amountCents-wanted.feeCents)/100,
+   ...(recordedCustomer?{sandboxPaymentCustomer:recordedCustomer}:{}),
    stripeFeePayer:enrollment(id).fee_payer,status:pi.status};
  }
- async function createPayment(id){
+ async function createPayment(id,{sandboxPaymentCustomer}={}){
   validateLocal(id,'payment');const b=binding(id);
   if(depositEnabled&&Number(row(id).security_deposit_amount)>0){
    const deposit=await authorizeDeposit(id);
@@ -353,8 +358,11 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const recipientRow=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
   if(!recipientRow)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,recipientRow.entity_type);
   const plan=planCommercialPaymentIntent(snapshot(id),live);if(plan.blocked)fail(plan.blocked);
-  const key=claim(id,'payment',plan.paymentIntent);
-  const pi=await stripe.paymentIntents.create(plan.paymentIntent,{idempotencyKey:key});
+  const includeCustomer=!live&&env.RENTINORBIT_CARD_WALLET_TEST_ENABLED==='true'&&
+   /^cus_[A-Za-z0-9]+$/.test(sandboxPaymentCustomer||'');
+  const payload=includeCustomer?{...plan.paymentIntent,customer:sandboxPaymentCustomer}:plan.paymentIntent;
+  const key=claim(id,'payment',payload);
+  const pi=await stripe.paymentIntents.create(payload,{idempotencyKey:key});
   return savePayment(id,await stripe.paymentIntents.retrieve(pi.id));
  }
  async function proof(id,expectedRefund){const p=await reconcileCommercialPayment({stripe,stripeMode:mode,binding:binding(id),expectedRefund,allowSandbox:!live});

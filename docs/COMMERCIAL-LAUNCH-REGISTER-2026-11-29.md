@@ -362,3 +362,17 @@ Privatus pirmojo nuomotojo kvietimas gali būti parengtas gavus jo adresą, suti
 - **Ribos.** Nekeisti Stripe raktai, LIVE vartai, skaičiavimas, 15/85 paskirstymas ir mokėjimo mechanizmai. Stripe Sandbox finansinės operacijos, Resend laiškai ir LIVE bandymai nekartoti. Aukščiau nurodytas LIVE v2 leidimų blokatorius tebegalioja. Pilno `npm run check` stabdanti senoji `supplier-reliability-v182.test.js` prielaida apie momentinį Stripe patvirtinimą nepraeina ir ankstesniame `8eaa688`.
 - **Izoliuotos Chromium patikros: 14/14 PASS.** JavaScript sintaksė, nuomotojo paskyros sutikimo, pagalbos centro ir komercinio atšaukimo paskirstymo patikros taip pat sėkmingos.
 - **Viešo skelbimų režimo pagalba.** Penkių kalbų katalogo DUK atskirti nuo komercinio režimo. Aiškiai nurodoma, kad rezervacijos ir mokėjimai šiame režime išjungti; teisiniai dokumentai ir serverio vartai nekeisti.
+
+### 2026-12-04 – P2 savitarna, nepakeičiant P0 ir P1
+
+| Sritis | P2 rezultatas |
+| --- | --- |
+| Vienkartinis mokėjimas | Pasilieka esamoje Stripe formoje, kai mokėjimas leidžiamas. Parodoma, kaip mokėti kortelės neišsaugant. Užstatas rodomas kaip atskira autorizacija; jam išsaugotų kortelių parinkiklis netaikomas. |
+| Kortelių išsaugojimas ir pašalinimas | Atskira TEST savitarna: Stripe SetupIntent su aiškiu sutikimu ir tik mokėjimams prisijungus; rodomi kortelės tipas, paskutiniai keturi skaitmenys ir galiojimas. Pilni kortelės duomenys, CVC ir paslaptys nepatenka į RentInOrbit saugyklas. Pašalinimas tik paskyros savininkui; kol vyksta mokėjimas, kortelė neatjungiama. |
+| Išsaugotos kortelės pasirinkimas | Tik naujai, su tuo pačiu nuomininko TEST Stripe Customer susietai platformos PaymentIntent užklausai; rodomos tik naudotojo sutikimu išsaugotos kortelės. Senų mokėjimo objektų neperriša. Trūkstant Customer Session teisių, vienkartinio mokėjimo kelias neišjungiamas. |
+| Banko sąskaita ir išmokėjimas | Banko duomenims nenaudojama vietinė forma. Palaikomas Stripe Express TEST savitarnos kelias per Accounts v2 Dashboard nuorodą, tik patikrinus paskyrą ir savininką. Dažnis rodomas tik iš Stripe grįžus patvirtintam grafikui. Pervedimas į Stripe balansą, banko išmokos būsena ir realus lėšų gavimas nėra tas pats. |
+| Pajamos, istorija ir dokumentai | Iš pajamų skilties lengviau rasti išmokas ir komisinio dokumentų archyvą. Jau išrašytų dokumentų peržiūra ir paieška nekeičia. Istorijai rodomi tik turimi patikrinti įrašai, o išsamiai istorijai naudojamas Stripe, kai saugus kelias pasiekiamas. |
+| Kitas veiksmas ir klaidos | Penkiomis kalbomis aiškinama, kada laukti, atidaryti mokėjimą, patvirtinti sutartį, perduoti ar grąžinti daiktą ir kur tikrinti užstato ar išmokos būseną. Klaidos rodomos suprantamai pagal tipą; nežinant baigties siūloma pirmiau patikrinti būseną, o ne kartoti mokėjimą. |
+
+- Atskiras kortelių kelias įjungiamas tik lokaliame, izoliuotame komerciniame Sandbox su TEST raktais ir be bendros ar Railway prijungtos saugyklos. Viešame staging kataloge jis aiškiai neprieinamas, o rezervacijų ir mokėjimų vartai nepakeisti.
+- P0 ir P1 išlaikyti. LIVE Stripe raktai, leidimai, 15/85 SCT modelis, užstatų ir išmokų taisyklės nepakeistos; realių registracijų, užsakymų ar mokėjimų neatlikta. Stripe TEST teisių patikra skirta tik naujoms P2 funkcijoms, ne ankstesniems scenarijams.

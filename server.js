@@ -4,6 +4,7 @@ import {prepareInitialCommissionSeries} from './modules/initial-commission-serie
 import {installPricingAdmin} from './modules/pricing-admin.js';
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
+import {createTestCardWallet,installTestCardWalletRoutes} from './modules/test-card-wallet.js';
 import {publicConnectPilotConfig,publicConnectPilotAllows,publicConnectPilotRoute} from './modules/public-connect-pilot.js';
 import {bootstrapListingIntakeAdmin} from './modules/listing-intake-admin.js';
 import {listingIntakeAccess,listingIntakeSupplierEmailAllowed,listingIntakeSessionAllowed} from './modules/listing-intake-access.js';
@@ -453,6 +454,9 @@ const commercialRuntime=commercialSandbox
  ? await createCommercialSctRuntime({db,stripe:createCommercialStripeClient(stripeKey),env:process.env,...commercialNotifications}):null;
 const sctRuntime=commercialRuntime||(!listingIntakeOnly&&!onboardingOnlyRequested()&&process.env.RENTINORBIT_SCT_TEST_RUNTIME==='true'
  ? (process.env.PRIVATE_TEST_STORAGE_MODE==='persistent'?createPersistentSctTestRuntime:createSctTestRuntime)({db,stripe:createIsolatedStripeTestClient(stripeKey),env:process.env}):null);
+const testCardWallet=commercialSandbox&&process.env.RENTINORBIT_CARD_WALLET_TEST_ENABLED==='true'
+ ? createTestCardWallet({db,env:process.env,commercialSandbox,runtimeMode:commercialRuntime?.mode,
+    stripe:createIsolatedStripeTestClient(stripeKey)}) : null;
 const onboardingOnlyEnabled=process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true';
 if(onboardingOnlyEnabled&&(commercialRuntime||privateTestRequested()))throw Error('CONNECT_ONBOARDING_ONLY_REQUIRES_SEPARATE_STORE');
 let sctOnboardingPromise=null;
@@ -2023,9 +2027,13 @@ app.get('/api/admin/diagnostics', requireRole('admin'), (req,res)=>{
   res.status(platformDiagnostics().ok?200:503).json(platformDiagnostics());
 });
 
+installTestCardWalletRoutes(app,{wallet:testCardWallet,requireRole,
+  limit:simpleRateLimit({windowMs:60000,max:18,keyPrefix:'test-card-wallet'})});
+
 app.get('/api/config', (req,res)=>{
   res.set('Cache-Control','private, no-store');
   res.json({
+    testCardWalletEnabled:Boolean(testCardWallet),
     publicConnectPilot:publicConnectPilotAllows(publicConnectPilot,publicConnectPilot?sessionUser(req):null),
     catalogOnly,
     listingIntakeOnly,
@@ -3168,7 +3176,20 @@ app.post('/api/payments/create-intent', simpleRateLimit({windowMs:60000,max:20,k
     const accountOwner=!!(paymentUser?.email&&String(paymentUser.email).toLowerCase()===String(booking.customerEmail||'').toLowerCase());
     const guestOwner=!paymentUser&&!!verifyBookingPaymentToken(bookingId,paymentToken);
     if(!accountOwner&&!guestOwner) return res.status(403).json({error:'Booking access denied'}); /* STAGING_PAYMENT_OWNER_ACCESS_V2 */
-    if(sctRuntime?.owned(bookingId))return res.json(await sctRuntime.createPayment(bookingId));
+    if(sctRuntime?.owned(bookingId)){
+      // Only established TEST wallet owners can bind the optional Customer.
+      // Guests, prior unbound intents, deposits and all LIVE paths remain unchanged.
+      const wallet=testCardWallet&&accountOwner&&['customer','supplier'].includes(paymentUser.role)?testCardWallet:null;
+      const customer=wallet?.knownCustomer(paymentUser);
+      const {sandboxPaymentCustomer,...intent}=await sctRuntime.createPayment(bookingId,customer?{sandboxPaymentCustomer:customer}:undefined);
+      if(wallet&&customer&&customer===sandboxPaymentCustomer&&intent.paymentStage!=='deposit'&&['requires_payment_method','requires_confirmation'].includes(intent.status)){
+        try{intent.customerSessionClientSecret=await wallet.paymentSession(paymentUser,customer);}catch{
+          // Stripe may deny restricted-key Customer Session calls. Keep one-off payment available.
+          intent.savedCardsUnavailable=true;
+        }
+      }
+      return res.json(intent);
+    }
     const sctGuard=assessLegacyDirectChargeOperation(db,bookingId);
     if(sctGuard.blocked)return res.status(409).json({code:sctGuard.blocked,error:'SCT booking requires separate payment flow'});
     if(hasStripeRentalDisputeHold(db,bookingId))

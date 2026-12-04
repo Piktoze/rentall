@@ -51,8 +51,12 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
   const checked=inspectIsolatedSctRecipientAccount(a,{expectedAccountId:r.account_id,expectedCountry:'LT',expectedEntityType:r.entity_type});
   const requirements=Array.isArray(a.requirements?.entries)?a.requirements.entries:Array.isArray(a.requirements?.currently_due)?a.requirements.currently_due:[];
   if(!checked.blocked){connect(user,r);await runtime.registerRecipient(user.email,r.account_id,r.entity_type);}
-  const paid=db.prepare("SELECT 1 FROM sqlite_master WHERE name='connect_bank_payouts'").get()?db.prepare("SELECT payout_id,amount,currency,status FROM connect_bank_payouts WHERE account_id=? ORDER BY checked_at DESC LIMIT 1").get(r.account_id):null;
+  const hasPayoutRecords=!!db.prepare("SELECT 1 FROM sqlite_master WHERE name='connect_bank_payouts'").get();
+  const paid=hasPayoutRecords?db.prepare("SELECT payout_id,amount,currency,status FROM connect_bank_payouts WHERE account_id=? ORDER BY checked_at DESC LIMIT 1").get(r.account_id):null;
+  // Read only previously reconciled TEST events, not unverified webhook payloads.
+  const testHistory=!live&&hasPayoutRecords?db.prepare("SELECT amount,currency,status,checked_at AS checkedAt FROM connect_bank_payouts WHERE account_id=? ORDER BY checked_at DESC,payout_id DESC LIMIT 12").all(r.account_id):[];
   return {state:checked.blocked?'needs_information':'active',accountId:r.account_id,connectApi,
+   ...(!live?{testExpressDashboardEligible:!checked.blocked,testPayoutHistory:testHistory}:{}),
    recipientTransfersReady:!checked.blocked,detailsSubmitted:!checked.blocked,payoutsEnabled:false,bankPayoutsReady:false,
    ...(env.CONNECT_BANK_READBACK_ENABLED==='true'?await inspectBankPayoutReadiness(stripe,r.account_id,live):{bankPayoutReadiness:'not_checked',bankPayoutExecuted:false}),
    bankPayoutExecuted:paid?.status==='paid',bankReceiptConfirmed:false,lastBankPayout:paid||null,
@@ -102,7 +106,20 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
  async function session(user){const r=await account(user),s=await stripe.accountSessions.create({account:r.account_id,components:{account_onboarding:{enabled:true},notification_banner:{enabled:true}}});
   if(s.account!==r.account_id||typeof s.client_secret!=='string'||!s.client_secret.startsWith('acs_'))fail('SCT_ONBOARDING_SESSION_INVALID');
   return {accountId:r.account_id,clientSecret:s.client_secret,mode:'embedded',connectApi};}
- async function dashboard(user){const r=await account(user),link=await stripe.accounts.createLoginLink(r.account_id),url=new URL(link.url);
+ async function dashboard(user){
+  const r=await account(user);
+  if(!live){
+   // Accounts v2 accounts use a v2 Dashboard Account Link, not a v1 Login Link.
+   const a=verify(await stripe.v2.core.accounts.retrieve(r.account_id,{include}),r);
+   if(inspectIsolatedSctRecipientAccount(a,{expectedAccountId:r.account_id,expectedCountry:'LT',expectedEntityType:r.entity_type}).blocked)fail('SCT_ONBOARDING_TEST_DASHBOARD_NOT_READY');
+   const link=await stripe.v2.core.accountLinks.create({account:r.account_id,use_case:{type:'account_dashboard',
+    account_dashboard:{refresh_url:origin+'/?view=supplier-payouts&stripe_dashboard=refresh'}}},{apiVersion:'2026-11-18.endive'});
+   const url=new URL(link.url);
+   if(link.livemode!==false||link.account!==r.account_id||link.use_case?.type!=='account_dashboard'||url.protocol!=='https:'||
+    !['accounts.stripe.com','connect.stripe.com','dashboard.stripe.com'].includes(url.hostname)||url.port||url.username||url.password)fail('SCT_ONBOARDING_UNTRUSTED_LINK');
+   return {url:url.toString(),mode:'test',accountId:r.account_id};
+  }
+  const link=await stripe.accounts.createLoginLink(r.account_id),url=new URL(link.url);
   if(url.protocol!=='https:'||!['connect.stripe.com','dashboard.stripe.com'].includes(url.hostname)||url.username||url.password)fail('SCT_ONBOARDING_UNTRUSTED_LINK');return {url:url.toString()};}
  return {create,status,hostedLink,session,dashboard};
 }

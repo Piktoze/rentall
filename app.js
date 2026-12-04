@@ -862,6 +862,7 @@ function applyStripeLiveStatus(st){
     :retry?(state==='retry_after_permission'?permissionNote:retryNote)
     :fullyReady?copy[10]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
       ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}` : copy[8]) : unknown);
+  window.rioP2Payout?.render(st,stripeStatusOwner());
 }
 document.addEventListener('rentinorbit:auth-ui-updated',()=>{
   const owner=stripeStatusOwner();
@@ -4631,6 +4632,16 @@ let activePaymentToken=null;
 let activePaymentBookingId=null;
 let activePaymentPreauthorization=false;
 let activePaymentStage=null;
+let p2PaymentMount=null;
+let p2PaymentGeneration=0;
+let p2PaymentOwner=null;
+document.addEventListener('rentinorbit:auth-ui-updated',()=>{
+  if(p2PaymentOwner===null||p2PaymentOwner===checkoutOwner())return;
+  p2PaymentGeneration++;p2PaymentMount?.destroy();p2PaymentMount=null;
+  stripeClient=null;stripeElements=null;activePaymentToken=null;activePaymentBookingId=null;
+  const panel=document.getElementById('securePaymentPanel');
+  if(panel){panel.hidden=true;panel.setAttribute('aria-hidden','true');}
+});
 const sctDepositCopy={
   lt:['Užstato rezervavimas kortelėje','Pirmiausia patvirtinkite užstato rezervavimą. Nuomą apmokėsite atskirai.','Rezervuoti užstatą'],
   en:['Card deposit hold','Authorize the deposit first. You will pay for the rental separately.','Authorize deposit'],
@@ -4689,6 +4700,13 @@ function loadStripeJs(){
 }
 
 async function prepareStripePayment(bookingId,paymentToken){
+  const generation=++p2PaymentGeneration;
+  p2PaymentOwner=checkoutOwner();
+  const current=()=>generation===p2PaymentGeneration&&p2PaymentOwner===checkoutOwner();
+  p2PaymentMount?.destroy();p2PaymentMount=null;
+  stripeClient=null;stripeElements=null;
+  window.rioP2Cards?.checkout({hide:true});
+
   const panel=document.getElementById('securePaymentPanel');
   const message=document.getElementById('securePaymentMessage');
   const state=document.getElementById('stripePaymentState');
@@ -4701,6 +4719,7 @@ async function prepareStripePayment(bookingId,paymentToken){
   try{
     const truthUrl='/api/customer/bookings/'+encodeURIComponent(bookingId)+(paymentToken?('?accessToken='+encodeURIComponent(paymentToken)):'');
     const truth=await apiJson(truthUrl,{cache:'no-store'});
+    if(!current())return;
     const truthBooking=truth?.booking||truth||{};
     const truthStatus=String(truthBooking?.status||'').toLowerCase();
     const truthPayment=String(truthBooking?.paymentStatus||truthBooking?.payment_status||'').toLowerCase();
@@ -4725,11 +4744,13 @@ async function prepareStripePayment(bookingId,paymentToken){
 
   try{
     const config=await apiJson('/api/config');
+    if(!current())return;
     const intent=await apiJson('/api/payments/create-intent',{
       method:'POST',
       body:JSON.stringify({bookingId,paymentToken})
     });
 
+    if(!current())return;
     activePaymentPreauthorization=!!intent.preauthorization;
     activePaymentStage=intent.paymentStage||null;
     if(intent.demo || config.demoPaymentsEnabled){
@@ -4781,6 +4802,7 @@ async function prepareStripePayment(bookingId,paymentToken){
       return;
     }
     await loadStripeJs();
+    if(!current())return;
     if(intent.paymentFlow==='separate_charges_and_transfers'){
       if(intent.stripeAccountId)throw new Error('Platform payment must not use a connected account context');
       stripeClient=Stripe(config.stripePublishableKey);
@@ -4788,12 +4810,18 @@ async function prepareStripePayment(bookingId,paymentToken){
       if(!intent.stripeAccountId) throw new Error('Supplier Stripe account context is missing');
       stripeClient=Stripe(config.stripePublishableKey,{stripeAccount:intent.stripeAccountId});
     }
-    stripeElements=stripeClient.elements({clientSecret:intent.clientSecret});
+    const useSavedCards=config.testCardWalletEnabled===true&&String(config.stripePublishableKey).startsWith('pk_test_')&&
+      intent.paymentFlow==='separate_charges_and_transfers'&&activePaymentStage!=='deposit'&&intent.customerSessionClientSecret;
+    stripeElements=stripeClient.elements(useSavedCards
+      ?{clientSecret:intent.clientSecret,customerSessionClientSecret:intent.customerSessionClientSecret}
+      :{clientSecret:intent.clientSecret});
 
     const container=document.getElementById('stripePaymentElement');
     container.innerHTML='';
     const paymentElement=stripeElements.create('payment');
     paymentElement.mount('#stripePaymentElement');
+    p2PaymentMount=paymentElement;
+    window.rioP2Cards?.checkout({deposit:activePaymentStage==='deposit',unavailable:intent.savedCardsUnavailable===true});
 
     const depositCopy=sctDepositCopy[document.documentElement.lang]||sctDepositCopy.en;
     breakdown.innerHTML=activePaymentStage==='deposit'?`<div><span>${depositCopy[0]}</span><b>${money(intent.amount)}</b></div>`:`
@@ -4810,9 +4838,10 @@ async function prepareStripePayment(bookingId,paymentToken){
     paymentButton.disabled=false;
     paymentButton.textContent=activePaymentStage==='deposit'?depositCopy[2]:intent.preauthorization?'Rezervuoti nuomos sumą kortelėje':'Apmokėti nuomą';
   }catch(err){
+    if(!current())return;
     panel.hidden=false;
-    message.textContent='Booking created, but payment could not be initialized.';
-    state.textContent=err.message;
+    message.textContent=window.rioSelfServiceText('paymentUnavailable');
+    state.textContent=window.rioP2PaymentText?.error(err,activePaymentStage,'initialize')||window.rioSelfServiceText('paymentUnavailable');
     document.getElementById('confirmStripePaymentBtn').hidden=true;
   }
 }
@@ -4869,6 +4898,7 @@ document.getElementById('confirmStripePaymentBtn')?.addEventListener('click',asy
   const btn=document.getElementById('confirmStripePaymentBtn');
   const state=document.getElementById('stripePaymentState');
   btn.disabled=true;
+  const generation=p2PaymentGeneration;
   state.textContent=activePaymentPreauthorization?'Rezervuojama suma kortelėje…':'Vykdomas mokėjimas…';
 
   try{
@@ -4877,8 +4907,9 @@ document.getElementById('confirmStripePaymentBtn')?.addEventListener('click',asy
       confirmParams:{return_url:window.location.href},
       redirect:'if_required'
     });
+    if(generation!==p2PaymentGeneration)return;
     if(error){
-      state.textContent=error.message||'Mokėjimo patvirtinti nepavyko.';
+      state.textContent=window.rioP2PaymentText?.error(error,activePaymentStage,'confirm')||window.rioSelfServiceText('paymentUnavailable');
       btn.disabled=false;
     }else if(activePaymentStage==='deposit'&&paymentIntent?.status==='requires_capture'){
       btn.hidden=true;
@@ -4891,12 +4922,13 @@ document.getElementById('confirmStripePaymentBtn')?.addEventListener('click',asy
       btn.hidden=true;
       await refreshRenterBookingAfterPayment(activePaymentBookingId,activePaymentToken);
     }else{
-      state.textContent='Mokėjimo patvirtinimas apdorojamas. Patikrinkite rezervacijos būseną.';
-      btn.disabled=false;
+      state.textContent=uiText('Payment is processing. Do not pay again.');
+      btn.disabled=true;
     }
   }catch(err){
-    state.textContent=err?.message||'Mokėjimo patvirtinti nepavyko.';
-    btn.disabled=false;
+    if(generation!==p2PaymentGeneration)return;
+    state.textContent=window.rioP2PaymentText?.error(err,activePaymentStage,'confirm')||window.rioSelfServiceText('paymentUnavailable');
+    btn.disabled=true;
   }
 });
 
