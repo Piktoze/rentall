@@ -857,7 +857,7 @@ function applyStripeLiveStatus(st){
   const connectButton=document.getElementById('connectStripeBtn');
   connectButton.textContent=window.rioSelfServiceText(hasAccount?'continueSetup':'activate');
   connectButton.hidden=fullyReady||st?.demo===true;
-  connectButton.disabled=!st||reviewRequired||state==='retry_after_permission'||state==='unavailable';
+  connectButton.disabled=legacyMigration||state==='reconciliation_required'||state==='restricted'||state==='retry_after_permission'||state==='unavailable'||!st;
   setText('stripeLiveMessage',!st?'':testMode?window.rioSelfServiceText('testMode'):legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?copy[9]:state==='not_created'?copy[7]
     :retry?(state==='retry_after_permission'?permissionNote:retryNote)
     :fullyReady?copy[10]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
@@ -2041,7 +2041,6 @@ fillCheckout = function(listingOverride){
   const trip=getTripContext();
   if(trip){
     if(document.getElementById('deliveryArea')) document.getElementById('deliveryArea').value=trip.city||'';
-    if(document.getElementById('hotelName')) document.getElementById('hotelName').value=trip.accommodation||'';
     if(document.getElementById('rentalStart')) document.getElementById('rentalStart').value=trip.from||'';
     if(document.getElementById('rentalEnd')) document.getElementById('rentalEnd').value=trip.to||'';
   }
@@ -4992,6 +4991,8 @@ function openAuthoritativeCheckout(listing=null,draft=null){
   activeCheckoutQuantity=draft?.quantity||checkoutQuantity();
   if(draft)cart=[{name:listing.title,price:0}];
   fillCheckout(listing);
+  // Hidden legacy compatibility inputs must not rehydrate hotel data.
+  if(document.getElementById('hotelName'))document.getElementById('hotelName').value='';
   if(draft){
     checkoutInput('rentalStart').value=draft.from;
     checkoutInput('rentalEnd').value=draft.to;
@@ -6928,7 +6929,7 @@ function renderSupplierFinanceV95(){
   set('v95FeeNote',authoritativeCount===rows.length && rows.length
     ?'Naujų SCT užsakymų Stripe, Connect ir banko išmokų kaštus dengia platforma; nuomotojo dalis nemažinama'
     :`${authoritativeCount}/${rows.length} from payment records · remaining rows forecast at ${(SUPPLIER_FEE_RATE_V95*100).toFixed(0)}%`);
-  set('v95LedgerSummary',String(rows.length)+' '+uiText('bookings'));
+  set('v95LedgerSummary',String(rows.length)+' '+uiText('Bookings'));
   body.innerHTML=rows.length?rows.slice().sort((x,y)=>String(y.booking.startDate||'').localeCompare(String(x.booking.startDate||''))).slice(0,8).map(r=>`<tr><td><b>${escapeHtml(r.booking.bookingId||'—')}</b><small>${escapeHtml(r.booking.title||'Rental item')}</small></td><td><span class="status ${escapeHtml(r.booking.status)}">${escapeHtml(r.booking.status)}</span></td><td>${escapeHtml(r.booking.startDate||'—')} → ${escapeHtml(r.booking.endDate||'—')}</td><td>${money(r.gross)}</td><td>${money(r.fee)}</td><td><b>${money(r.net)}</b><small>${escapeHtml(window.rioSelfServiceText(r.payoutStatus==='transferred'?'transferred':r.authoritative?'recordedSplit':'forecast'))}</small></td></tr>`).join(''):'<tr><td colspan="6">No earnings activity yet.</td></tr>';
 }
 document.getElementById('v95OpenPayouts')?.addEventListener('click',()=>document.getElementById('supplierPaymentsBtn')?.click());
