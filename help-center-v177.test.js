@@ -1,6 +1,6 @@
 import fs from 'fs';
 import assert from 'assert';
-import {HELP_CENTER_COPY} from './modules/help-center-content-v177.js';
+import {HELP_CENTER_COPY,PUBLIC_LISTING_HELP} from './modules/help-center-content-v177.js';
 
 const server=fs.readFileSync(new URL('./server.js',import.meta.url),'utf8');
 const css=fs.readFileSync(new URL('./light-premium-v161.css',import.meta.url),'utf8');
@@ -20,4 +20,11 @@ for(const retired of ['Pro — 39 € / mėn.','Premium — 99 € / mėn.','18 
 assert(content.includes('Kodėl verta bendrauti RentInOrbit žinutėse?'),'Renter safety FAQ missing');
 assert(content.includes('Kas gali nuomoti per RentInOrbit?'),'Supplier FAQ missing');
 assert(content.includes('Kaip veikia RentInOrbit?'),'Renter FAQ missing');
+const intakeDisabled={lt:'Rezervacijos ir mokėjimai dar neįjungti',en:'Bookings and payments are not enabled',es:'Las reservas y los pagos no están habilitados',de:'Buchungen und Zahlungen sind nicht aktiviert',ru:'Бронирование и платежи не включены'};
+for(const [lang,marker] of Object.entries(intakeDisabled)){
+  assert(PUBLIC_LISTING_HELP[lang][1].includes(marker),'Intake help must not advertise financial features: '+lang);
+  assert(PUBLIC_LISTING_HELP[lang].at(-1).includes('info@rentinorbit.com'));
+}
+const helpRoute=server.slice(server.indexOf("app.get('/help'"),server.indexOf("for(const [pathName,key]"));
+assert(helpRoute.includes('if(publicListingIntake)')&&helpRoute.includes('PUBLIC_LISTING_HELP[lang]'),'public listing help must use mode-safe localized copy');
 console.log('help-center-v177.test.js PASS');

@@ -184,7 +184,7 @@ import {
   ,REQUIRED_SCHEMA_VERSION
 } from './db.js';
 import {assertProductionConfig,productionConfigReport,productionStorageReport,runtimeConfig,stripeModeFor} from './config.js';
-import {HELP_CENTER_COPY,getPolicyPage} from './modules/help-center-content-v177.js';
+import {HELP_CENTER_COPY,PUBLIC_LISTING_HELP,getPolicyPage} from './modules/help-center-content-v177.js';
 import {fullPlatformPolicy} from './modules/full-platform-policy.js';
 import {supplierResponseSchedule,supplierTimezoneForListing} from './modules/supplier-response-clock-v187.js';
 import {resolveRentalStart} from './modules/cancellation-policy-v197.js';
@@ -1483,7 +1483,13 @@ function renderPolicyPage(lang,key){
 }
 
 app.get('/help',(req,res)=>{
-  if(catalogOnly||publicListingIntake){req.query.lang='lt';const page=catalogDocument('help');return res.type('html').send(pageShell({req,title:page.title+' | RentInOrbit',description:page.intro,body:renderPolicyPage('lt','help'),canonicalPath:'/help'}));}
+  if(publicListingIntake){
+    const lang=pageLanguage(req);
+    const [title,intro,find,findText,list,listText,support,supportText]=PUBLIC_LISTING_HELP[lang]||PUBLIC_LISTING_HELP.lt;
+    const body=`<article class="legal-page help-center"><h1>${escapeEmailHtml(title)}</h1><p class="legal-lead">${escapeEmailHtml(intro)}</p><section class="help-group" id="renters"><h2>${escapeEmailHtml(find)}</h2><p>${escapeEmailHtml(findText)}</p></section><section class="help-group" id="suppliers"><h2>${escapeEmailHtml(list)}</h2><p>${escapeEmailHtml(listText)}</p></section><section class="help-contact" id="safety"><h2>${escapeEmailHtml(support)}</h2><p>${escapeEmailHtml(supportText)}</p></section><p><a class="secondary" href="/">← RentInOrbit</a></p></article>`;
+    return res.type('html').send(pageShell({req,title:title+' | RentInOrbit',description:intro,body,canonicalPath:'/help'}));
+  }
+  if(catalogOnly){req.query.lang='lt';const page=catalogDocument('help');return res.type('html').send(pageShell({req,title:page.title+' | RentInOrbit',description:page.intro,body:renderPolicyPage('lt','help'),canonicalPath:'/help'}));}
   const lang=pageLanguage(req),c=HELP_CENTER_COPY[lang]||HELP_CENTER_COPY.en;
   res.type('html').send(pageShell({req,title:`${c.pageTitle} | RentInOrbit`,description:c.intro,body:renderHelpPage(lang),canonicalPath:'/help'}));
 });
