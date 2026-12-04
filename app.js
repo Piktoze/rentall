@@ -706,6 +706,7 @@ async function apiJson(url, options={}){
   if(!res.ok){
     const err=new Error(data.error||`Request failed: ${res.status}`);
     err.status=res.status;
+    err.code=data.code;
     err.retryable=!!data.retryable;
     err.retryAfterSeconds=Math.max(0,Number(res.headers.get('Retry-After')||0));
     throw err;
@@ -961,12 +962,21 @@ async function mountStripeEmbeddedOnboarding(accountId){
   onboardingHost.scrollIntoView({behavior:'smooth',block:'center'});
 }
 
+const stripeOnboardingCopy={
+  lt:['Ruošiama Stripe paskyra…','Atidaroma saugi Stripe forma…','Nepavyko atidaryti Stripe registracijos. Pabandykite dar kartą. Jei klaida pasikartos, susisiekite su RentInOrbit.','Ankstesnį Stripe prijungimą reikia patikrinti. Susisiekite su RentInOrbit, kad galėtumėte tęsti.',"Šiuo metu Stripe registracija nepasiekiama. Susisiekite su RentInOrbit."],
+  en:['Preparing your Stripe account…','Opening the secure Stripe form…','Stripe onboarding could not open. Try again. If the error persists, contact RentInOrbit.','Your previous Stripe setup needs review. Contact RentInOrbit to continue.',"Stripe onboarding is currently unavailable. Contact RentInOrbit."],
+  es:['Preparando tu cuenta de Stripe…','Abriendo el formulario seguro de Stripe…','No se pudo abrir el registro de Stripe. Inténtalo de nuevo. Si el error persiste, contacta con RentInOrbit.','Hay que revisar tu configuración anterior de Stripe. Contacta con RentInOrbit para continuar.',"El registro de Stripe no está disponible en este momento. Contacta con RentInOrbit."],
+  de:['Stripe-Konto wird vorbereitet…','Sicheres Stripe-Formular wird geöffnet…','Die Stripe-Registrierung konnte nicht geöffnet werden. Versuche es erneut. Wenn der Fehler erneut auftritt, kontaktiere RentInOrbit.','Deine bisherige Stripe-Einrichtung muss geprüft werden. Kontaktiere RentInOrbit, um fortzufahren.',"Die Stripe-Registrierung ist derzeit nicht verfügbar. Kontaktiere RentInOrbit."],
+  ru:['Подготавливаем аккаунт Stripe…','Открываем защищённую форму Stripe…','Не удалось открыть регистрацию Stripe. Попробуйте ещё раз. Если ошибка повторится, свяжитесь с RentInOrbit.','Предыдущее подключение Stripe требует проверки. Свяжитесь с RentInOrbit, чтобы продолжить.',"Регистрация Stripe сейчас недоступна. Свяжитесь с RentInOrbit."]
+};
+
 // Override old simulated connect button.
 document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
   e.preventDefault();
   e.stopImmediatePropagation();
   const msg=document.getElementById('stripeLiveMessage');
-  msg.textContent='Creating Stripe connected account…';
+  const copy=stripeOnboardingCopy[(document.documentElement.lang||'lt').slice(0,2)]||stripeOnboardingCopy.lt;
+  msg.textContent=copy[0];
   try{
     const status=await ensureStripeAccount();
     applyStripeLiveStatus(status);
@@ -974,12 +984,13 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
       msg.textContent='Demo Stripe account is active. No real onboarding is required in demo mode.';
       return;
     }
-    msg.textContent='Opening secure Stripe onboarding…';
+    msg.textContent=copy[1];
     const link=await apiJson('/api/stripe/connect/hosted-onboarding-link',{method:'POST',body:JSON.stringify({})});
     if(!link.url) throw new Error('Stripe onboarding link was not created');
     window.location.assign(link.url);
   }catch(err){
-    msg.textContent=`Could not start Stripe onboarding: ${err.message}`;
+    msg.textContent=err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED'?copy[4]
+      :/REVIEW|RECONCILIATION_REQUIRED|IMMUTABLE|CONFLICT/.test(err.code||'')?copy[3]:copy[2];
   }
 }, true);
 
