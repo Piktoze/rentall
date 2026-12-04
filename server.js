@@ -4,6 +4,7 @@ import {prepareInitialCommissionSeries} from './modules/initial-commission-serie
 import {installPricingAdmin} from './modules/pricing-admin.js';
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
+import {PUBLIC_CATALOG_FIXED_PATHS,catalogCanonicalPathIsSafe,publicCatalogIndexingEligible,publicCatalogHtmlIndexable} from './modules/public-catalog-indexing.js';
 import {createTestCardWallet,installTestCardWalletRoutes} from './modules/test-card-wallet.js';
 import {publicConnectPilotConfig,publicConnectPilotAllows,publicConnectPilotRoute} from './modules/public-connect-pilot.js';
 import {bootstrapListingIntakeAdmin} from './modules/listing-intake-admin.js';
@@ -288,6 +289,8 @@ app.disable('x-powered-by');
 // This branch-only guard does not change public production SEO.
 app.use((req,res,next)=>{
   if(process.env.RENTINORBIT_STAGING==='true'){
+    res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
+  }else if(process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE==='true'||privateTestRequested()){
     res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
   }
   next();
@@ -1335,8 +1338,19 @@ function publicOrigin(req){
   return `${proto}://${req.get('host')}`;
 }
 
+const canIndexPublicCatalog=req=>publicCatalogIndexingEligible(process.env,req.get('host'),{privateTest:privateTestRequested()});
+function markPublicCatalogHtml(req,res,canonicalPath){
+  // Call only after a public route has proved visibility (including moderation).
+  if(publicCatalogHtmlIndexable(process.env,req.get('host'),{
+      privateTest:privateTestRequested(),requestTarget:req.originalUrl,canonicalPath
+  }))res.removeHeader('X-Robots-Tag');
+}
+
 app.get('/robots.txt',(req,res)=>{
-  if(process.env.RENTINORBIT_STAGING==='true') return res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+  const catalogIndexing=canIndexPublicCatalog(req);
+  if((process.env.RENTINORBIT_STAGING==='true'||publicListingIntake||privateTestRequested())&&!catalogIndexing)
+    return res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+  if(catalogIndexing)res.removeHeader('X-Robots-Tag');
   const origin=publicOrigin(req);
   res.type('text/plain').send(
 `User-agent: *
@@ -1348,17 +1362,20 @@ Sitemap: ${origin}/sitemap.xml
 });
 
 app.get('/sitemap.xml',(req,res)=>{
-  if(process.env.RENTINORBIT_STAGING==='true') return res.status(404).type('text/plain').send('Not available in staging');
+  const catalogIndexing=canIndexPublicCatalog(req);
+  if((process.env.RENTINORBIT_STAGING==='true'||publicListingIntake||privateTestRequested())&&!catalogIndexing)
+    return res.status(404).type('text/plain').send('Not available in staging');
+  if(catalogIndexing)res.removeHeader('X-Robots-Tag');
   const origin=publicOrigin(req);
-  const updated=new Date().toISOString().slice(0,10);
-  const fixed=['/','/help','/terms','/privacy','/cookies','/fees'];
-  const listingUrls=listPublicRentalListings().map(l=>`/listing/${encodeURIComponent(l.id)}/${seoSlug(l.title)}`);
-  const urls=[...fixed,...listingUrls].map((url,i)=>`  <url><loc>${escapeXml(origin+url)}</loc><lastmod>${updated}</lastmod><changefreq>${i===0?'daily':'weekly'}</changefreq><priority>${i===0?'1.0':url.startsWith('/listing/')?'0.8':'0.5'}</priority></url>`).join('\n');
+  const listingUrls=listPublicRentalListings().map(l=>publicListingPath(safePublicListing(l)));
+  const paths=[...PUBLIC_CATALOG_FIXED_PATHS,...listingUrls].filter(url=>!catalogIndexing||catalogCanonicalPathIsSafe(url));
+  const urls=[...new Set(paths)].map(url=>`  <url><loc>${escapeXml(origin+url)}</loc></url>`).join('\n');
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>`);
 });
 
 function escapeXml(value){return String(value??'').replace(/[<>&"']/g,ch=>({"<":'&lt;',">":'&gt;',"&":'&amp;',"\"":'&quot;',"'":'&apos;'}[ch]||ch));}
 function seoSlug(value){return String(value||'rental').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80)||'rental';}
+function publicListingPath(listing){return `/listing/${encodeURIComponent(listing.id)}/${seoSlug(listing.title)}`;}
 function absoluteAsset(origin,url){const v=String(url||'');if(!v)return null;if(/^https?:\/\//i.test(v))return v;if(v.startsWith('/'))return origin+v;return origin+'/'+v.replace(/^\/+/, '');}
 function pageLanguage(req){
   const supported=['lt','en','es','de','ru'];
@@ -1384,21 +1401,34 @@ function pageShell({req,title,description,body,canonicalPath}){
   const origin=publicOrigin(req),canonical=origin+canonicalPath,lang=pageLanguage(req),c=PAGE_SHELL_COPY[lang]||PAGE_SHELL_COPY.en;
   const langNames={lt:'LT',en:'EN',es:'ES',de:'DE',ru:'RU'};
   const langLinks=Object.entries(langNames).map(([code,label])=>`<a class="legal-lang${code===lang?' active':''}" href="${canonicalPath}?lang=${code}" lang="${code}">${label}</a>`).join('');
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeEmailHtml(title)}</title><meta name="description" content="${escapeEmailHtml(description)}"><link rel="canonical" href="${escapeEmailHtml(canonical)}"><meta property="og:title" content="${escapeEmailHtml(title)}"><meta property="og:description" content="${escapeEmailHtml(description)}"><meta property="og:url" content="${escapeEmailHtml(canonical)}"><meta property="og:type" content="website"><link rel="stylesheet" href="/styles.css?v=225"><link rel="stylesheet" href="/light-premium-v161.css?v=225"><link rel="stylesheet" href="/brand-v193.css?v=225"></head><body class="theme-aurora legal-shell"><header class="topbar legal-topbar"><div class="container nav"><a class="brand legal-brand brand-logo" href="/" aria-label="RentInOrbit"><img src="/assets/brand/rentinorbit-logo-horizontal-dark-web.png?v=203" alt="RentInOrbit" width="248" height="66"></a><nav class="navlinks"><a href="/">${c.marketplace}</a><a href="/help?lang=${lang}">${c.help}</a><div class="legal-lang-switch" aria-label="Language">${langLinks}</div></nav></div></header><main class="section legal-main"><div class="container">${body}</div></main><footer><div class="container footer-grid"><div><b>RentInOrbit</b><p>${c.tagline}</p></div><div><a href="/help?lang=${lang}">${c.help}</a><a href="/fees?lang=${lang}">${c.fees}</a><a href="/terms?lang=${lang}">${c.terms}</a><a href="/contract-withdrawal?lang=${lang}">${withdrawalCopy[lang][0]}</a></div><div><a href="/privacy?lang=${lang}">${c.privacy}</a><a href="/cookies?lang=${lang}">${c.cookies}</a><small>RentInOrbit · ${c.marketplace}</small></div></div></footer></body></html>`;
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeEmailHtml(title)}</title><meta name="description" content="${escapeEmailHtml(description)}"><link rel="canonical" href="${escapeEmailHtml(canonical)}"><meta property="og:title" content="${escapeEmailHtml(title)}"><meta property="og:description" content="${escapeEmailHtml(description)}"><meta property="og:url" content="${escapeEmailHtml(canonical)}"><meta property="og:type" content="website"><link rel="stylesheet" href="/styles.css?v=225"><link rel="stylesheet" href="/light-premium-v161.css?v=226"><link rel="stylesheet" href="/brand-v193.css?v=225"></head><body class="theme-aurora legal-shell"><header class="topbar legal-topbar"><div class="container nav"><a class="brand legal-brand brand-logo" href="/" aria-label="RentInOrbit"><img src="/assets/brand/rentinorbit-logo-horizontal-dark-web.png?v=203" alt="RentInOrbit" width="248" height="66"></a><nav class="navlinks"><a href="/">${c.marketplace}</a><a href="/help?lang=${lang}">${c.help}</a><div class="legal-lang-switch" aria-label="Language">${langLinks}</div></nav></div></header><main class="section legal-main"><div class="container">${body}</div></main><footer><div class="container footer-grid"><div><b>RentInOrbit</b><p>${c.tagline}</p></div><div><a href="/help?lang=${lang}">${c.help}</a><a href="/fees?lang=${lang}">${c.fees}</a><a href="/terms?lang=${lang}">${c.terms}</a><a href="/contract-withdrawal?lang=${lang}">${withdrawalCopy[lang][0]}</a></div><div><a href="/privacy?lang=${lang}">${c.privacy}</a><a href="/cookies?lang=${lang}">${c.cookies}</a><small>RentInOrbit · ${c.marketplace}</small></div></div></footer></body></html>`;
 }
 
 app.get('/listing/:listingId/:slug?',(req,res)=>{
   const stored=getPublicRentalListing(req.params.listingId);
   if(!stored)return res.status(404).send('Listing not found');
   const listing=safePublicListing(stored);
-  const origin=publicOrigin(req),canonicalPath=`/listing/${encodeURIComponent(listing.id)}/${seoSlug(listing.title)}`;
+  const origin=publicOrigin(req),canonicalPath=publicListingPath(listing);
   const lang=pageLanguage(req),seoCopy=LISTING_SEO_COPY[lang]||LISTING_SEO_COPY.en;
   const location=[listing.city,listing.country].filter(Boolean).join(', '),description=String(listing.description||seoCopy.fallbackDescription).slice(0,160);
   const image=absoluteAsset(origin,listing.coverPhoto||listing.photos?.[0]);
   const title=`${listing.title}${location?' · '+location:''} | RentInOrbit`;
-  const body=`<article class="seo-listing-page"><div class="eyebrow">${seoCopy.eyebrow}</div><h1>${escapeEmailHtml(listing.title)}</h1><p class="hero-copy">${escapeEmailHtml(listing.description||seoCopy.fallbackDescription)}</p>${image?`<img src="${escapeEmailHtml(image)}" alt="${escapeEmailHtml(listing.title)}" style="width:min(720px,100%);max-height:480px;object-fit:cover;border-radius:22px;border:1px solid #dde4de">`:''}<div class="v92-facts" style="margin:24px 0"><div><span>${seoCopy.location}</span><b>${escapeEmailHtml(location||seoCopy.seeListing)}</b></div><div><span>${seoCopy.dailyPrice}</span><b>€${Number(listing.priceDay||0).toFixed(2)}</b></div><div><span>${seoCopy.available}</span><b>${Number(listing.quantity||1)}</b></div><div><span>${seoCopy.fulfilment}</span><b>${listing.deliveryEnabled?seoCopy.delivery:seoCopy.pickup}</b></div></div><p><a class="primary" href="/?listing=${encodeURIComponent(listing.id)}">${catalogOnly?seoCopy.seeListing:seoCopy.cta}</a></p>${catalogOnly?`<p lang="lt">${catalogNotice}</p>`:''}</article>`;
+  const shareEnabled=!privateTestRequested()&&(!listingIntakeOnly||publicListingIntake);
+  const share=shareEnabled?`<div data-rio-p3-share-url="${escapeEmailHtml(canonicalPath)}" data-rio-p3-share-title="${escapeEmailHtml(listing.title)}"></div>`:'';
+  const indexingCanonical=canIndexPublicCatalog(req)&&catalogCanonicalPathIsSafe(canonicalPath);
+  if(indexingCanonical&&req.path!==canonicalPath){
+    // Strip unrelated query parameters; retain only a supported explicit display locale.
+    const langSuffix=req.query.lang===lang?`?lang=${lang}`:'';
+    return res.redirect(308,canonicalPath+langSuffix);
+  }
+  if(indexingCanonical)markPublicCatalogHtml(req,res,canonicalPath);
+
+  const body=`<article class="seo-listing-page"><div class="eyebrow">${seoCopy.eyebrow}</div><h1>${escapeEmailHtml(listing.title)}</h1>${share}<p class="hero-copy">${escapeEmailHtml(listing.description||seoCopy.fallbackDescription)}</p>${image?`<img src="${escapeEmailHtml(image)}" alt="${escapeEmailHtml(listing.title)}" style="width:min(720px,100%);max-height:480px;object-fit:cover;border-radius:22px;border:1px solid #dde4de">`:''}<div class="v92-facts" style="margin:24px 0"><div><span>${seoCopy.location}</span><b>${escapeEmailHtml(location||seoCopy.seeListing)}</b></div><div><span>${seoCopy.dailyPrice}</span><b>€${Number(listing.priceDay||0).toFixed(2)}</b></div><div><span>${seoCopy.available}</span><b>${Number(listing.quantity||1)}</b></div><div><span>${seoCopy.fulfilment}</span><b>${listing.deliveryEnabled?seoCopy.delivery:seoCopy.pickup}</b></div></div><p><a class="primary" href="/?listing=${encodeURIComponent(listing.id)}">${(catalogOnly||listingIntakeOnly)?seoCopy.seeListing:seoCopy.cta}</a></p>${catalogOnly?`<p lang="lt">${catalogNotice}</p>`:''}</article>`;
   let html=pageShell({req,title,description,body,canonicalPath});
-  if(image)html=html.replace('</head>',`<meta property="og:image" content="${escapeEmailHtml(image)}"></head>`);
+  const socialImage=image||absoluteAsset(origin,'/assets/brand/rentinorbit-logo-horizontal-dark-web.png');
+  const socialAlt=image?listing.title:'RentInOrbit';
+  const ogLocale={lt:'lt_LT',en:'en_GB',es:'es_ES',de:'de_DE',ru:'ru_RU'}[lang];
+  html=html.replace('</head>',`<meta property="og:image" content="${escapeEmailHtml(socialImage)}"><meta property="og:image:alt" content="${escapeEmailHtml(socialAlt)}"><meta property="og:locale" content="${ogLocale}"><meta name="twitter:card" content="${image?'summary_large_image':'summary'}">${shareEnabled?'<script defer src="/modules/p3-listing-share.js?v=1"></script>':''}</head>`);
   res.type('html').send(html);
 });
 
@@ -1488,6 +1518,7 @@ function renderPolicyPage(lang,key){
 
 app.get('/help',(req,res)=>{
   if(publicListingIntake){
+    markPublicCatalogHtml(req,res,'/help');
     const lang=pageLanguage(req);
     const [title,intro,find,findText,list,listText,support,supportText]=PUBLIC_LISTING_HELP[lang]||PUBLIC_LISTING_HELP.lt;
     const body=`<article class="legal-page help-center"><h1>${escapeEmailHtml(title)}</h1><p class="legal-lead">${escapeEmailHtml(intro)}</p><section class="help-group" id="renters"><h2>${escapeEmailHtml(find)}</h2><p>${escapeEmailHtml(findText)}</p></section><section class="help-group" id="suppliers"><h2>${escapeEmailHtml(list)}</h2><p>${escapeEmailHtml(listText)}</p></section><section class="help-contact" id="safety"><h2>${escapeEmailHtml(support)}</h2><p>${escapeEmailHtml(supportText)}</p></section><p><a class="secondary" href="/">← RentInOrbit</a></p></article>`;
@@ -1499,6 +1530,7 @@ app.get('/help',(req,res)=>{
 });
 for(const [pathName,key] of [['/terms','terms'],['/privacy','privacy'],['/cookies','cookies'],['/fees','fees']]){
   app.get(pathName,(req,res)=>{
+    if(publicListingIntake)markPublicCatalogHtml(req,res,pathName);
     if(catalogOnly||publicListingIntake)req.query.lang='lt';
     const lang=pageLanguage(req),page=(catalogOnly||publicListingIntake)?catalogDocument(key):getPolicyPage(lang,key);
     res.type('html').send(pageShell({req,title:`${page.title} | RentInOrbit`,description:page.intro,body:renderPolicyPage(lang,key),canonicalPath:pathName}));
@@ -2589,8 +2621,10 @@ app.get('/api/listings', simpleRateLimit({windowMs:60000,max:180,keyPrefix:'publ
   res.json({listings:listings.map(({ownerEmail,...listing})=>{
     const ownsListing=user?.role==='supplier'&&String(user.email||'').toLowerCase()===ownerEmail;
     const disclosure=getSupplierTraderDisclosure(ownerEmail);
+    const safeListing=safePublicListing(listing);
     return {
-      ...safePublicListing(listing),
+      ...safeListing,
+      ...(!privateTestRequested()&&(!listingIntakeOnly||publicListingIntake)?{publicListingPath:publicListingPath(safeListing)}:{}),
       cancellationPolicy:'full-before-start',
       ...(ownsListing||user?.role==='admin'?{ownerEmail}:{}),
       supplierTraderStatus:disclosure.status,
@@ -5233,6 +5267,7 @@ if(listingIntakeOnly){
     .replace('</head>', '<style>body.listing-intake-only #myBookingsBtn,body.listing-intake-only #messagesBtn,body.listing-intake-only #moreNotificationsBtn,body.listing-intake-only #v102NotificationBtn,body.listing-intake-only #supplierPaymentsBtn,body.listing-intake-only #supplierPaymentsPanel,body.listing-intake-only #supplierFinanceOverview,body.listing-intake-only #v128SupplierCockpit,body.listing-intake-only #v143SupplierCommand,body.listing-intake-only .kpi-grid,body.listing-intake-only .v104-revenue-panel,body.listing-intake-only #cartbar,body.listing-intake-only #customerBookingsSection,body.listing-intake-only #messagesModal,body.listing-intake-only #supplierNotificationSection,body.listing-intake-only #supplierAvailabilitySection,body.listing-intake-only .v93-ops,body.listing-intake-only .dashboard-panel:has(#bookingTableBody),body.listing-intake-only .profile-section:has(#accIban),body.listing-intake-only .availability-btn,body.listing-intake-only [data-availability-id],body.listing-intake-only #supplierOrderModal,body.listing-intake-only #returnBookingModal,body.listing-intake-only #moreSavedSearchesBtn,body.listing-intake-only #installAppBtn,body.listing-intake-only #v102NotificationPanel,body.listing-intake-only .addBtn{display:none!important}#listing-intake-notice{margin:0;padding:12px;text-align:center;background:#eef4f0;color:#173b32}</style></head>')
     .replace('<body class="theme-aurora">','<body class="theme-aurora listing-intake-only">'+(publicListingIntake?'':'<p id="listing-intake-notice" role="status" lang="lt">'+'RentInOrbit ruošiasi startui. Jau dabar galite susikurti nuomotojo paskyrą ir pateikti daiktų skelbimus. Rezervacijos ir mokėjimai dar neaktyvūs.</p>'));
   app.get(['/','/index.html'],(req,res)=>{
+    if(publicListingIntake)markPublicCatalogHtml(req,res,'/');
     res.set('Cache-Control','private, no-store').type('html').send(intakeHtml);
   });
 }

@@ -9,12 +9,14 @@ test.beforeAll(async({request})=>{
  gateCookie=(await request.storageState()).cookies.find(c=>c.name==='__Host-rio_test');expect(gateCookie.secure).toBe(true);
 });
 for(const width of [1280,390])test(`preloaded commercial archive, two credits, owner isolation and TEST segregation ${width}px`,async({browser})=>{
- const options={baseURL:'https://rentinorbit.test:34443',ignoreHTTPSErrors:true,extraHTTPHeaders:{Origin:'https://rentinorbit.test:34443'},viewport:{width,height:900},acceptDownloads:true};
+ const options={baseURL:'https://rentinorbit.test:34443',ignoreHTTPSErrors:true,extraHTTPHeaders:{Origin:'https://rentinorbit.test:34443'},viewport:{width,height:900},locale:'lt-LT',acceptDownloads:true};
  const owner=await browser.newContext(options),other=await browser.newContext(options),guest=await browser.newContext(options);
  try{
   for(const [context,role] of [[owner,'owner'],[other,'other']]){await context.addCookies([gateCookie]);expect((await context.request.post('/api/auth/login',{data:{email:`issued-${role}-${width}@example.test`,password:'SyntheticIssued123!'}})).ok()).toBeTruthy();}
   await guest.addCookies([gateCookie]);
   const page=await owner.newPage(),otherPage=await other.newPage();await page.goto('/?view=supplier-payouts');await otherPage.goto('/?view=supplier-payouts');
+  await expect(page.locator('html')).toHaveAttribute('lang','lt');
+  await expect(otherPage.locator('html')).toHaveAttribute('lang','lt');
   const section=page.locator('#rioIssuedCommissionDocuments'),empty=otherPage.locator('#rioIssuedCommissionDocuments');
   await expect(section).toBeVisible();await expect(section).toContainText('SINTETINIAI');await expect(section.locator('a')).toHaveCount(3);
   await expect(section.locator('[data-issued-kind="credit"]')).toHaveCount(2);await expect(section).toContainText('Pradinė sąskaita: RIO-2099-');await expect(section).not.toContainText('TEST-RIO-');
@@ -27,6 +29,13 @@ for(const width of [1280,390])test(`preloaded commercial archive, two credits, o
   expect((await owner.request.post('/api/supplier/issued-commission-documents')).status()).toBe(404);
   expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await test.info().attach(`issued-documents-${width}`,{body:await section.screenshot(),contentType:'image/png'});
+  // Changing the interface language must relabel, not expose or replace the archive.
+  await page.locator('#lang').selectOption('en');
+  await expect(page.locator('html')).toHaveAttribute('lang','en');
+  await expect(section.getByRole('heading',{name:'Commercial document preview (SYNTHETIC)'})).toBeVisible();
+  await expect(section.getByRole('link',{name:'Download PDF'})).toHaveCount(3);
+  await expect(section.locator('[data-issued-kind="credit"]')).toHaveCount(2);
+  await expect(section).toContainText('Original invoice: RIO-2099-');
   await owner.request.post('/api/auth/logout');await page.reload();expect((await owner.request.get(data.documents[0].url)).status()).toBe(401);await expect(page.locator('#rioIssuedCommissionDocuments a')).toHaveCount(0);
  }finally{await Promise.allSettled([owner.close(),other.close(),guest.close()]);}
 });

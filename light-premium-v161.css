@@ -1055,3 +1055,9 @@ body.supplier-v178-feature-mode #supplierFeatureTitle:not([hidden]){display:flex
 .rio-p2-card-panel li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; margin-block: .4rem; }
 .rio-p2-card-panel button { min-height: 44px; margin-block: .3rem; }
 .rio-p2-card-panel [role="status"]:empty { display: none; }
+
+.p3-listing-share { margin: .75rem 0; }
+.p3-listing-share summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.p3-listing-share-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.p3-listing-share-actions > * { min-height: 44px; }
+.p3-listing-share-url:not([hidden]) { width: 100%; margin: .5rem 0; }

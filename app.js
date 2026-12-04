@@ -3613,6 +3613,15 @@ async function openListingDetail(listingId){
   const supplierName=listing.ownerName||listing.company||'RentInOrbit supplier';
   const supplierVerified=authoritativeTrader?.verified===true;
   const responseLabel=listing.bookingMode==='instant'?uiText('Instant Book'):`${uiText('Usually responds within')} ${Number(listing.supplierResponseHours||4)} ${uiText('active hours')}`;
+  const catalogueBrowseOnly=document.body.classList.contains('listing-intake-only')||document.body.classList.contains('catalog-only');
+  const catalogueBookingNote={
+    lt:'Dabar galite peržiūrėti skelbimą. Rezervacijos dar neįjungtos.',
+    en:'You can view this listing. Bookings are not available yet.',
+    es:'Puedes ver este anuncio. Las reservas aún no están disponibles.',
+    de:'Du kannst dieses Inserat ansehen. Buchungen sind noch nicht verfügbar.',
+    ru:'Объявление можно просмотреть. Бронирование пока недоступно.'
+  };
+
   document.getElementById('listingDetailContent').dataset.sourceLang=String(listing.sourceLanguage||'');
   document.getElementById('listingDetailContent').innerHTML=`
     <div class="v92-listing-layout">
@@ -3620,6 +3629,7 @@ async function openListingDetail(listingId){
         ${detailPhoto?`<div class="v92-photo-stage"><img src="${detailPhoto}" alt="${escapeHtml(listing.title)}" style="width:100%;height:100%;object-fit:contain"></div>`:''}
         <div class="eyebrow">${escapeHtml(listing.category||'Rental item')}</div>
         <h2>${escapeHtml(listing.title)}</h2>
+        ${listing.publicListingPath?`<div data-rio-p3-share-url="${escapeHtml(listing.publicListingPath)}" data-rio-p3-share-title="${escapeHtml(listing.title)}"></div>`:''}
         <div class="v92-listing-subline"><b>${rating?`★ ${Number(rating).toFixed(1)} · ${reviewCount} review${reviewCount===1?'':'s'}`:uiText('New listing')}</b><span>•</span><span>${escapeHtml(location||'Location shown after booking')}</span></div>
         <p class="v92-description">${escapeHtml(listing.description||'Rental listing')}</p>
         <section class="rio-trader-disclosure"><h3>Nuomotojas ir vartotojų teisės</h3><p>${rioTraderNoticeMarkup(authoritativeTrader)}</p></section>
@@ -3629,16 +3639,17 @@ async function openListingDetail(listingId){
       </div>
       <aside class="v92-booking-card" aria-label="Booking summary">
         <div class="v92-price"><b>${escapeHtml(detailPrice)}</b><span> / ${escapeHtml(detailLanguage==='lt'?'para':uiText('day'))}</span></div>${listing.priceWeek?`<p class="v92-weekly">Weekly rate €${Number(listing.priceWeek).toFixed(2)}</p>`:''}
+        ${catalogueBrowseOnly?`<p class="v92-safe-note">${catalogueBookingNote[detailLanguage]||catalogueBookingNote.en}</p>`:`
         <button class="v92-selection" id="detailAvailabilityBtn" type="button"><span><small>${escapeHtml(uiText('DATES'))}</small><b>${dateLabel}</b></span><span>›</span></button>
         <div class="v92-selection v92-static"><span><small>${escapeHtml(uiText('QUANTITY'))}</small><b>${quantity}</b></span></div>
         <div class="v92-estimate"><span>${dateReady?uiText('Estimated rental total'):uiText('Estimated from current search')}</span><b>${dateReady?escapeHtml(formatDetailMoney(Number(preview.total||0))):'—'}</b></div>
         <button class="primary v92-rent-cta" type="button" id="detailRentBtn">${dateReady?uiText('Check availability & continue'):uiText('Choose dates')}</button>
-        <p class="v92-nocharge">${escapeHtml(uiText('You won’t be charged yet.'))}</p><div class="v92-safe-note">${escapeHtml(uiText('🔒 Secure booking · Supplier confirmation · Cancellation policy shown before payment'))}</div>
+        <p class="v92-nocharge">${escapeHtml(uiText('You won’t be charged yet.'))}</p><div class="v92-safe-note">${escapeHtml(uiText('🔒 Secure booking · Supplier confirmation · Cancellation policy shown before payment'))}</div>`}
       </aside>
     </div>`;
   const proceed=()=>openAvailabilityCalendar(listing.id);
   document.getElementById('detailAvailabilityBtn')?.addEventListener('click',proceed);document.getElementById('detailRentBtn')?.addEventListener('click',proceed);
-  const modal=document.getElementById('listingDetailModal');modal.classList.add('open');modal.setAttribute('aria-hidden','false');setTimeout(()=>document.getElementById('detailRentBtn')?.focus(),0);
+  const modal=document.getElementById('listingDetailModal');modal.classList.add('open');modal.setAttribute('aria-hidden','false');setTimeout(()=>(document.getElementById('detailRentBtn')||document.getElementById('closeListingDetailModal'))?.focus(),0);
 }
 document.getElementById('closeListingDetailModal')?.addEventListener('click',()=>{const modal=document.getElementById('listingDetailModal');modal.classList.remove('open');modal.setAttribute('aria-hidden','true')});
 
