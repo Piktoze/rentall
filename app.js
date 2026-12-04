@@ -852,6 +852,7 @@ const stripeStatusCopy={
     "Переводы на баланс Stripe готовы. Готовность банковских выплат не подтверждена."
   ]
 };
+const stripeRetryCopy={"lt":["Galima pakartoti","Ankstesnis bandymas neužbaigtas. Galite saugiai pakartoti registraciją.","Stripe atmetė ankstesnį bandymą dėl platformos leidimų. Pakartokite registraciją, kai RentInOrbit patvirtins, kad leidimai sutvarkyti."],"en":["Retry available","The previous attempt did not finish. You can safely retry onboarding.","Stripe rejected the previous attempt because of platform permissions. Retry once RentInOrbit confirms the permissions are fixed."],"es":["Puedes reintentar","El intento anterior no terminó. Puedes volver a iniciar el registro con seguridad.","Stripe rechazó el intento anterior por los permisos de la plataforma. Reintenta cuando RentInOrbit confirme que se han corregido."],"de":["Erneuter Versuch möglich","Der vorherige Versuch wurde nicht abgeschlossen. Du kannst die Registrierung sicher erneut starten.","Stripe hat den vorherigen Versuch wegen fehlender Plattformberechtigungen abgelehnt. Starte die Registrierung erneut, sobald RentInOrbit die Korrektur bestätigt."],"ru":["Можно повторить","Предыдущая попытка не завершилась. Вы можете безопасно повторить регистрацию.","Stripe отклонил предыдущую попытку из-за прав доступа платформы. Повторите регистрацию после подтверждения RentInOrbit, что права доступа исправлены."]};
 let stripeStatusSnapshot=null;
 let stripeStatusRequest=0;
 const stripeStatusOwner=()=>currentServerUser?.userId||currentServerUser?.email||null;
@@ -862,7 +863,9 @@ function applyStripeLiveStatus(st){
   const locale=String(window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt').slice(0,2);
   const copy=stripeStatusCopy[locale]||stripeStatusCopy.lt;
   const [accountLabel,notCreated,created,unknown,review,ready,unconfirmed]=copy;
+  const [retryLabel,retryNote,permissionNote]=stripeRetryCopy[locale]||stripeRetryCopy.lt;
   const state=st?.state;
+  const retry=state==='retry_available'||state==='retry_after_permission';
   const hasAccount=/^acct_[A-Za-z0-9_]+$/.test(st?.accountId||'')&&state!=='not_created';
   const legacyMigration=state==='migration_required';
   const legacyCopy={
@@ -890,8 +893,8 @@ function applyStripeLiveStatus(st){
     document.getElementById(id).className='status '+(done?'confirmed':'pending');
   };
   setText('stripeAccountLabel',accountLabel);
-  setText('stripeAccountText',hasAccount?created:state==='not_created'?notCreated:reviewRequired?review:unknown);
-  setBadge('stripeStatusBadge',legacyMigration?(legacyLabel[locale]||legacyLabel.en):reviewRequired?review:hasAccount?created:state==='not_created'?notCreated:unknown,hasAccount&&!reviewRequired);
+  setText('stripeAccountText',hasAccount?created:state==='not_created'?notCreated:reviewRequired?review:retry?retryLabel:unknown);
+  setBadge('stripeStatusBadge',legacyMigration?(legacyLabel[locale]||legacyLabel.en):reviewRequired?review:hasAccount?created:state==='not_created'?notCreated:retry?retryLabel:unknown,hasAccount&&!reviewRequired);
   setBadge('bankStatusBadge',bankReady?ready:unconfirmed,bankReady);
   setText('stripeIdentityText',identity?ready:unconfirmed);
   setText('stripeBankText',bankReady?ready:unconfirmed);
@@ -903,6 +906,7 @@ function applyStripeLiveStatus(st){
   const connectButton=document.getElementById('connectStripeBtn');
   connectButton.disabled=legacyMigration||state==='reconciliation_required';
   setText('stripeLiveMessage',!st?'':legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?copy[9]:state==='not_created'?copy[7]
+    :retry?(state==='retry_after_permission'?permissionNote:retryNote)
     :fullyReady?copy[10]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
       ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}` : copy[8]) : unknown);
 }

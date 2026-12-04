@@ -22,6 +22,8 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
   if(!row||row.email.toLowerCase()!==user.email?.toLowerCase()||!['supplier','admin'].includes(row.role))fail('SCT_ONBOARDING_AUTHENTICATED_OWNER_REQUIRED');return row;}
  function command(user){const u=owner(user),r=db.prepare('SELECT * FROM sct_supplier_onboarding WHERE user_id=?').get(u.user_id);
   if(r&&(r.mode!==mode||r.platform_account!==platform.id||r.user_email.toLowerCase()!==u.email.toLowerCase()||r.digest!==hash(r.payload)))fail('SCT_ONBOARDING_IMMUTABLE_BINDING_CONFLICT');return r;}
+ // Retry only while the original Stripe idempotency key can safely be reused.
+ const canRetry=r=>{const elapsed=now()-r.created_ms;return elapsed>=0&&elapsed<23*3600000;};
  function verify(account,r){
   if(account?.id!==r.account_id||account.livemode!==live||account.dashboard!=='express'||account.identity?.country!=='LT'||account.identity?.entity_type!==r.entity_type||
    !account.configuration?.recipient||account.configuration?.merchant||account.defaults?.responsibilities?.fees_collector!=='application'||account.defaults?.responsibilities?.losses_collector!=='application'||
@@ -44,7 +46,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
   if(!['individual','company'].includes(r.entity_type))fail('SCT_ONBOARDING_PROVIDER_BINDING_MISMATCH');verify(a,r);return r;
  }
  async function status(user){const r=command(user)||await trustedPrivateTestPin(user);if(!r)return {state:'not_created',connectApi,detailsSubmitted:false,payoutsEnabled:false,recipientTransfersReady:false,bankPayoutsReady:false};
-  if(!r.account_id)return {state:'reconciliation_required',connectApi,detailsSubmitted:false,payoutsEnabled:false,recipientTransfersReady:false,bankPayoutsReady:false};
+  if(!r.account_id)return {state:canRetry(r)?(r.status==='provider_access_denied'?'retry_after_permission':'retry_available'):'reconciliation_required',connectApi,detailsSubmitted:false,payoutsEnabled:false,recipientTransfersReady:false,bankPayoutsReady:false};
   const a=verify(await stripe.v2.core.accounts.retrieve(r.account_id,{include}),r);
   const checked=inspectIsolatedSctRecipientAccount(a,{expectedAccountId:r.account_id,expectedCountry:'LT',expectedEntityType:r.entity_type});
   const requirements=Array.isArray(a.requirements?.entries)?a.requirements.entries:Array.isArray(a.requirements?.currently_due)?a.requirements.currently_due:[];
@@ -73,8 +75,14 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,now=Dat
    r=command(user);
   }
   if(r.account_id)return status(user);
-  if(now()-r.created_ms<0||now()-r.created_ms>=23*3600000)fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
-  const a=await stripe.v2.core.accounts.create(JSON.parse(r.payload),{idempotencyKey:r.request_key});
+  if(!canRetry(r))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+  let a;
+  try{
+   a=await stripe.v2.core.accounts.create(JSON.parse(r.payload),{idempotencyKey:r.request_key});
+  }catch(error){
+   if(error.statusCode===403)db.prepare("UPDATE sct_supplier_onboarding SET status='provider_access_denied' WHERE user_id=? AND request_key=? AND account_id IS NULL").run(u.user_id,r.request_key);
+   throw error;
+  }
   if(!/^acct_[A-Za-z0-9]+$/.test(a?.id||''))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
   const verified=verify(await stripe.v2.core.accounts.retrieve(a.id,{include}),{...r,account_id:a.id});
   if(verified.metadata?.rentinorbitUserId!==u.user_id||verified.metadata?.platformAccount!==platform.id)fail('SCT_ONBOARDING_PROVIDER_OWNERSHIP_MISMATCH');
