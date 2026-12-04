@@ -17,7 +17,38 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           const key=process.env.STRIPE_SANDBOX_KEY;
-          assert.match(key||'',/^rk_test_|^sk_test_/,'a TEST key is required');
+          assert.ok(typeof key==='string'&&/^rk_test_[A-Za-z0-9_]+$/.test(key),'the existing restricted TEST key is required');
+
+          const knownTypes=new Set(['api_error','card_error','idempotency_error','invalid_request_error','authentication_error','permission_error','rate_limit_error']);
+          const knownCodes=new Set(['more_permissions_required','forbidden','parameter_invalid_empty','parameter_invalid_enum','parameter_missing','parameter_unknown','resource_missing','idempotency_key_in_use','account_invalid','rate_limit']);
+          const knownParams=new Set(['type','country','business_type','capabilities','capabilities[transfers][requested]','controller','controller[losses][payments]','controller[fees][payer]','controller[requirement_collection]','controller[stripe_dashboard][type]','metadata[purpose]','account','refresh_url','return_url','include','include[]','tos_acceptance[service_agreement]','defaults.responsibilities.losses_collector','defaults.responsibilities.fees_collector']);
+          function safeError(err,requestId){
+            const raw=typeof err?.message==='string'?err.message.slice(0,2000):'';
+            let message='Stripe message withheld (not on the diagnostic allowlist).';
+            if(/create an Accounts v1 connected account using the legacy .type. field with your platform as the losses collector/i.test(raw)){
+              message='Stripe rejected Accounts v1 creation using the legacy type field with the platform as losses collector.';
+            }else if(/create an Accounts v1 connected account with your platform as the losses collector/i.test(raw)){
+              message='Stripe rejected Accounts v1 creation with the platform as losses collector; Stripe directed the integration to Accounts v2.';
+            }else if(knownCodes.has(err?.code)&&['more_permissions_required','forbidden'].includes(err.code)){
+              message='Stripe denied this operation for the configured key.';
+            }else if(/^Missing required param/i.test(raw)){
+              message='Stripe reports a missing required parameter.';
+            }else if(/^Received unknown parameter/i.test(raw)){
+              message='Stripe reports an unknown parameter.';
+            }else if(/^Invalid (?:URL|enum value|value)/i.test(raw)){
+              message='Stripe reports an invalid parameter value.';
+            }
+            return {type:knownTypes.has(err?.type)?err.type:null,code:knownCodes.has(err?.code)?err.code:null,
+              message,param:knownParams.has(err?.param)?err.param:null,
+              requestId:typeof requestId==='string'&&/^req_[A-Za-z0-9]{6,80}$/.test(requestId)?requestId:null};
+          }
+          // Unknown Stripe/provider text and field values must never reach stdout.
+          const sentinel='SYNTHETIC_UNSTRUCTURED_SECRET';
+          const safe=safeError({type:sentinel,code:sentinel,param:sentinel,message:sentinel},sentinel);
+          assert.deepEqual(safe,{type:null,code:null,message:'Stripe message withheld (not on the diagnostic allowlist).',param:null,requestId:null});
+          const known=safeError({type:'invalid_request_error',code:'parameter_missing',param:'country',message:'Missing required param: country '+sentinel},'req_probe123');
+          assert.deepEqual(known,{type:'invalid_request_error',code:'parameter_missing',message:'Stripe reports a missing required parameter.',param:'country',requestId:'req_probe123'});
+          console.log('Stripe diagnostic redaction checks passed.');
           async function stripe(path,{form,idempotency,version}={}){
             const response=await fetch('https://api.stripe.com'+path,{
               method:form?'POST':'GET',signal:AbortSignal.timeout(15000),
@@ -25,24 +56,18 @@ jobs:
                 ...(idempotency?{'Idempotency-Key':idempotency}:{}),...(version?{'Stripe-Version':version}:{})},
               body:form?new URLSearchParams(form):undefined
             });
-            const data=await response.json();
-            const code=typeof data.error?.code==='string'&&/^[a-z0-9_]+$/.test(data.error.code)?data.error.code:'none';
-            console.log(path.replace(/acct_[A-Za-z0-9]+/g,'[account]').split('?')[0],response.status,code);
+            const data=await response.json().catch(()=>null);
+            const endpoint=path.split('?')[0].replace(/acct_[A-Za-z0-9]+/g,'[account]');
             if(!response.ok){
-              const err=data.error??{};
-              const param=typeof err.param==='string'&&/^[a-z_][a-z0-9_\[\].]{0,80}$/.test(err.param)?err.param:'none';
-              const requestId=response.headers.get('request-id')??'';
-              // This probe sends no user details. Redact even synthetic IDs, URLs and provider tokens from diagnostics.
-              const detail=typeof err.message==='string'?err.message.replace(/https?:\/\/[^\s]+/gi,'[url]')
-                .replace(/\b[^\s@]+@[^\s@]+\b/g,'[email]').replace(/\b(?:[a-z]{2,18}_[a-z0-9_]{8,}|\d{6,})\b/gi,'[redacted]')
-                .replace(/[\r\n\t]/g,' ').slice(0,420):'none';
-              console.log(JSON.stringify({param,requestId:/^req_[A-Za-z0-9]+$/.test(requestId)?requestId:'none',detail}));
-              throw Error('Stripe provider rejected step: '+response.status+' '+code);
+              console.log(JSON.stringify({endpoint,status:response.status,...safeError(data?.error,response.headers.get('request-id'))}));
+              throw Error('Stripe provider rejected step: HTTP '+response.status);
             }
+            if(!data)throw Error('Stripe returned an unexpected response format.');
+            console.log(endpoint,response.status);
             return data;
           }
           const platform=await stripe('/v1/account'),balance=await stripe('/v1/balance');
-          assert.equal(platform.id,'acct_1UT4JCLM72MR015z');
+          assert.ok(platform.id==='acct_1UT4JCLM72MR015z','unexpected Stripe Sandbox platform');
           assert.equal(balance.livemode,false);
           const account=await stripe('/v1/accounts',{idempotency:'rio-v1-controller-compat-20261204',form:{
             country:'LT',business_type:'individual',
@@ -50,7 +75,7 @@ jobs:
             'controller[losses][payments]':'application','controller[requirement_collection]':'stripe',
             'capabilities[transfers][requested]':'true','metadata[purpose]':'rentinorbit_synthetic_v1_compatibility'
           }});
-          assert.match(account.id,/^acct_[A-Za-z0-9]+$/);
+          assert.ok(typeof account.id==='string'&&/^acct_[A-Za-z0-9]+$/.test(account.id),'invalid synthetic Stripe account ID');
           assert.equal(account.country,'LT');
           assert.equal(account.controller?.stripe_dashboard?.type,'express');
           assert.equal(account.controller?.fees?.payer,'application');
@@ -61,7 +86,8 @@ jobs:
           assert.equal(v2.livemode,false);
           const link=await stripe('/v1/account_links',{form:{account:account.id,type:'account_onboarding',
             refresh_url:'https://example.test/refresh',return_url:'https://example.test/return'}});
-          assert.equal(new URL(link.url).hostname,'connect.stripe.com');
+          const onboardingUrl=new URL(link.url);
+          assert.ok(onboardingUrl.protocol==='https:'&&onboardingUrl.hostname==='connect.stripe.com'&&!onboardingUrl.username&&!onboardingUrl.password,'unexpected Stripe onboarding destination');
           const report={express:v2.dashboard==='express',recipient:!!v2.configuration?.recipient,
             merchant:!!v2.configuration?.merchant,platformFees:v2.defaults?.responsibilities?.fees_collector==='application',
             platformLosses:v2.defaults?.responsibilities?.losses_collector==='application',
