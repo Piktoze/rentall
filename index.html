@@ -801,15 +801,15 @@
               <span class="status-dot pending-dot"></span>
               <b data-i18n-text="Stripe Connect">Stripe Connect</b>
             </div>
-            <span class="status pending" id="stripeStatusBadge" data-i18n-text="Not connected">Not connected</span>
+            <span class="status pending" id="stripeStatusBadge" data-i18n-skip>Not connected</span>
           </div>
           <p data-i18n-text="Connect your business to receive automatic marketplace payouts.">Connect your business to receive automatic marketplace payouts.</p>
 
           <div class="setup-steps">
-            <div class="setup-step done"><span>1</span><div><b data-i18n-text="Account created">Account created</b><small data-i18n-text="Complete">Complete</small></div></div>
-            <div class="setup-step" id="stripeStepIdentity"><span>2</span><div><b id="rioStripeVerificationLabel" data-i18n-text="Business verification">Business verification</b><small id="stripeIdentityText" data-i18n-text="Not started">Not started</small></div></div>
-            <div class="setup-step" id="stripeStepBank"><span>3</span><div><b data-i18n-text="Bank account">Bank account</b><small id="stripeBankText" data-i18n-text="Not connected">Not connected</small></div></div>
-            <div class="setup-step" id="stripeStepPayout"><span>4</span><div><b data-i18n-text="Payouts enabled">Payouts enabled</b><small id="stripePayoutText" data-i18n-text="Pending">Pending</small></div></div>
+            <div class="setup-step" id="stripeStepAccount"><span>1</span><div><b id="stripeAccountLabel" data-i18n-skip>Stripe account</b><small id="stripeAccountText" data-i18n-skip>—</small></div></div>
+            <div class="setup-step" id="stripeStepIdentity"><span>2</span><div><b id="rioStripeVerificationLabel" data-i18n-text="Business verification">Business verification</b><small id="stripeIdentityText" data-i18n-skip>Not started</small></div></div>
+            <div class="setup-step" id="stripeStepBank"><span>3</span><div><b data-i18n-text="Bank account">Bank account</b><small id="stripeBankText" data-i18n-skip>Not connected</small></div></div>
+            <div class="setup-step" id="stripeStepPayout"><span>4</span><div><b data-i18n-text="Payouts enabled">Payouts enabled</b><small id="stripePayoutText" data-i18n-skip>Pending</small></div></div>
           </div>
 
           <label class="field"><span data-i18n-text="Supplier type">Supplier type</span>
@@ -833,7 +833,7 @@
         <div class="payment-card">
           <div class="payment-card-head">
             <b data-i18n-text="Bank account">Bank account</b>
-            <span class="status pending" id="bankStatusBadge" data-i18n-text="Pending">Pending</span>
+            <span class="status pending" id="bankStatusBadge" data-i18n-skip>Pending</span>
           </div>
 
           <div class="bank-summary">
@@ -1710,7 +1710,7 @@
 <script defer src="modules/i18n-v161.js?v=230"></script>
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
-<script defer src="app.js?v=267"></script>
+<script defer src="app.js?v=268"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>

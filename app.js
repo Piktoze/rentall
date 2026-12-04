@@ -596,21 +596,7 @@ function refreshPaymentsPanel(){
   document.getElementById('paymentsScheduleSelect').value=s.payoutSchedule||'Weekly';
   document.getElementById('payoutScheduleBadge').textContent=s.payoutSchedule||'Weekly';
 
-  // Never infer Stripe account readiness from legacy localStorage fields.
-  // Live Stripe status is supplied by the authenticated server endpoint below.
-  const stripeBadge=document.getElementById('stripeStatusBadge');
-  const bankBadge=document.getElementById('bankStatusBadge');
-  stripeBadge.textContent=uiText('Pending');
-  stripeBadge.className='status pending';
-  bankBadge.textContent=uiText('Pending');
-  bankBadge.className='status pending';
-  document.getElementById('stripeIdentityText').textContent=uiText('Pending');
-  document.getElementById('stripeBankText').textContent=uiText('Pending');
-  document.getElementById('stripePayoutText').textContent=uiText('Pending');
-  document.getElementById('stripeStepIdentity').classList.remove('done');
-  document.getElementById('stripeStepBank').classList.remove('done');
-  document.getElementById('stripeStepPayout').classList.remove('done');
-  document.getElementById('openStripeDashboardBtn').disabled=true;
+  applyStripeLiveStatus(null);
   renderPaymentHistory();
 }
 
@@ -794,65 +780,128 @@ async function createBookingWithSafeRetry(payload){
   }
 }
 
+const stripeStatusCopy={
+  "lt": [
+    "Stripe paskyra",
+    "Nesukurta",
+    "Sukurta",
+    "Būsena nepatvirtinta",
+    "Reikia peržiūros",
+    "Parengta",
+    "Nepatvirtinta",
+    "Stripe paskyra dar nesukurta.",
+    "Tęskite tapatybės patvirtinimą per Stripe.",
+    "Stripe paskyros būseną reikia patikrinti.",
+    "Banko išmokos parengtos.",
+    "Pervedimai į Stripe balansą parengti. Banko išmokų parengtis nepatvirtinta."
+  ],
+  "en": [
+    "Stripe account",
+    "Not created",
+    "Created",
+    "Status unconfirmed",
+    "Review required",
+    "Ready",
+    "Unconfirmed",
+    "The Stripe account has not been created yet.",
+    "Continue identity verification with Stripe.",
+    "The Stripe account status needs review.",
+    "Bank payouts are ready.",
+    "Transfers to the Stripe balance are ready. Bank payout readiness is unconfirmed."
+  ],
+  "es": [
+    "Cuenta de Stripe",
+    "Sin crear",
+    "Creada",
+    "Estado sin confirmar",
+    "Revisión necesaria",
+    "Listo",
+    "Sin confirmar",
+    "La cuenta de Stripe aún no se ha creado.",
+    "Continúa la verificación de identidad en Stripe.",
+    "Hay que revisar el estado de la cuenta de Stripe.",
+    "Los pagos a la cuenta bancaria están habilitados.",
+    "Las transferencias al saldo de Stripe están habilitadas. Los pagos bancarios aún no se han confirmado."
+  ],
+  "de": [
+    "Stripe-Konto",
+    "Nicht erstellt",
+    "Erstellt",
+    "Status unbestätigt",
+    "Prüfung erforderlich",
+    "Bereit",
+    "Unbestätigt",
+    "Das Stripe-Konto wurde noch nicht erstellt.",
+    "Setze die Identitätsprüfung bei Stripe fort.",
+    "Der Status des Stripe-Kontos muss geprüft werden.",
+    "Bankauszahlungen sind bereit.",
+    "Überweisungen auf das Stripe-Guthaben sind bereit. Bankauszahlungen sind noch nicht bestätigt."
+  ],
+  "ru": [
+    "Аккаунт Stripe",
+    "Не создан",
+    "Создан",
+    "Статус не подтверждён",
+    "Требуется проверка",
+    "Готово",
+    "Не подтверждено",
+    "Аккаунт Stripe ещё не создан.",
+    "Продолжите подтверждение личности в Stripe.",
+    "Статус аккаунта Stripe требует проверки.",
+    "Банковские выплаты готовы.",
+    "Переводы на баланс Stripe готовы. Готовность банковских выплат не подтверждена."
+  ]
+};
+let stripeStatusSnapshot=null;
+let stripeStatusRequest=0;
+const stripeStatusOwner=()=>currentServerUser?.userId||currentServerUser?.email||null;
+let stripeStatusLastOwner=null;
+
 function applyStripeLiveStatus(st){
-  if(!st) return;
-  supplierPayoutVerified=st.recipientTransfersReady===true;
+  stripeStatusSnapshot=st;
+  const locale=String(window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt').slice(0,2);
+  const copy=stripeStatusCopy[locale]||stripeStatusCopy.lt;
+  const [accountLabel,notCreated,created,unknown,review,ready,unconfirmed]=copy;
+  const state=st?.state;
+  const hasAccount=/^acct_[A-Za-z0-9_]+$/.test(st?.accountId||'')&&state!=='not_created';
+  const reviewRequired=state==='reconciliation_required'||state==='migration_required'||state==='restricted';
+  const readyAccount=hasAccount&&!reviewRequired&&st?.demo!==true;
+  const identity=readyAccount&&st.detailsSubmitted===true;
+  const transfers=readyAccount&&st.recipientTransfersReady===true;
+  const bankReady=readyAccount&&st.bankPayoutsReady===true;
+  const fullyReady=transfers&&bankReady;
+
+  supplierPayoutVerified=st?.recipientTransfersReady===true;
   syncInstantBookEligibility();
-  const badge=document.getElementById('stripeStatusBadge');
-  const bankBadge=document.getElementById('bankStatusBadge');
-  const openBtn=document.getElementById('openStripeDashboardBtn');
-  const message=document.getElementById('stripeLiveMessage');
-
-  const state=st.state||'not_created';
-  const connected=state==='active';
-  const submitted=!!st.detailsSubmitted;
-  const legacyMigration=state==='migration_required';
-  const legacyCopy={
-    lt:'Reikalinga Stripe paskyros migracija. Šios senos paskyros negalima automatiškai prijungti prie Direct Charges. Kreipkitės į administratorių.',
-    en:'Stripe account migration required. This legacy account cannot automatically join Direct Charges. Contact the administrator.',
-    es:'Se requiere migrar la cuenta de Stripe. Esta cuenta antigua no puede conectarse automáticamente a Direct Charges. Contacta con administración.',
-    de:'Die Stripe-Kontomigration ist erforderlich. Dieses ältere Konto kann nicht automatisch mit Direct Charges verbunden werden. Administrator kontaktieren.',
-    ru:'Требуется перенос аккаунта Stripe. Старый аккаунт нельзя автоматически подключить к Direct Charges. Обратитесь к администратору.'
+  const setText=(id,text)=>{document.getElementById(id).textContent=text;};
+  const setBadge=(id,text,done)=>{
+    setText(id,text);
+    document.getElementById(id).className='status '+(done?'confirmed':'pending');
   };
-  const legacyLabel={
-    lt:'Reikalinga migracija',en:'Migration required',es:'Se requiere migración',de:'Migration erforderlich',ru:'Требуется перенос'
-  };
-  const supplierLocale=String(window.RentInOrbitI18n?.getLanguage?.()||'lt').toLowerCase();
-  const locale=Object.hasOwn(legacyCopy,supplierLocale)?supplierLocale:'en';
-  const connectButton=document.getElementById('connectStripeBtn');
-  if(connectButton)connectButton.disabled=legacyMigration;
-
-  badge.textContent = legacyMigration?legacyLabel[locale]:uiText(connected ? 'Connected' :
-    state==='needs_information' ? 'Needs information' :
-    state==='restricted' ? 'Restricted' :
-    submitted ? 'Submitted' :
-    state==='not_created' ? 'Not connected' : 'In progress');
-
-  badge.className='status '+(connected?'confirmed':'pending');
-  const bankReady=st.bankPayoutsReady===true;
-  bankBadge.textContent = bankReady?'Banko išmokos parengtos':'Banko išmokos nepatvirtintos';
-  bankBadge.className='status '+(bankReady?'confirmed':'pending');
-
-  document.getElementById('stripeIdentityText').textContent =
-    uiText(submitted ? 'Submitted' : 'Not complete');
-  document.getElementById('stripeBankText').textContent =
-    bankReady?'Banko konfigūracija patikrinta':'Reikia atskiros banko patikros';
-  document.getElementById('stripePayoutText').textContent =
-    st.recipientTransfersReady===true?'Pervedimai į Stripe balansą parengti':'Pervedimai į Stripe balansą neparengti';
-
-  document.getElementById('stripeStepIdentity').classList.toggle('done', submitted);
-  document.getElementById('stripeStepBank').classList.toggle('done', bankReady);
-  document.getElementById('stripeStepPayout').classList.toggle('done', bankReady);
-
-  openBtn.disabled=!submitted;
-  let proof=document.getElementById('rioBankExecutionProof');if(!proof){proof=document.createElement('p');proof.id='rioBankExecutionProof';message.after(proof);}
-  proof.textContent=st.bankPayoutExecuted===true?'Stripe nurodo atliktą banko išmoką; gavimas banke tikrinamas atskirai.':'Faktinė banko išmoka nepatvirtinta.';
-  message.textContent = legacyMigration ? legacyCopy[locale] : st.currentlyDue?.length
-    ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}`
-    : connected && bankReady ? 'Pervedimų ir banko išmokų konfigūracija patikrinta.'
-    : connected ? 'Pervedimai į Stripe balansą parengti; banko išmokų parengtis tikrinama atskirai.'
-    : uiText('Stripe account created. Continue onboarding to complete verification.');
+  setText('stripeAccountLabel',accountLabel);
+  setText('stripeAccountText',hasAccount?created:state==='not_created'?notCreated:reviewRequired?review:unknown);
+  setBadge('stripeStatusBadge',reviewRequired?review:hasAccount?created:state==='not_created'?notCreated:unknown,hasAccount&&!reviewRequired);
+  setBadge('bankStatusBadge',bankReady?ready:unconfirmed,bankReady);
+  setText('stripeIdentityText',identity?ready:unconfirmed);
+  setText('stripeBankText',bankReady?ready:unconfirmed);
+  setText('stripePayoutText',fullyReady?ready:unconfirmed);
+  for(const [id,done] of [['Account',hasAccount],['Identity',identity],['Bank',bankReady],['Payout',fullyReady]]){
+    document.getElementById('stripeStep'+id).classList.toggle('done',done);
+  }
+  document.getElementById('openStripeDashboardBtn').disabled=!identity;
+  document.getElementById('connectStripeBtn').disabled=state==='migration_required'||state==='reconciliation_required';
+  setText('stripeLiveMessage',!st?'':reviewRequired?copy[9]:state==='not_created'?copy[7]
+    :fullyReady?copy[10]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
+      ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}` : copy[8]) : unknown);
 }
+document.addEventListener('rentinorbit:auth-ui-updated',()=>{
+  const owner=stripeStatusOwner();
+  if(owner===stripeStatusLastOwner)return;
+  stripeStatusLastOwner=owner;
+  stripeStatusRequest++;
+  applyStripeLiveStatus(null);
+});
+document.addEventListener('rentinorbit:language-changed',()=>applyStripeLiveStatus(stripeStatusSnapshot));
 
 function syncInstantBookEligibility(){
   const select=document.getElementById('listingBookingMode'); if(!select)return;
@@ -887,23 +936,14 @@ async function ensureStripeAccount(){
 }
 
 async function refreshLiveStripeStatus(){
-  // The server session is authoritative. Legacy browser-only supplier records
-  // must not prevent a signed-in supplier from checking real Stripe status.
-  // The endpoint itself enforces supplier/admin authorization.
+  const owner=stripeStatusOwner(),request=++stripeStatusRequest;
+  stripeStatusLastOwner=owner;
+  if(!owner){applyStripeLiveStatus(null);return;}
   try{
     const st=await apiJson('/api/stripe/connect/status');
-    applyStripeLiveStatus(st);
-  }catch(err){
-    supplierPayoutVerified=false;
-    syncInstantBookEligibility();
-    const badge=document.getElementById('stripeStatusBadge');
-    const openBtn=document.getElementById('openStripeDashboardBtn');
-    const connectBtn=document.getElementById('connectStripeBtn');
-    if(badge){badge.textContent=uiText('Pending');badge.className='status pending';}
-    if(openBtn)openBtn.disabled=true;
-    if(connectBtn)connectBtn.disabled=true;
-    const message=document.getElementById('stripeLiveMessage');
-    if(message)message.textContent=String(err?.message||'Stripe status unavailable');
+    if(request===stripeStatusRequest&&owner===stripeStatusOwner())applyStripeLiveStatus(st);
+  }catch{
+    if(request===stripeStatusRequest&&owner===stripeStatusOwner())applyStripeLiveStatus({state:'unavailable'});
   }
 }
 
@@ -4520,6 +4560,9 @@ async function serverLogout(){
   try{await apiJson('/api/auth/logout',{method:'POST',body:'{}'});}catch{}
   serverUser=null;
   currentServerUser=null;
+  stripeStatusRequest++;
+  stripeStatusLastOwner=null;
+  applyStripeLiveStatus(null);
   localStorage.removeItem('rentinorbit_server_user');
   refreshAuthUI();
   document.body.classList.remove('is-admin');
