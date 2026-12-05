@@ -11,6 +11,7 @@ import {isIsolatedStripeTestClient} from './isolated-stripe-test-client.js';
 import {isCommercialStripeClient} from './commercial-sct-client.js';
 import {installCommercialBindings,reserveCommercialBinding,bindCommercialPaymentIntent,getCommercialBinding} from './commercial-sct-bindings.js';
 import {planCommercialPaymentIntent,verifyCommercialPaymentIntent,reconcileCommercialPayment,inspectCommercialRecipient} from './commercial-sct-policy.js';
+import {LIVE_EXPRESS_V1_CONNECT_API as LIVE_EXPRESS_V1,readLiveExpressRecipientReadiness} from './connect-readiness.js';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const idOf=v=>typeof v==='string'?v:v?.id;
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -71,10 +72,12 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const damage=depositEnabled&&(live||env.COMMERCIAL_SCT_DAMAGE_SETTLEMENT_TEST==='true')
   ?createDamageSettlement({db,stripe,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live,now}):null;
  const mode=live?'live':'test';
+ const currentV2Api='v2_recipient_sct_'+mode;
  installCommercialBindings(db,mode);
  const commission=createCommissionCompletion({db,env,depositSettlementEnabled:depositEnabled,now:()=>new Date(now())});
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_recipients(
-  email TEXT PRIMARY KEY COLLATE NOCASE,account_id TEXT NOT NULL UNIQUE,entity_type TEXT NOT NULL);
+  email TEXT PRIMARY KEY COLLATE NOCASE,account_id TEXT NOT NULL UNIQUE,entity_type TEXT NOT NULL,
+  connect_api TEXT NOT NULL DEFAULT '${currentV2Api}');
  CREATE TABLE IF NOT EXISTS commercial_sct_enrollments(
   booking_id TEXT PRIMARY KEY,fee_payer TEXT NOT NULL,deadline_ms INTEGER NOT NULL,
   hold_reason TEXT,processor_fee_cents INTEGER,supplier_transfer_cents INTEGER);
@@ -82,6 +85,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   booking_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('payment','refund','transfer','cancel')),
   command_key TEXT NOT NULL UNIQUE,payload_json TEXT NOT NULL,status TEXT NOT NULL,
   provider_id TEXT UNIQUE,created_ms INTEGER NOT NULL,payload_digest TEXT NOT NULL,PRIMARY KEY(booking_id,kind));`);
+ // Legacy mappings were exclusively v2. Pin their API family without changing
+ // any recipient, payment binding, or existing cost policy.
+ if(!db.prepare('PRAGMA table_info(commercial_sct_recipients)').all().some(column=>column.name==='connect_api'))
+  db.exec(`ALTER TABLE commercial_sct_recipients ADD COLUMN connect_api TEXT NOT NULL DEFAULT '${currentV2Api}'`);
  const rehearsal=process.env.NODE_ENV==='test'&&env.NODE_ENV==='test'&&env.COMMERCIAL_CANCELLATION_REHEARSAL==='true';
  if(rehearsal)db.exec(`CREATE TABLE IF NOT EXISTS commercial_cancellation_rehearsals(
   booking_id TEXT PRIMARY KEY, refund_cents INTEGER NOT NULL, requested_ms INTEGER NOT NULL)`);
@@ -102,7 +109,41 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=? ${table==='rental_disputes'&&allowResolvedRentalDisputes?"AND (status!='resolved' OR resolved_at IS NULL OR trim(COALESCE(resolution,''))='')":''} LIMIT 1`).get(id))return true;
   return false;
  }
- async function recipient(accountId,entityType){
+ const readMapping=email=>db.prepare('SELECT * FROM commercial_sct_recipients WHERE email=? COLLATE NOCASE').get(email);
+ const readDestination=accountId=>db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(accountId);
+ const userFor=email=>db.prepare("SELECT user_id,email FROM app_users WHERE email=? COLLATE NOCASE AND role IN ('supplier','admin')").get(email);
+ const connectionFor=user=>db.prepare('SELECT * FROM stripe_connections WHERE user_id=? AND user_email=? COLLATE NOCASE').get(user.user_id,user.email);
+ function pinLiveV1({email,account_id,entity_type,connect_api}){
+  if(!live||env.CONNECT_ACCOUNTS_V1_LIVE_ENABLED!=='true')fail('COMMERCIAL_LIVE_EXPRESS_V1_DISABLED');
+  if(connect_api!==LIVE_EXPRESS_V1||!['individual','company'].includes(entity_type)||!/^acct_[A-Za-z0-9]+$/.test(account_id||'')||
+     account_id===env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID)fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  const user=userFor(email);
+  if(!user||!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sct_supplier_onboarding'").get())
+   fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  const connection=connectionFor(user);
+  const row=db.prepare('SELECT * FROM sct_supplier_onboarding WHERE user_id=? AND user_email=? COLLATE NOCASE').get(user.user_id,user.email);
+  const accountOwners=db.prepare('SELECT user_id FROM stripe_connections WHERE stripe_account_id=?').all(account_id);
+  if(!connection||connection.stripe_account_id!==account_id||connection.connect_api!==LIVE_EXPRESS_V1||
+     accountOwners.length!==1||accountOwners[0].user_id!==user.user_id||
+     !row||row.status!=='created'||row.account_id!==account_id||row.entity_type!==entity_type||row.mode!=='live'||
+     row.platform_account!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID||
+     row.request_key!==`sct-recipient-accounts-v1:live:${row.platform_account}:${user.user_id}:v1`||
+     typeof row.payload!=='string'||row.digest!==digest(row.payload))
+   fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  return row;
+ }
+ async function recipient(mapping){
+  if(mapping.connect_api===LIVE_EXPRESS_V1){
+   const pinned=pinLiveV1(mapping),readiness=await readLiveExpressRecipientReadiness(stripe,pinned);
+   if(!readiness.detailsSubmitted||!readiness.recipientTransfersReady||!readiness.payoutsEnabled||!readiness.bankPayoutsReady)
+    fail('COMMERCIAL_LIVE_EXPRESS_V1_RECIPIENT_NOT_READY');
+   const current=pinLiveV1(mapping);
+   if(current.request_key!==pinned.request_key||current.digest!==pinned.digest)
+    fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+   return readiness;
+  }
+  if(mapping.connect_api!==currentV2Api)fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  const {account_id:accountId,entity_type:entityType}=mapping;
   if(!live&&accountId!==COMMERCIAL_SANDBOX_RECIPIENT)fail('COMMERCIAL_SANDBOX_RECIPIENT_MISMATCH');
   const account=await stripe.v2.core.accounts.retrieve(accountId,{
    include:['identity','configuration.recipient','configuration.merchant','requirements','defaults']});
@@ -111,29 +152,63 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(result.blocked)fail(result.blocked);
   return account;
  }
- async function registerRecipient(email,accountId,entityType){
+ async function registerRecipient(email,accountId,entityType,connectApi=currentV2Api){
   if(!/^[^\s@]+@[^\s@]+$/.test(email||''))fail('SCT_RECIPIENT_EMAIL_INVALID');
-  await recipient(accountId,entityType);
-  // Map only an existing supplier. No credentials or identity documents are collected here.
-  const user=db.prepare("SELECT user_id FROM app_users WHERE email=? COLLATE NOCASE AND role IN ('supplier','admin')").get(email);
-  if(!user)fail('SCT_SUPPLIER_NOT_FOUND');
-  const existing=db.prepare('SELECT account_id FROM commercial_sct_recipients WHERE email=? COLLATE NOCASE').get(email);
-  if(existing&&existing.account_id!==accountId)fail('COMMERCIAL_RECIPIENT_REBIND_REQUIRES_REVIEW');
-  const connection=db.prepare("SELECT * FROM stripe_connections WHERE user_id=? AND user_email=? COLLATE NOCASE").get(user.user_id,email);
-  if(!connection||connection.stripe_account_id!==accountId||connection.connect_api!=='v2_recipient_sct_'+mode)fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
-  db.prepare(`INSERT INTO commercial_sct_recipients VALUES(?,?,?) ON CONFLICT(email)
-   DO UPDATE SET account_id=excluded.account_id,entity_type=excluded.entity_type`).run(email,accountId,entityType);
+  function localBinding(){
+   const user=userFor(email);
+   if(!user)fail('SCT_SUPPLIER_NOT_FOUND');
+   const existing=readMapping(email);
+   if(existing&&(existing.account_id!==accountId||existing.connect_api!==connectApi||
+      connectApi===LIVE_EXPRESS_V1&&existing.entity_type!==entityType))fail('COMMERCIAL_RECIPIENT_REBIND_REQUIRES_REVIEW');
+   const connection=connectionFor(user);
+   if(!connection||connection.stripe_account_id!==accountId||connection.connect_api!==connectApi)
+    fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  }
+  const proposed={email,account_id:accountId,entity_type:entityType,connect_api:connectApi};
+  localBinding();
+  await recipient(proposed);
+  db.transaction(()=>{
+   localBinding();
+   if(connectApi===LIVE_EXPRESS_V1)pinLiveV1(proposed);
+   db.prepare(`INSERT INTO commercial_sct_recipients(email,account_id,entity_type,connect_api) VALUES(?,?,?,?) ON CONFLICT(email)
+    DO UPDATE SET entity_type=excluded.entity_type`).run(email,accountId,entityType,connectApi);
+  }).immediate();
   return {status:mode+'_recipient_verified',accountId,bankPayoutVerified:false};
  }
  function newBookingRecipient(email){
-  const r=db.prepare('SELECT * FROM commercial_sct_recipients WHERE email=? COLLATE NOCASE').get(email);
-  if(!r)fail('SCT_VERIFIED_RECIPIENT_REQUIRED');return r;
+  const r=readMapping(email);
+  if(!r)fail('SCT_VERIFIED_RECIPIENT_REQUIRED');
+  if(r.connect_api===LIVE_EXPRESS_V1)pinLiveV1(r);
+  else if(r.connect_api!==currentV2Api)fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  return r;
+ }
+ function assertListingOwner(listingId,email){
+  if(!db.prepare('SELECT 1 FROM rental_listings WHERE listing_id=? AND owner_email=? COLLATE NOCASE').get(listingId,email))
+   fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+ }
+ function bookingRecipient(bound,{expected}={}){
+  const mapping=readDestination(bound.destination);
+  if(!mapping)fail('SCT_RECIPIENT_MAPPING_MISSING');
+  if(expected&&(mapping.connect_api!==expected.connect_api||mapping.entity_type!==expected.entity_type||
+    mapping.email.toLowerCase()!==expected.email.toLowerCase()))fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  if(mapping.connect_api===LIVE_EXPRESS_V1){
+   pinLiveV1(mapping);
+   assertListingOwner(bound.listingId,mapping.email);
+  }else if(mapping.connect_api!==currentV2Api)fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
+  return mapping;
+ }
+ async function bookingRecipientReady(bound,{liveV1Only=false}={}){
+  const mapping=bookingRecipient(bound);
+  if(!liveV1Only||mapping.connect_api===LIVE_EXPRESS_V1)await recipient(mapping);
+  bookingRecipient(bound,{expected:mapping});
+  return mapping;
  }
  // Called ONLY inside the transaction that inserts a brand-new booking.
  function enrollNewBooking(id,email){
   if(!db.inTransaction)fail('COMMERCIAL_NEW_BOOKING_TRANSACTION_REQUIRED');
   const b=row(id),r=newBookingRecipient(email);
   if(!b||!Number.isFinite(Date.parse(b.created_at))||Math.abs(now()-Date.parse(b.created_at))>30000)fail('COMMERCIAL_FRESH_BOOKING_REQUIRED');
+  if(r.connect_api===LIVE_EXPRESS_V1)assertListingOwner(b.listing_id,r.email);
   if(!b||b.status!=='pending'||b.payment_status!=='unpaid'||b.stripe_payment_intent_id||
    (!depositEnabled&&Number(b.security_deposit_amount||0)!==0)||owned(id))fail('SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED');
   const cents=Math.round(b.order_value*100);
@@ -158,10 +233,14 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const b=binding(id), booking=row(id);
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
-  if(booking.status!=='confirmed'||!['unpaid','requires_payment_method','paid'].includes(booking.payment_status)||held(id)||
-     !Number.isSafeInteger(amount)||amount<50)fail('SCT_DEPOSIT_NOT_READY');
+  const canAuthorize=current=>current?.status==='confirmed'&&['unpaid','requires_payment_method','paid'].includes(current.payment_status)&&
+   Math.round(Number(current.security_deposit_amount)*100)===amount&&!held(id);
+  if(!Number.isSafeInteger(amount)||amount<50||!canAuthorize(booking))fail('SCT_DEPOSIT_NOT_READY');
+  if(live)await bookingRecipientReady(b,{liveV1Only:true});
+  const currentBeforeAuthorize=row(id);
+  if(!canAuthorize(currentBeforeAuthorize))fail('SCT_DEPOSIT_NOT_READY');
   const metadata={purpose:'sct_security_deposit',bookingId:id,platformAccount:b.platformAccount};
-  const known=booking.security_deposit_payment_intent_id;
+  const known=currentBeforeAuthorize.security_deposit_payment_intent_id;
   const payload={amount,currency:'eur',capture_method:'manual',payment_method_types:['card'],metadata};
   if(!known){
    const fingerprint=digest(JSON.stringify(payload));
@@ -250,6 +329,9 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    if(!eligible()||intent.status!=='requires_capture'||intent.amount_received!==0||
       intent.amount_capturable<amount||!Number.isSafeInteger(deadline)||deadline*1000<=now())
     fail('SCT_DEPOSIT_CAPTURE_NOT_READY');
+   // A refund, release, or recovery of an already posted capture does not
+   // depend on the supplier's current bank readiness; new captures do.
+   if(live)await bookingRecipientReady(bound,{liveV1Only:true});
    db.prepare("INSERT OR IGNORE INTO commercial_sct_deposit_claims VALUES(?,?,?,?,?,'uncertain')")
     .run(id,intentId,amount,reason,now());
    saved=command.get(id);
@@ -354,9 +436,11 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    }
    validateLocal(id,'payment');
   }
-  if(b.paymentIntentId)return savePayment(id,await stripe.paymentIntents.retrieve(b.paymentIntentId));
-  const recipientRow=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
-  if(!recipientRow)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,recipientRow.entity_type);
+  if(b.paymentIntentId){
+   if(live)await bookingRecipientReady(b,{liveV1Only:true});
+   return savePayment(id,await stripe.paymentIntents.retrieve(b.paymentIntentId));
+  }
+  await bookingRecipientReady(b);
   const plan=planCommercialPaymentIntent(snapshot(id),live);if(plan.blocked)fail(plan.blocked);
   const includeCustomer=!live&&env.RENTINORBIT_CARD_WALLET_TEST_ENABLED==='true'&&
    /^cus_[A-Za-z0-9]+$/.test(sandboxPaymentCustomer||'');
@@ -385,8 +469,8 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(split&&!split.retainedCents)fail('SCT_CANCELLATION_NO_RETAINED_AMOUNT');
   const refundCommand=c?.refund_cents?command(id,'refund'):null;
   if(c?.refund_cents&&refundCommand?.status!=='done')fail('SCT_REFUND_NOT_SETTLED');
-  const p=await proof(id,refundCommand?{id:refundCommand.provider_id,amount:c.refund_cents}:undefined),r=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
-  if(!r)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,r.entity_type);
+  const p=await proof(id,refundCommand?{id:refundCommand.provider_id,amount:c.refund_cents}:undefined);
+  const mapped=await bookingRecipientReady(b);
   const charge=await stripe.charges.retrieve(p.chargeId,{expand:['balance_transaction']});
   if(charge.id!==p.chargeId||charge.livemode!==live||idOf(charge.payment_intent)!==p.paymentIntentId)fail('SCT_CHARGE_READBACK_MISMATCH');
   const txn=typeof charge.balance_transaction==='object'?charge.balance_transaction:
@@ -402,6 +486,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    metadata:{platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,costPolicy:'sct-a-15-85-v1',bookingId:id,paymentIntentId:p.paymentIntentId,purpose:'sct_rental_supplier_transfer'}};
   // Invoice and transfer intent are committed atomically before provider I/O.
   const key=db.transaction(()=>{
+   bookingRecipient(b,{expected:mapped});
    commission.invoice(id,{cancellation:!!split});
    const transferKey=claim(id,'transfer',payload);
    db.prepare('UPDATE commercial_sct_enrollments SET processor_fee_cents=?,supplier_transfer_cents=? WHERE booking_id=?').run(txn.fee,amount,id);
@@ -533,9 +618,9 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const found=(await completeList(args=>stripe[collection].list(args))).filter(x=>x.metadata?.bookingId===id&&x.metadata?.purpose===payload.metadata.purpose);
   if(found.length>1)fail('SCT_MANUAL_RECONCILIATION_REQUIRED');
   if(found.length===1)return recover(id,kind);
+  let mapped;
   if(kind==='payment'){
-   const r=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
-   if(!r)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,r.entity_type);
+   mapped=await bookingRecipientReady(b);
    const plan=planCommercialPaymentIntent(snapshot(id),live);
    if(plan.blocked||JSON.stringify(plan.paymentIntent)!==c.payload_json)fail('COMMERCIAL_RETRY_SNAPSHOT_CHANGED');
   }else{
@@ -549,8 +634,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     payload.metadata.platformAccount!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID||payload.metadata.paymentIntentId!==p.paymentIntentId||
     (kind==='refund'?payload.charge!==p.chargeId:payload.destination!==b.destination||payload.source_transaction!==p.chargeId||payload.transfer_group!==id))fail('COMMERCIAL_RETRY_SNAPSHOT_CHANGED');
    if(kind==='transfer'){
-    const r=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(b.destination);
-    if(!r)fail('SCT_RECIPIENT_MAPPING_MISSING');await recipient(b.destination,r.entity_type);
+    mapped=await bookingRecipientReady(b);
     const charge=await stripe.charges.retrieve(p.chargeId),txn=typeof charge.balance_transaction==='object'?charge.balance_transaction:await stripe.balanceTransactions.retrieve(charge.balance_transaction);
     if(!txn||txn.currency!=='eur'||txn.amount!==p.amountCents||!Number.isSafeInteger(txn.fee)||txn.fee<0||txn.net!==txn.amount-txn.fee||txn.status!=='available')fail('SCT_AVAILABLE_BALANCE_PROOF_REQUIRED');
     if(split&&txn.net-split.refundCents<expectedAmount)fail('SCT_INSUFFICIENT_RETAINED_BALANCE');
@@ -558,6 +642,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   }
   // Recheck holds after asynchronous reads and immediately before the same-key request.
   validateLocal(id,kind);
+  if(mapped)bookingRecipient(b,{expected:mapped});
   const object=await stripe[collection].create(payload,{idempotencyKey:c.command_key});
   const verified=await stripe[collection].retrieve(object.id);
   return kind==='payment'?savePayment(id,verified):finish(id,kind,verified);
@@ -620,11 +705,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     WHERE c.status='done' AND t.transfer_id IS NULL ORDER BY COALESCE(w.checked_ms,0),c.created_ms LIMIT 10`).all()){
     const id=claim.booking_id;
     try{
-     const booking=row(id),destination=binding(id).destination;
-     const mapped=db.prepare('SELECT * FROM commercial_sct_recipients WHERE account_id=?').get(destination);
-     if(!mapped)fail('SCT_RECIPIENT_MAPPING_MISSING');
-     await recipient(destination,mapped.entity_type);
+     const booking=row(id),bound=binding(id),destination=bound.destination;
+     const mapped=await bookingRecipientReady(bound);
      const eligible=()=>{
+      bookingRecipient(bound,{expected:mapped});
       const current=row(id);
       return current?.security_deposit_status==='captured'&&current.security_deposit_payment_intent_id===claim.intent_id&&
        current.status==='returned'&&['damaged','missing'].includes(current.return_condition)&&

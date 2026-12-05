@@ -1,6 +1,9 @@
-// Provider adapter for isolated Express Accounts v1 onboarding.
+// Provider adapter for Express Accounts v1 onboarding. The caller owns the
+// mode/configuration gate, pinned Stripe client, journal, and authenticated row.
+import {LIVE_EXPRESS_V1_CONNECT_API,readLiveExpressRecipientAccount,readLiveExpressRecipientReadiness} from './connect-readiness.js';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
-export function createExpressV1Adapter(stripe,origin){
+export function createExpressV1Adapter(stripe,origin,{live=false}={}){
+ const connectApi=live?LIVE_EXPRESS_V1_CONNECT_API:'v1_express_sct_test';
  function verify(account,row){
   const metadata=account?.metadata;
   if(account?.id!==row.account_id||account.country!=='LT'||account.business_type!==row.entity_type||
@@ -14,7 +17,7 @@ export function createExpressV1Adapter(stripe,origin){
   return account;
  }
  function safeUrl(value){
-  const url=new URL(value);
+  let url;try{url=new URL(value);}catch{fail('SCT_ONBOARDING_UNTRUSTED_LINK');}
   if(url.protocol!=='https:'||url.port||url.username||url.password||
      !['connect.stripe.com','dashboard.stripe.com','accounts.stripe.com'].includes(url.hostname))
     fail('SCT_ONBOARDING_UNTRUSTED_LINK');
@@ -28,8 +31,9 @@ export function createExpressV1Adapter(stripe,origin){
     metadata:{rentinorbitUserId:user.user_id,platformAccount:platform,paymentFlow:'separate_charges_and_transfers',rentinorbitOnboardingApi:'v1'}};
   },
   create:(payload,key)=>stripe.accounts.create(payload,{idempotencyKey:key}),
-  async retrieve(row){return verify(await stripe.accounts.retrieve(row.account_id),row);},
+  async retrieve(row){return live?readLiveExpressRecipientAccount(stripe,row):verify(await stripe.accounts.retrieve(row.account_id),row);},
   async status(row){
+   if(live)return readLiveExpressRecipientReadiness(stripe,row);
    const account=await this.retrieve(row);
    const requirements=account.requirements;
    const detailsSubmitted=account.details_submitted===true&&!!requirements&&
@@ -45,15 +49,25 @@ export function createExpressV1Adapter(stripe,origin){
     testExpressDashboardEligible:detailsSubmitted&&bankPayoutsReady,currentlyDue:requirements?.currently_due||[]};
   },
   async link(row){
+   if(live)await this.retrieve(row);
    const link=await stripe.accountLinks.create({account:row.account_id,type:'account_onboarding',
     refresh_url:origin+'/?view=supplier-payouts&stripe_onboarding=refresh',
     return_url:origin+'/?view=supplier-payouts&stripe_onboarding=return'});
-   return {url:safeUrl(link.url),expiresAt:link.expires_at,mode:'hosted',connectApi:'v1_express_sct_test'};
+   if(live&&(link?.livemode!==undefined&&link.livemode!==true||link?.account!==undefined&&link.account!==row.account_id||
+     !Number.isSafeInteger(link?.expires_at)||link.expires_at<=0))fail('SCT_ONBOARDING_UNTRUSTED_LINK');
+   return {url:safeUrl(link.url),expiresAt:link.expires_at,mode:'hosted',connectApi};
   },
   async dashboard(row){
-   if(!(await this.status(row)).testExpressDashboardEligible)fail('SCT_ONBOARDING_TEST_DASHBOARD_NOT_READY');
+   if(live){
+    // Bank details may need to be fixed in Express. Authenticate the owner and
+    // binding first; don't make a verified bank a prerequisite for fixing it.
+    const account=await this.retrieve(row);
+    if(account.details_submitted!==true)fail('SCT_ONBOARDING_LIVE_V1_DASHBOARD_NOT_READY');
+   }else if(!(await this.status(row)).testExpressDashboardEligible)fail('SCT_ONBOARDING_TEST_DASHBOARD_NOT_READY');
    const link=await stripe.accounts.createLoginLink(row.account_id);
-   return {url:safeUrl(link.url),mode:'test',accountId:row.account_id};
+   if(live&&(link?.livemode!==undefined&&link.livemode!==true||link?.account!==undefined&&link.account!==row.account_id))
+    fail('SCT_ONBOARDING_UNTRUSTED_LINK');
+   return {url:safeUrl(link.url),mode:live?'live':'test',accountId:row.account_id};
   }
  };
 }

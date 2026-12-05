@@ -1,4 +1,70 @@
 // Read-only provider proof. Receiving a transfer and receiving a bank payout are distinct.
+export const LIVE_EXPRESS_V1_CONNECT_API='v1_express_sct_live';
+const emptyArray=value=>Array.isArray(value)&&value.length===0;
+const clearV1Requirements=requirements=>!!requirements&&
+ emptyArray(requirements.currently_due)&&emptyArray(requirements.past_due)&&emptyArray(requirements.pending_verification)&&
+ !requirements.disabled_reason&&(requirements.errors===undefined||emptyArray(requirements.errors));
+const acct=id=>typeof id==='string'&&/^acct_[A-Za-z0-9]+$/.test(id);
+function liveV1Mismatch(){throw Object.assign(new Error('SCT_ONBOARDING_PROVIDER_BINDING_MISMATCH'),{code:'SCT_ONBOARDING_PROVIDER_BINDING_MISMATCH'});}
+function assertLiveV1Binding(row){
+ if(row?.mode!=='live'||!acct(row.account_id)||!acct(row.platform_account)||row.account_id===row.platform_account||
+    typeof row.user_id!=='string'||!row.user_id.trim()||!['individual','company'].includes(row.entity_type))liveV1Mismatch();
+}
+// The v1 Account object can omit livemode; callers must pin a trusted LIVE Stripe
+// client to the expected platform before calling this. The immutable journal or
+// already-authenticated local connection supplies the identifiers, not a webhook/body.
+export function verifyLiveExpressRecipient(account,row){
+ assertLiveV1Binding(row);
+ const md=account?.metadata, controller=account?.controller, transfers=account?.capabilities?.transfers;
+ if(account?.id!==row.account_id||(account.object!==undefined&&account.object!=='account')||
+    (account.livemode!==undefined&&account.livemode!==true)||account.country!=='LT'||account.business_type!==row.entity_type||
+    (account.default_currency!=null&&account.default_currency!=='eur')||controller?.is_controller!==true||
+    controller.stripe_dashboard?.type!=='express'||controller.fees?.payer!=='application'||controller.losses?.payments!=='application'||
+    (account.type!==undefined&&!['express','none'].includes(account.type))||
+    md?.rentinorbitUserId!==row.user_id||md?.platformAccount!==row.platform_account||
+    md?.paymentFlow!=='separate_charges_and_transfers'||md?.rentinorbitOnboardingApi!=='v1'||
+    !['active','pending','inactive'].includes(transfers)||
+    (account.capabilities.card_payments!==undefined&&account.capabilities.card_payments!=='inactive'))liveV1Mismatch();
+ return account;
+}
+function isUsableV1EurBank(bank){
+ const req=bank?.requirements;
+ return bank?.object==='bank_account'&&bank.currency==='eur'&&(bank.livemode===undefined||bank.livemode===true)&&
+  ['new','validated','verified'].includes(bank.status)&&Array.isArray(bank.available_payout_methods)&&bank.available_payout_methods.includes('standard')&&
+  (!req||(!req.disabled_reason&&['currently_due','past_due','pending_verification','errors'].every(k=>req[k]===undefined||emptyArray(req[k]))));
+}
+export async function readLiveExpressRecipientAccount(stripe,row){
+ assertLiveV1Binding(row);
+ return verifyLiveExpressRecipient(await stripe.accounts.retrieve(row.account_id),row);
+}
+export async function readLiveExpressRecipientReadiness(stripe,row){
+ const account=await readLiveExpressRecipientAccount(stripe,row);
+ const requirements=account.requirements;
+ const detailsSubmitted=account.details_submitted===true&&clearV1Requirements(requirements);
+ const recipientTransfersReady=detailsSubmitted&&account.capabilities.transfers==='active';
+ const payoutsEnabled=account.payouts_enabled===true;
+ let bank=null, bankPayoutReadiness='needs_review';
+ if(detailsSubmitted&&payoutsEnabled){
+  try{
+   const list=await stripe.accounts.listExternalAccounts(row.account_id,{object:'bank_account',limit:100});
+   if(list?.has_more!==false||!Array.isArray(list.data))bankPayoutReadiness='readback_required';
+   else{
+    const defaults=list.data.filter(x=>x?.object==='bank_account'&&x.currency==='eur'&&x.default_for_currency===true);
+    if(defaults.length===1&&isUsableV1EurBank(defaults[0])){
+     bank=defaults[0];bankPayoutReadiness='ready';
+    }
+   }
+  }catch{bankPayoutReadiness='readback_required';}
+ }
+ return {
+  state:recipientTransfersReady&&bank?'active':'needs_information',accountId:account.id,connectApi:LIVE_EXPRESS_V1_CONNECT_API,
+  detailsSubmitted,recipientTransfersReady,payoutsEnabled,bankPayoutsReady:!!bank,bankPayoutReadiness,
+  bankStatus:bank?.status||'not_verified',bankPayoutExecuted:false,bankOwnershipVerified:false,bankReceiptConfirmed:false,
+  payoutSchedule:account.settings?.payouts?.schedule||null,
+  // Stripe requirement field names are safe to show; never return identity documents or arbitrary provider values.
+  currentlyDue:Array.isArray(requirements?.currently_due)?requirements.currently_due.filter(v=>typeof v==='string'&&/^[a-zA-Z0-9_.-]{1,160}$/.test(v)):[],
+ };
+}
 export async function inspectBankPayoutReadiness(stripe,accountId,livemode){
  const account=await stripe.accounts.retrieve(accountId);
  if(account?.id!==accountId||account.livemode!==undefined&&account.livemode!==livemode)throw Error('CONNECT_BANK_ACCOUNT_MODE_MISMATCH');

@@ -25,6 +25,7 @@ import {createPasswordRecovery,decodeResetMail,RESET_REPLY} from './modules/pass
 import {installIsolatedRecoveryProbe} from './modules/isolated-recovery-probe.js';
 import {createSctTestRuntime,createPersistentSctTestRuntime} from './modules/sct-test-runtime.js';
 import {installSctOnboardingRoutes} from './modules/sct-onboarding-routes.js';
+import {connectV1PilotSupplierId,connectV1ReviewRoute,installConnectV1ReviewRoutes} from './modules/connect-v1-review-routes.js';
 import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js';
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
 import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
@@ -42,6 +43,7 @@ import {operatorTaxProfile} from './modules/operator-tax-profile.js';
 import {renderTestInvoicePdf,invoiceOperatorProfile,renderTestInvoiceEmailPreview,renderRentalTransactionConfirmationPdf} from './modules/accounting-sf-v286.js';
 import Stripe from 'stripe';
 import {liveWebhookPreflight} from './modules/live-webhook-preflight.js';
+import {createLiveV1ConnectWebhookHandler} from './modules/connect-v1-webhooks.js';
 import crypto from 'crypto';
 import {
   beginWebhookEvent,
@@ -249,14 +251,21 @@ app.use((req,res,next)=>{
 });
 
 const webhookPreflight = liveWebhookPreflight(process.env);
-if (webhookPreflight) {
+const standaloneLiveV1WebhookRequested=Boolean(connectV1PilotSupplierId(process.env))&&
+  (process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true'||process.env.RENTINORBIT_PUBLIC_CONNECT_ENABLED==='true');
+if (webhookPreflight&&!standaloneLiveV1WebhookRequested) {
   // Deliveries are signature-checked before private access; this handler never settles transactions.
   app.post('/api/stripe/webhook', express.raw({type:'application/json', limit:'256kb'}), webhookPreflight);
 }
 
 app.use(listingIntakeAccess(process.env,{send:deliverTransactionalEmail,limit:simpleRateLimit({windowMs:600000,max:20,keyPrefix:'listing-invite'})}));
 
-app.use(onboardingPilotAccess());
+const guardOnboardingPilot=onboardingPilotAccess();
+app.use((req,res,next)=>{
+  // Stripe is authenticated by its raw-body signature, not the pilot UI's sign-in.
+  if(standaloneLiveV1WebhookRequested&&req.method==='POST'&&req.path==='/api/stripe/webhook')return next();
+  return guardOnboardingPilot(req,res,next);
+});
 app.use(backupWrites.http());
 backupWrites.guardRoutes(app);
 
@@ -402,13 +411,19 @@ if(publicListingIntake){
 const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialCommissionSeries({db,env:process.env});
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
 const publicConnectPilot=publicConnectPilotConfig(process.env);
+const publicLiveV1Webhook=Boolean(publicConnectPilot)&&standaloneLiveV1WebhookRequested;
+const connectV1PilotOwner=connectV1PilotSupplierId(process.env);
+const connectV1ReviewEnabled=Boolean(connectV1PilotOwner&&!catalogOnly&&(publicConnectPilot||process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true'));
 const guardListingIntake=listingIntakeGuard(listingIntakeOnly);
 app.use('/api',function guardPublicConnectPilot(req,res,next){
-  if(publicConnectPilot&&publicConnectPilotRoute(req.method,req.path)){
+  if(publicLiveV1Webhook&&req.method==='POST'&&req.path==='/stripe/webhook')return next();
+  if(connectV1ReviewEnabled&&connectV1ReviewRoute(req.method,req.path))return next(); // admin role still required on the exact route
+  const v1BankSelfService=Boolean(connectV1PilotOwner)&&req.method==='POST'&&req.path==='/stripe/connect/login-link';
+  if(publicConnectPilot&&(publicConnectPilotRoute(req.method,req.path)||v1BankSelfService)){
     res.set('Cache-Control','private, no-store');
     const user=sessionUser(req);
     if(!user)return res.sendStatus(401);
-    if(!publicConnectPilotAllows(publicConnectPilot,user))return res.sendStatus(403);
+    if(!publicConnectPilotAllows(publicConnectPilot,user)||(v1BankSelfService&&user.userId!==connectV1PilotOwner))return res.sendStatus(403);
     return next();
   }
   return guardListingIntake(req,res,next);
@@ -477,7 +492,7 @@ const live=commercialRuntime?.mode==='live';
   stripe:live?createCommercialStripeClient(onboardingKey):createIsolatedStripeTestClient(onboardingKey)}).catch(err=>{sctOnboardingPromise=null;throw err;});
  return sctOnboardingPromise;
 }
-app.use('/api',onboardingOnlyWriteGuard(onboardingOnlyEnabled));
+app.use('/api',onboardingOnlyWriteGuard(onboardingOnlyEnabled,{allowV1Review:connectV1ReviewEnabled}));
 installPrivateTestRecipientOnboarding(app,{getStripe:()=>createIsolatedStripeTestClient(stripeKey)});
 const stripeMode = stripeModeFor(stripeKey);
 const demoPaymentsEnabled=!listingIntakeOnly && !catalogOnly && String(process.env.RENTINORBIT_DEMO_PAYMENTS ?? (process.env.RENTINORBIT_STAGING==='true'?'true':'false')).trim()==='true' && process.env.RENTINORBIT_STAGING==='true';
@@ -841,8 +856,15 @@ function requireSupplierDirectChargeCapability(connection,res){
   return true;
 }
 
-const webhookStripe=onboardingOnlyEnabled?createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY):stripe;
-const webhookMode=onboardingOnlyEnabled?'live':stripeMode;
+const standaloneLiveV1Webhook=standaloneLiveV1WebhookRequested&&(onboardingOnlyEnabled||publicLiveV1Webhook);
+const liveV1Webhook=Boolean(connectV1PilotOwner)&&(standaloneLiveV1Webhook||commercialRuntime?.mode==='live');
+const webhookStripe=onboardingOnlyEnabled||publicLiveV1Webhook?createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY):stripe;
+const webhookMode=onboardingOnlyEnabled||publicLiveV1Webhook?'live':stripeMode;
+const verifyConnectV1Event=liveV1Webhook?createLiveV1ConnectWebhookHandler({db,
+ stripe:standaloneLiveV1Webhook?webhookStripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),
+ platformAccount:standaloneLiveV1Webhook?process.env.CONNECT_PLATFORM_ACCOUNT_ID:process.env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID}):null;
+const v1ConnectSecret=liveV1Webhook?(process.env.STRIPE_CONNECT_WEBHOOK_SECRET||
+ (publicLiveV1Webhook&&webhookPreflight?process.env.STRIPE_LIVE_PREFLIGHT_CONNECT_SECRET:null)):null;
 const connectPayoutReconciler=(onboardingOnlyEnabled||sctRuntime)&&webhookStripe?createConnectPayoutReconciler({db,stripe:webhookStripe,livemode:webhookMode==='live'}):null;
 // Stripe webhook must receive RAW body.
 function expectedStripeAccountForBooking(booking){
@@ -900,9 +922,14 @@ app.post('/api/stripe/webhook',
       // Platform events and Connect direct-charge events may arrive through
       // separate Stripe endpoints with distinct signing secrets.
       // Never accept unsigned JSON in any environment.
+      const connectSigningSecret=liveV1Webhook?v1ConnectSecret:process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
+      if(liveV1Webhook&&(!connectSigningSecret?.startsWith('whsec_')||
+          [process.env.STRIPE_WEBHOOK_SECRET,process.env.STRIPE_LIVE_PREFLIGHT_PLATFORM_SECRET].includes(connectSigningSecret))){
+        return res.status(503).send('A distinct Connect webhook secret is required');
+      }
       const signingSecrets=[
         process.env.STRIPE_WEBHOOK_SECRET,
-        process.env.STRIPE_CONNECT_WEBHOOK_SECRET
+        connectSigningSecret
       ].filter(Boolean);
       if (!signingSecrets.length) {
         return res.status(503).send('Stripe webhook secret is not configured');
@@ -911,7 +938,7 @@ app.post('/api/stripe/webhook',
       for(const signingSecret of new Set(signingSecrets)){
         try{
           event=webhookStripe.webhooks.constructEvent(req.body,sig,signingSecret);
-          verifiedConnectSource=signingSecret===process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
+          verifiedConnectSource=signingSecret===connectSigningSecret;
           break;
         }catch(error){signatureError=error;}
       }
@@ -932,7 +959,7 @@ app.post('/api/stripe/webhook',
       return res.status(400).send(`Webhook Error: ${err.message}`);
     }
 
-    if(onboardingOnlyEnabled&&!event.account)return res.status(403).send('Onboarding-only: financial events disabled');
+    if((onboardingOnlyEnabled||publicLiveV1Webhook)&&!event.account)return res.status(403).send('Onboarding-only: financial events disabled');
     if(!!event.account!==verifiedConnectSource)return res.status(400).send('Stripe webhook signing source mismatch');
     if(event.type?.startsWith('v2.')||!event.data?.object)return res.status(400).send('Snapshot event required');
     if(privateTestRequested()&&event.livemode!==false)return res.status(400).send('TEST events required');
@@ -940,6 +967,8 @@ app.post('/api/stripe/webhook',
     if (eventMode !== webhookMode) {
       return res.status(400).send('Stripe webhook mode does not match the configured Stripe key');
     }
+    if(liveV1Webhook&&event.account&&(!/^evt_[A-Za-z0-9]+$/.test(event.id||'')||
+       !/^acct_[A-Za-z0-9]+$/.test(event.account)||typeof event.type!=='string'))return res.sendStatus(400);
 
     // Idempotency gate:
     // INSERT succeeds only once because event_id has a UNIQUE constraint.
@@ -958,6 +987,13 @@ app.post('/api/stripe/webhook',
     });
 
     if (started.duplicate) {
+      if(liveV1Webhook&&event.account){
+        const prior=db.prepare('SELECT event_type,stripe_account,payload_json FROM webhook_events WHERE event_id=?').get(event.id);
+        let priorObject;
+        try{priorObject=JSON.parse(prior?.payload_json||'null')?.objectId;}catch{return res.sendStatus(400);}
+        if(prior?.event_type!==event.type||prior.stripe_account!==event.account||
+           priorObject!==(event.data.object.id||null))return res.sendStatus(400);
+      }
       // Already-processed events are idempotent no-ops.
       // Failed or stale-processing events are explicitly reclaimed so Stripe
       // retries can actually execute the side effects again.
@@ -973,7 +1009,13 @@ app.post('/api/stripe/webhook',
     }
 
     try {
+      if(event.account&&verifyConnectV1Event){const r=await verifyConnectV1Event(event);
+        if(r.handled){markWebhookProcessed(event.id);return res.json({received:true,...r});}}
       if(event.account&&connectPayoutReconciler){const r=await connectPayoutReconciler(event);if(r.handled){markWebhookProcessed(event.id);return res.json({received:true,...r});}}
+      if(standaloneLiveV1Webhook){
+        markWebhookFailed(event.id,'CONNECT_V1_WEBHOOK_EVENT_NOT_BOUND');
+        return res.status(403).send('Onboarding-only: event has no verified recipient binding');
+      }
       if(commercialRuntime){const result=await commercialRuntime.handleVerifiedEvent(event);
        if(result.handled){markWebhookProcessed(event.id);return res.json({received:true,eventId:event.id,duplicate:result.duplicate===true});}}
       switch (event.type) {
@@ -2064,9 +2106,12 @@ installTestCardWalletRoutes(app,{wallet:testCardWallet,requireRole,
 
 app.get('/api/config', (req,res)=>{
   res.set('Cache-Control','private, no-store');
+  const pilotUser=publicConnectPilot?sessionUser(req):null;
+  const pilotAllowed=publicConnectPilotAllows(publicConnectPilot,pilotUser);
   res.json({
     testCardWalletEnabled:Boolean(testCardWallet),
-    publicConnectPilot:publicConnectPilotAllows(publicConnectPilot,publicConnectPilot?sessionUser(req):null),
+    publicConnectPilot:pilotAllowed,
+    publicConnectV1Pilot:Boolean(pilotAllowed&&connectV1PilotOwner===pilotUser?.userId),
     catalogOnly,
     listingIntakeOnly,
     stripePublishableKey:(catalogOnly||listingIntakeOnly)?'':(process.env.STRIPE_PUBLISHABLE_KEY || ''),
@@ -2862,6 +2907,8 @@ app.get('/api/readiness',(req,res)=>{
   res.status(gate.ready?200:503).json({ready:gate.ready,environment:runtimeConfig.nodeEnv,checks:gate.checks,blocking:gate.blocking,database:gate.database,stripe:gate.stripe,email:gate.email,version:APP_VERSION});
 });
 
+installConnectV1ReviewRoutes(app,{enabled:()=>connectV1ReviewEnabled,supplierId:connectV1PilotOwner,getService:getSctOnboarding,
+ requireRole,limit:simpleRateLimit({windowMs:60000,max:5,keyPrefix:'sct-v1-reconciliation'}),origin:new URL(appUrl).origin});
 installSctOnboardingRoutes(app,{enabled:()=>!!sctRuntime||onboardingOnlyEnabled||!!publicConnectPilot,allowed:req=>publicConnectPilot?publicConnectPilotAllows(publicConnectPilot,req.appUser):onboardingPilotSupplierAllowed(req),getService:getSctOnboarding,requireRole,rateLimit:simpleRateLimit({windowMs:60000,max:12,keyPrefix:'sct-onboarding'})});
 
 // Stripe Connect for authenticated suppliers — V195 direct-charge merchant model.

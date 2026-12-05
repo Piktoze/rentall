@@ -7728,9 +7728,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   pilot.className = 'dashboard-section';
   pilot.id = 'supplierBankOnboarding';
   pilot.hidden = true;
-  pilot.innerHTML = '<h2></h2><p data-bank-onboarding-help></p><button class="primary" type="button" aria-describedby="supplierBankOnboardingHelp"></button> <button class="secondary" type="button"></button><p role="status"></p>';
+  pilot.innerHTML = '<h2></h2><p data-bank-onboarding-help></p><button class="primary" type="button" aria-describedby="supplierBankOnboardingHelp"></button> <button class="secondary" type="button"></button> <button class="secondary" type="button" hidden></button><p role="status"></p>';
   document.querySelector('#list-item')?.after(pilot);
-  const [connect, refresh] = pilot.querySelectorAll('button');
+  const [connect, refresh, manage] = pilot.querySelectorAll('button');
   const message = pilot.querySelector('[role=status]');
   const help = pilot.querySelector('[data-bank-onboarding-help]');
   help.id = 'supplierBankOnboardingHelp';
@@ -7741,51 +7741,101 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     de:['Bankkonto für Auszahlungen','Wir öffnen ein sicheres Formular unseres Zahlungspartners Stripe. Gib dort deine Bankverbindung (IBAN) ein und bestätige bei Bedarf deine Identität. Danach kehrst du zu RentInOrbit zurück.','Bankkonto hinzufügen','Auszahlungsstatus prüfen','Das Formular für das Bankkonto konnte nicht geöffnet werden. Versuche es später erneut.','Dein Bankkonto ist für Auszahlungen bereit.','Dein Bankkonto ist noch nicht bestätigt. Schließe die Bestätigung im Formular unseres Zahlungspartners ab.','Der Auszahlungsstatus konnte nicht geprüft werden. Versuche es später erneut.'],
     ru:['Банковский счёт для выплат','Мы откроем защищённую форму нашего платёжного партнёра Stripe. Укажите номер банковского счёта (IBAN) и при необходимости подтвердите личность. Затем вы вернётесь в RentInOrbit.','Добавить банковский счёт','Проверить готовность к выплатам','Не удалось открыть форму для добавления банковского счёта. Попробуйте позже.','Банковский счёт готов к выплатам.','Банковский счёт ещё не подтверждён. Завершите проверку в форме нашего платёжного партнёра.','Не удалось проверить готовность к выплатам. Попробуйте позже.']
   };
-  let messageIndex = null;
+  const bankV1Copy={
+    lt:['Tvarkyti banko sąskaitą','Ankstesnis registracijos bandymas tikrinamas. Naujos paskyros dar nekursime.','Nepavyko atidaryti banko sąskaitos nustatymų.'],
+    en:['Manage bank account','The previous onboarding attempt is under review. We will not create another account yet.','Couldn’t open bank account settings.'],
+    es:['Gestionar cuenta bancaria','Estamos revisando el intento anterior. Todavía no crearemos otra cuenta.','No se pudo abrir la configuración de la cuenta bancaria.'],
+    de:['Bankkonto verwalten','Der vorherige Registrierungsversuch wird geprüft. Wir erstellen noch kein weiteres Konto.','Die Bankkontoeinstellungen konnten nicht geöffnet werden.'],
+    ru:['Управлять банковским счётом','Предыдущая попытка регистрации проверяется. Пока мы не создадим ещё один аккаунт.','Не удалось открыть настройки банковского счёта.']
+  };
+  let messageIndex = null, v1Pilot=false, v1Message=null;
   function localizeBankOnboarding() {
     const lang=window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang;
     const copy=bankCopy[lang]||bankCopy.lt;
+    const v1Copy=bankV1Copy[lang]||bankV1Copy.lt;
     pilot.querySelector('h2').textContent=copy[0];
     help.textContent=copy[1];
     connect.textContent=copy[2];
     refresh.textContent=copy[3];
-    message.textContent=messageIndex===null?'':copy[messageIndex];
+    manage.textContent=v1Copy[0];
+    message.textContent=v1Message!==null?v1Copy[v1Message]:messageIndex===null?'':copy[messageIndex];
   }
   document.addEventListener('rentinorbit:language-changed',localizeBankOnboarding);
   localizeBankOnboarding();
   let generation = 0;
+  function stripePilotRedirect(value) {
+    const url=new URL(value);
+    if(url.protocol!=='https:'||url.port||url.username||url.password||
+       !['connect.stripe.com','accounts.stripe.com','dashboard.stripe.com'].includes(url.hostname))throw Error('Invalid onboarding URL');
+    window.location.assign(url.href);
+  }
+  function applyV1PilotStatus(status) {
+    manage.hidden=!(v1Pilot&&status.connectApi==='v1_express_sct_live'&&status.detailsSubmitted===true);
+    v1Message=v1Pilot&&status.state==='reconciliation_required'?1:null;
+    connect.disabled=v1Message===1;
+  }
   async function showPilot() {
     const current = ++generation;
     pilot.hidden = true;
+    manage.hidden=true;
+    v1Pilot=false;
+    v1Message=null;
+    messageIndex=null;
+    connect.disabled=false;
+    localizeBankOnboarding();
     try {
       const config = await apiJson('/api/config');
-      if (current === generation) pilot.hidden = !config.publicConnectPilot;
+      if (current!==generation) return;
+      pilot.hidden = !config.publicConnectPilot;
+      v1Pilot=config.publicConnectV1Pilot===true&&!pilot.hidden;
+      if(v1Pilot){
+        const status=await apiJson('/api/stripe/connect/status');
+        if(current===generation){applyV1PilotStatus(status);localizeBankOnboarding();}
+      }
     } catch {}
   }
   document.addEventListener('rentinorbit:auth-ui-updated', showPilot);
   showPilot();
   connect.addEventListener('click', async () => {
+    const current=generation;
     connect.disabled = true;
     try {
       await apiJson('/api/stripe/connect/create-account', {method:'POST', body:JSON.stringify({
         country:'LT', legalEntityType:'individual', onboardingRequested:true
       })});
+      if(current!==generation)return;
       const {url} = await apiJson('/api/stripe/connect/hosted-onboarding-link', {method:'POST', body:'{}'});
-      window.location.assign(url);
-    } catch {
-      messageIndex = 4;
-      localizeBankOnboarding();
-    } finally { connect.disabled = false; }
+      if(current===generation)stripePilotRedirect(url);
+    } catch (error) {
+      if(current===generation){
+        messageIndex = 4;
+        v1Message=v1Pilot&&/RECONCILIATION_REQUIRED|REVIEW_REQUIRED/.test(error?.code||'')?1:null;
+        localizeBankOnboarding();
+      }
+    } finally { if(current===generation)connect.disabled = v1Message===1; }
   });
   refresh.addEventListener('click', async () => {
+    const current=generation;
     refresh.disabled = true;
     try {
       const status = await apiJson('/api/stripe/connect/status');
+      if(current!==generation)return;
+      applyV1PilotStatus(status);
       messageIndex = status.bankPayoutsReady ? 5 : 6;
       localizeBankOnboarding();
     } catch {
-      messageIndex = 7;
-      localizeBankOnboarding();
+      if(current===generation){messageIndex = 7;localizeBankOnboarding();}
     } finally { refresh.disabled = false; }
+  });
+  manage.addEventListener('click',async()=>{
+    if(!v1Pilot||manage.hidden)return;
+    const current=generation;
+    manage.disabled=true;
+    try{
+      const {url}=await apiJson('/api/stripe/connect/login-link',{method:'POST',body:'{}'});
+      if(current===generation)stripePilotRedirect(url);
+    }catch{
+      if(current===generation){v1Message=2;localizeBankOnboarding();}
+    }finally{manage.disabled=false;}
   });
 }
