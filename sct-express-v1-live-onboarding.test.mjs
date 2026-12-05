@@ -4,11 +4,12 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js';
 import {createCommercialStripeClient} from './modules/commercial-sct-client.js';
+import {connectV1ReviewConfig,resolveConnectV1ReviewSupplier,connectV1PilotHasReceipt} from './modules/connect-v1-review-routes.js';
 import {installSctOnboardingRoutes} from './modules/sct-onboarding-routes.js';
 
 const key='rk_live_local_mock_only';
 const platform='acct_PinnedPlatform';
-const pilot={userId:'supplier-pilot',email:'supplier@example.test'};
+const pilot={userId:'USR-1796367809806-1234abcf',email:'supplier@example.test'};
 const other={userId:'supplier-other',email:'other@example.test'};
 const admin={userId:'local-admin',email:'admin@example.test'};
 const input={country:'LT',legalEntityType:'individual',onboardingRequested:true};
@@ -44,13 +45,13 @@ function fixture(t){
   async registerRecipient(...args){calls.transactions.push(args);return {onboardingOnly:true};}};
  const env={STRIPE_MODE:'live',STRIPE_SECRET_KEY:key,CONNECT_ONBOARDING_ONLY_ENABLED:'true',
   COMMERCIAL_SCT_RUNTIME_ENABLED:'false',COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:platform,APP_URL:'https://example.test'};
- const service=(enabled,overrides={})=>createSctSupplierOnboarding({db,stripe,runtime,
+ const service=(enabled,overrides={},review=enabled)=>createSctSupplierOnboarding({db,stripe,runtime,reviewSupplierId:review?pilot.userId:null,
   now:()=>1_800_000_000_000,env:{...env,...(enabled?{CONNECT_ACCOUNTS_V1_LIVE_ENABLED:'true',CONNECT_ACCOUNTS_V1_LIVE_SUPPLIER_ID:pilot.userId}:{}),...overrides}});
  const row=u=>db.prepare('SELECT * FROM sct_supplier_onboarding WHERE user_id=?').get(dbKey(u));
  const setupPrior=async()=>{const v2=await service(false);await assert.rejects(v2.create(pilot,input),/rejection/);return row(pilot);};
  function evidence(service,overrides={}){return {supplierUserId:pilot.userId,
   expectedRequestFingerprint:service.v2ReconciliationStatus(admin,{supplierUserId:pilot.userId}).expectedRequestFingerprint,
-  stripeRequestIds:['req_reviewed403'],workbenchEvidenceReference:'case-decision-1',historyComplete:true,noAccountCreated:true,...overrides};}
+  stripeRequestIds:['req_reviewed403','req_second403'],workbenchEvidenceReference:'case-decision-1',historyComplete:true,noAccountCreated:true,...overrides};}
  return {stripe,db,calls,data,service,row,setupPrior,evidence};
 }
 
@@ -68,7 +69,7 @@ test('disabled by default, v2 evidence immutable, only exact reviewed owner swit
  await assert.rejects(v1.reconcileV2ForLiveV1(other,f.evidence(v1)),/ADMIN_REQUIRED/);
  await assert.rejects(v1.reconcileV2ForLiveV1(admin,f.evidence(v1,{supplierUserId:other.userId})),/TARGET_REQUIRED/);
  await assert.rejects(v1.reconcileV2ForLiveV1(admin,f.evidence(v1,{expectedRequestFingerprint:'a'.repeat(64)})),/BINDING_MISMATCH/);
- await assert.rejects(v1.reconcileV2ForLiveV1(admin,f.evidence(v1,{stripeRequestIds:['req_wrong']})),/ATTEMPT_UNCERTAIN/);
+ await assert.rejects(v1.reconcileV2ForLiveV1(admin,f.evidence(v1,{stripeRequestIds:['req_wrong','req_alsoWrong']})),/ATTEMPT_UNCERTAIN/);
  await assert.rejects(v1.reconcileV2ForLiveV1(admin,f.evidence(v1,{historyComplete:false})),/EVIDENCE_REQUIRED/);
  assert.equal((await v1.reconcileV2ForLiveV1(admin,f.evidence(v1))).state,'reconciled');
  assert.deepEqual(f.row(pilot),original);
@@ -173,7 +174,9 @@ test('historical pre-journal denied row requires reviewed Workbench evidence and
 });
 
 test('real supplier HTTP route uses session identity and rejects parallel v1 provider creation across service instances',async t=>{
- const f=fixture(t),main=await f.service(true),second=await f.service(true);
+ const f=fixture(t);await f.setupPrior();
+ const review=await f.service(false,{},true);await review.reconcileV2ForLiveV1(admin,f.evidence(review));
+ const main=await f.service(true),second=await f.service(true);
  let release,entered;
  const released=new Promise(r=>{release=r;}),started=new Promise(r=>{entered=r;});
  const providerCreate=f.stripe.accounts.create;
@@ -196,7 +199,51 @@ test('real supplier HTTP route uses session identity and rejects parallel v1 pro
  }finally{release();}
  const response=await first;assert.equal(response.status,200);
  assert.equal((await response.json()).connectApi,'v1_express_sct_live');
- assert.equal(f.calls.v1.length,1);assert.equal(f.calls.v2.length,0);
+ assert.equal(f.calls.v1.length,1);assert.equal(f.calls.v2.length,1);
  assert.equal(f.calls.v1[0].payload.metadata.rentinorbitUserId,pilot.userId);
  assert.equal(f.row(other),undefined);
+});
+
+test('isolated split sequence: review-only records both 403s before the distinct LIVE registration can be enabled',async t=>{
+ const f=fixture(t);
+ const before=await f.service(false);
+ await assert.rejects(before.create(pilot,input),/rejection/);
+ f.stripe.v2.core.accounts.create=async()=>{f.calls.v2.push('mock-second');throw denied('req_second403');};
+ await assert.rejects(before.create(pilot,input),/rejection/);
+ const original=f.row(pilot);
+ const staging={RENTINORBIT_STAGING:'true',RENTINORBIT_PUBLIC_LISTING_INTAKE:'true',
+  RENTINORBIT_LISTING_INTAKE_ONLY:'true',CONNECT_ONBOARDING_ONLY_ENABLED:'false',COMMERCIAL_SCT_RUNTIME_ENABLED:'false',
+  RENTINORBIT_DEMO_PAYMENTS:'false',COMMISSION_ISSUANCE_ENABLED:'false',CONNECT_ONBOARDING_SECRET_KEY:key,
+  CONNECT_PLATFORM_ACCOUNT_ID:platform,CONNECT_ACCOUNTS_V1_REVIEW_CREATED_MS:String(original.created_ms)};
+ assert.equal(connectV1ReviewConfig(staging),null);
+ const reviewEnv={...staging,CONNECT_ACCOUNTS_V1_REVIEW_ENABLED:'true',CONNECT_ACCOUNTS_V1_LIVE_ENABLED:'false'};
+ for(const patch of [{RENTINORBIT_STAGING:'false'},{COMMERCIAL_SCT_RUNTIME_ENABLED:'true'},
+  {RENTINORBIT_LISTING_INTAKE_ONLY:'false'},{RENTINORBIT_DEMO_PAYMENTS:'true'}])assert.throws(()=>connectV1ReviewConfig({...reviewEnv,...patch}));
+ const reviewConfig=connectV1ReviewConfig(reviewEnv);
+ assert.equal(resolveConnectV1ReviewSupplier(f.db,reviewConfig),pilot.userId);
+ assert.equal(resolveConnectV1ReviewSupplier(f.db,{...reviewConfig,createdMs:original.created_ms+1}),null);
+ assert.equal(resolveConnectV1ReviewSupplier(f.db,reviewConfig,other.userId),null);
+ assert.equal(connectV1PilotHasReceipt(f.db,pilot.userId),false);
+ const premature=await f.service(true,{},false);
+ await assert.rejects(premature.create(pilot,input),/RECONCILIATION_REQUIRED/);
+ const review=await f.service(false,{},true);
+ assert.equal(review.v2ReconciliationStatus(admin,{supplierUserId:pilot.userId}).state,'requires_workbench_review');
+ await assert.rejects(review.create(pilot,input),/LIVE_V1_DISABLED/);
+ await assert.rejects(review.reconcileV2ForLiveV1(admin,f.evidence(review,{stripeRequestIds:['req_reviewed403']})),/EVIDENCE_REQUIRED/);
+ await assert.rejects(review.reconcileV2ForLiveV1(admin,f.evidence(review,{stripeRequestIds:['req_reviewed403','req_wrong']})),/ATTEMPT_UNCERTAIN/);
+ assert.equal((await review.reconcileV2ForLiveV1(admin,f.evidence(review))).state,'reconciled');
+ assert.deepEqual(f.row(pilot),original);
+ const receipt=f.db.prepare('SELECT * FROM sct_onboarding_v2_reconciliations').get();
+ assert.deepEqual(JSON.parse(receipt.evidence_json).stripeRequestIds,['req_reviewed403','req_second403']);
+ assert.deepEqual(JSON.parse(receipt.original_command_json),original);
+ assert.equal(connectV1PilotHasReceipt(f.db,pilot.userId),true);
+ await assert.rejects(review.create(pilot,input),/LIVE_V1_DISABLED/);
+ assert.deepEqual(f.calls.lists.map(([family,p])=>[family,p.closed]),[['v1',undefined],['v2',false],['v2',true]]);
+ assert.equal(f.calls.v1.length,0);
+ assert.equal(f.calls.v2.length,2);
+ const separatelyEnabled=await f.service(true,{},false);
+ assert.equal((await separatelyEnabled.create(pilot,input)).connectApi,'v1_express_sct_live');
+ assert.equal(connectV1PilotHasReceipt(f.db,pilot.userId),true);
+ assert.equal(f.calls.v1.length,1);
+ assert.equal(f.calls.payments,0);
 });

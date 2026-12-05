@@ -25,7 +25,7 @@ import {createPasswordRecovery,decodeResetMail,RESET_REPLY} from './modules/pass
 import {installIsolatedRecoveryProbe} from './modules/isolated-recovery-probe.js';
 import {createSctTestRuntime,createPersistentSctTestRuntime} from './modules/sct-test-runtime.js';
 import {installSctOnboardingRoutes} from './modules/sct-onboarding-routes.js';
-import {connectV1PilotSupplierId,connectV1ReviewRoute,installConnectV1ReviewRoutes} from './modules/connect-v1-review-routes.js';
+import {connectV1PilotSupplierId,connectV1ReviewConfig,resolveConnectV1ReviewSupplier,connectV1PilotHasReceipt,connectV1ReviewRoute,installConnectV1ReviewRoutes} from './modules/connect-v1-review-routes.js';
 import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js';
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
 import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
@@ -413,7 +413,11 @@ if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_
 const publicConnectPilot=publicConnectPilotConfig(process.env);
 const publicLiveV1Webhook=Boolean(publicConnectPilot)&&standaloneLiveV1WebhookRequested;
 const connectV1PilotOwner=connectV1PilotSupplierId(process.env);
-const connectV1ReviewEnabled=Boolean(connectV1PilotOwner&&!catalogOnly&&(publicConnectPilot||process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true'));
+const connectV1Review=connectV1ReviewConfig(process.env);
+const connectV1ReviewOwner=resolveConnectV1ReviewSupplier(db,connectV1Review,connectV1PilotOwner);
+const connectV1ReviewEnabled=Boolean(connectV1Review);
+if(connectV1ReviewEnabled)console.log(JSON.stringify({type:'connect_v1_admin_review_ready',
+  targetPinned:Boolean(connectV1ReviewOwner),registrationEnabled:Boolean(connectV1PilotOwner&&connectV1PilotHasReceipt(db,connectV1PilotOwner))}));
 const guardListingIntake=listingIntakeGuard(listingIntakeOnly);
 app.use('/api',function guardPublicConnectPilot(req,res,next){
   if(publicLiveV1Webhook&&req.method==='POST'&&req.path==='/stripe/webhook')return next();
@@ -424,6 +428,8 @@ app.use('/api',function guardPublicConnectPilot(req,res,next){
     const user=sessionUser(req);
     if(!user)return res.sendStatus(401);
     if(!publicConnectPilotAllows(publicConnectPilot,user)||(v1BankSelfService&&user.userId!==connectV1PilotOwner))return res.sendStatus(403);
+    if(req.method==='POST'&&user.userId===connectV1PilotOwner&&!connectV1PilotHasReceipt(db,connectV1PilotOwner))
+      return res.status(409).json({code:'SCT_ONBOARDING_RECONCILIATION_REQUIRED'});
     return next();
   }
   return guardListingIntake(req,res,next);
@@ -477,10 +483,20 @@ const testCardWallet=commercialSandbox&&process.env.RENTINORBIT_CARD_WALLET_TEST
     stripe:createIsolatedStripeTestClient(stripeKey)}) : null;
 const onboardingOnlyEnabled=process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true';
 if(onboardingOnlyEnabled&&(commercialRuntime||privateTestRequested()))throw Error('CONNECT_ONBOARDING_ONLY_REQUIRES_SEPARATE_STORE');
-let sctOnboardingPromise=null;
+let sctOnboardingPromise=null,connectV1ReviewPromise=null;
+function getConnectV1ReviewService(){
+ if(!connectV1ReviewEnabled||!connectV1ReviewOwner)throw Error('SCT_CONNECT_V1_REVIEW_TARGET_UNVERIFIED');
+ if(!connectV1ReviewPromise)connectV1ReviewPromise=createOnboardingOnly({
+  db,publicCatalog:true,reviewSupplierId:connectV1ReviewOwner,
+  stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),
+  env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_ACCOUNTS_V1_LIVE_ENABLED:'false',STRIPE_MODE:'live',
+    STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:connectV1Review.platformAccount}
+ }).then(({v2ReconciliationStatus,reconcileV2ForLiveV1})=>({v2ReconciliationStatus,reconcileV2ForLiveV1})).catch(err=>{connectV1ReviewPromise=null;throw err;});
+ return connectV1ReviewPromise;
+}
 function getSctOnboarding(){
  if(onboardingOnlyEnabled||publicConnectPilot){
-  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,publicCatalog:Boolean(publicConnectPilot),stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
+  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,publicCatalog:Boolean(publicConnectPilot),reviewSupplierId:connectV1ReviewOwner,stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
   return sctOnboardingPromise;
  }
  if(!sctRuntime)throw new Error('SCT_RUNTIME_REQUIRED');
@@ -2111,7 +2127,7 @@ app.get('/api/config', (req,res)=>{
   res.json({
     testCardWalletEnabled:Boolean(testCardWallet),
     publicConnectPilot:pilotAllowed,
-    publicConnectV1Pilot:Boolean(pilotAllowed&&connectV1PilotOwner===pilotUser?.userId),
+    publicConnectV1Pilot:Boolean(pilotAllowed&&connectV1PilotOwner===pilotUser?.userId&&connectV1PilotHasReceipt(db,connectV1PilotOwner)),
     catalogOnly,
     listingIntakeOnly,
     stripePublishableKey:(catalogOnly||listingIntakeOnly)?'':(process.env.STRIPE_PUBLISHABLE_KEY || ''),
@@ -2907,7 +2923,7 @@ app.get('/api/readiness',(req,res)=>{
   res.status(gate.ready?200:503).json({ready:gate.ready,environment:runtimeConfig.nodeEnv,checks:gate.checks,blocking:gate.blocking,database:gate.database,stripe:gate.stripe,email:gate.email,version:APP_VERSION});
 });
 
-installConnectV1ReviewRoutes(app,{enabled:()=>connectV1ReviewEnabled,supplierId:connectV1PilotOwner,getService:getSctOnboarding,
+installConnectV1ReviewRoutes(app,{enabled:()=>connectV1ReviewEnabled,supplierId:connectV1ReviewOwner,getService:getConnectV1ReviewService,
  requireRole,limit:simpleRateLimit({windowMs:60000,max:5,keyPrefix:'sct-v1-reconciliation'}),origin:new URL(appUrl).origin});
 installSctOnboardingRoutes(app,{enabled:()=>!!sctRuntime||onboardingOnlyEnabled||!!publicConnectPilot,allowed:req=>publicConnectPilot?publicConnectPilotAllows(publicConnectPilot,req.appUser):onboardingPilotSupplierAllowed(req),getService:getSctOnboarding,requireRole,rateLimit:simpleRateLimit({windowMs:60000,max:12,keyPrefix:'sct-onboarding'})});
 

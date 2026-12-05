@@ -8,7 +8,7 @@ const supplierId='USR-1796367809806-1234abcf';
 const origin='https://rentinorbit.example';
 const path='/api/admin/stripe/connect-v1/reconcile';
 const fingerprint='a'.repeat(64);
-const proof={expectedRequestFingerprint:fingerprint,stripeRequestIds:['req_ProofOne'],
+const proof={expectedRequestFingerprint:fingerprint,stripeRequestIds:['req_ProofOne','req_ProofTwo'],
  workbenchEvidenceReference:'workbench:case-1',historyComplete:true,noAccountCreated:true};
 
 test('LIVE v1 is default off and requires a single exact local supplier ID',()=>{
@@ -52,6 +52,7 @@ test('only same-origin admin with complete evidence can reconcile the scoped sup
  assert.equal((await request({role:'supplier'})).status,403);
  assert.equal((await request({method:'POST',body:proof})).status,403);
  assert.equal((await request({method:'POST',refererOrigin:'https://other.example',body:proof})).status,403);
+ assert.equal((await request({method:'POST',refererOrigin:origin,body:{...proof,stripeRequestIds:['req_ProofOne']}})).status,400);
  assert.equal((await request({method:'POST',refererOrigin:origin,body:{...proof,historyComplete:false}})).status,400);
  assert.equal((await request({method:'POST',refererOrigin:origin,body:{...proof,stripeRequestIds:['req_ProofOne','req_ProofOne']}})).status,400);
  assert.equal(initializations,0);
