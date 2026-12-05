@@ -54,8 +54,8 @@ function fixture(t){
   async registerRecipient(){calls.runtime++;return {onboardingOnly:true};}};
  const env={STRIPE_MODE:'live',STRIPE_SECRET_KEY:key,CONNECT_ONBOARDING_ONLY_ENABLED:'true',
   COMMERCIAL_SCT_RUNTIME_ENABLED:'false',COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:platform,APP_URL:'https://example.test'};
- const service=(general=true,reviewSupplierId=null)=>createSctSupplierOnboarding({db,stripe,runtime,reviewSupplierId,
-  now:()=>time,env:{...env,CONNECT_ACCOUNTS_V1_GENERAL_ENABLED:String(general)}});
+ const service=(general=true,reviewSupplierId=null,extraEnv={})=>createSctSupplierOnboarding({db,stripe,runtime,reviewSupplierId,
+  now:()=>time,env:{...env,CONNECT_ACCOUNTS_V1_GENERAL_ENABLED:String(general),...extraEnv}});
  return {service,db,stripe,provider,calls,age:ms=>{time+=ms;},
   row:u=>db.prepare('SELECT * FROM sct_supplier_onboarding WHERE user_id=?').get(u.userId)};
 }
@@ -191,4 +191,63 @@ test('a same-email local connection blocks enrollment without probing or creatin
  assert.equal(f.row(supplier),undefined);
  assert.equal(f.calls.lists.length,0);
  assert.equal(f.calls.v1.length,0);
+});
+
+test('verified rekey: an earlier conclusive LIVE v1 denial can replay only its saved command',async t=>{
+ const f=fixture(t),s=await f.service(),provision=f.stripe.accounts.create;
+ let deniedCalls=0, firstAttempt;
+ f.stripe.accounts.create=async(payload,options)=>{
+  deniedCalls++;firstAttempt={payload,options};
+  throw Object.assign(Error('mock old key denied'),{statusCode:403,code:'more_permissions_required',requestId:'req_V1OldKeyDenied'});
+ };
+ await assert.rejects(s.create(supplier,input),/mock old key denied/);
+ const saved=f.row(supplier);
+ assert.equal(saved.status,'provider_access_denied');
+ assert.equal(saved.account_id,null);
+ assert.equal((await s.status(supplier)).state,'retry_after_permission');
+ await assert.rejects(s.create(supplier,input),/PROVIDER_ACCESS_DENIED/);
+ assert.equal(deniedCalls,1);
+ f.age(1000);
+ const proof={CONNECT_ACCOUNTS_V1_VERIFIED_REKEY_AT_MS:'1800000001000'};
+ const verified=await f.service(true,null,proof);
+ assert.equal((await verified.status(supplier)).state,'retry_available');
+ assert.deepEqual(f.row(supplier),saved);
+ // A newly discovered account still blocks the write, including a closed v2 account.
+ const readV2=f.stripe.v2.core.accounts.list;
+ f.stripe.v2.core.accounts.list=async params=>params.closed?
+  {data:[{id:'acct_ClosedDiscovered',livemode:true,metadata:{rentinorbitUserId:supplier.userId}}],next_page_url:null}:
+  readV2(params);
+ await assert.rejects(verified.create(supplier,input),/REMOTE_ACCOUNT_REQUIRES_REVIEW/);
+ assert.equal(deniedCalls,1);
+ f.stripe.v2.core.accounts.list=readV2;
+ f.stripe.accounts.create=provision;
+ const created=await verified.create(supplier,input);
+ assert.equal(created.connectApi,'v1_express_sct_live');
+ assert.equal(f.calls.v1.length,1);
+ assert.deepEqual(f.calls.v1[0],firstAttempt);
+ assert.equal(f.row(supplier).request_key,saved.request_key);
+ assert.equal(f.row(supplier).payload,saved.payload);
+ assert.equal(f.calls.v2.length,0);
+});
+
+test('verified rekey: future proof, fresh denial, and expired v1 command stay blocked',async t=>{
+ const f=fixture(t),s=await f.service();
+ let attempts=0;
+ f.stripe.accounts.create=async()=>{
+  throw Object.assign(Error('mock scope denial'),{statusCode:403,code:'more_permissions_required',requestId:'req_V1ScopeDenied'+(++attempts)});
+ };
+ await assert.rejects(s.create(supplier,input),/mock scope denial/);
+ const proof={CONNECT_ACCOUNTS_V1_VERIFIED_REKEY_AT_MS:'1800000001000'};
+ const verified=await f.service(true,null,proof);
+ assert.equal((await verified.status(supplier)).state,'retry_after_permission');
+ await assert.rejects(verified.create(supplier,input),/PROVIDER_ACCESS_DENIED/);
+ f.age(1000);
+ await assert.rejects(verified.create(supplier,input),/mock scope denial/);
+ assert.equal((await verified.status(supplier)).state,'retry_after_permission');
+ await assert.rejects(verified.create(supplier,input),/PROVIDER_ACCESS_DENIED/);
+ assert.equal(attempts,2);
+ f.age(23*3600000);
+ assert.equal((await verified.status(supplier)).state,'reconciliation_required');
+ await assert.rejects(verified.create(supplier,input),/RECONCILIATION_REQUIRED/);
+ assert.equal(attempts,2);
 });

@@ -241,6 +241,19 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
   const at=now();
   return isV1(r)?Number.isSafeInteger(r.created_ms)&&at>=r.created_ms&&at-r.created_ms<23*3600000:isSctOnboardingRetrySafe(r.created_ms,at);
  };
+ // A replacement-key readback does not clear a denial by itself. A verified
+ // rekey boundary permits replay only of an earlier, conclusively denied LIVE
+ // v1 command; a later denial requires new verification. No secret is logged.
+ const rekeyValue=env.CONNECT_ACCOUNTS_V1_VERIFIED_REKEY_AT_MS||'';
+ const verifiedRekeyMs=/^\d{13}$/.test(rekeyValue)?Number(rekeyValue):null;
+ function canRetryDeniedLiveV1(r){
+  if(!liveV1General||!isV1(r)||r.account_id||r.status!=='provider_access_denied'||
+     !Number.isSafeInteger(verifiedRekeyMs)||verifiedRekeyMs>now()||!canRetry(r))return false;
+  const last=db.prepare(`SELECT event_type,stripe_request_id,created_ms FROM sct_onboarding_provider_history
+    WHERE user_id=? AND request_key=? AND api_family='v1' ORDER BY event_id DESC LIMIT 1`).get(r.user_id,r.request_key);
+  return last?.event_type==='denied'&&requestPattern.test(last.stripe_request_id||'')&&
+   Number.isSafeInteger(last.created_ms)&&last.created_ms>=r.created_ms&&last.created_ms<verifiedRekeyMs;
+ }
  function verify(account,r){
   if(account?.id!==r.account_id||account.livemode!==live||account.dashboard!=='express'||account.identity?.country!=='LT'||account.identity?.entity_type!==r.entity_type||
    !account.configuration?.recipient||account.configuration?.merchant||account.defaults?.responsibilities?.fees_collector!=='application'||account.defaults?.responsibilities?.losses_collector!=='application'||
@@ -289,7 +302,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
   if(!r.account_id){
    const receipt=live&&!isV1(r)?priorReceipt(r):null,migration=wantsLiveV1(u)&&!isV1(r);
    const state=migration?(r.status==='provider_access_denied'&&connectV1ReceiptApproved(receipt,r)?'retry_available':'reconciliation_required'):
-    receipt?'reconciliation_required':canRetry(r)?(r.status==='provider_access_denied'?'retry_after_permission':'retry_available'):'reconciliation_required';
+    receipt?'reconciliation_required':canRetry(r)?(r.status==='provider_access_denied'&&!canRetryDeniedLiveV1(r)?'retry_after_permission':'retry_available'):'reconciliation_required';
    return noMoney(state,isV1(r)||migration?v1ConnectApi:connectApi);
   }
   const a=verify(await stripe.v2.core.accounts.retrieve(r.account_id,{include}),r);
@@ -364,6 +377,14 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
     existingBinding(currentOwner,true);
    }
    if(!canRetry(r))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+   if(liveV1General&&r.status==='provider_access_denied'){
+    if(!canRetryDeniedLiveV1(r))fail('SCT_ONBOARDING_PROVIDER_ACCESS_DENIED');
+    // A rekey does not waive duplicate checks. Keep the original payload and
+    // idempotency key and exhaust the v1, open v2, and closed v2 read lists.
+    await inspectRemoteAbsence(u,renew);
+    if(!canRetry(r))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+    if(!canRetryDeniedLiveV1(r))fail('SCT_ONBOARDING_PROVIDER_ACCESS_DENIED');
+   }
    renew();
    const operationId=randomUUID();let a;
    audit(operationId,r,'started');
