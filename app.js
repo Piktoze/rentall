@@ -870,7 +870,7 @@ function applyStripeLiveStatus(st){
   const connectButton=document.getElementById('connectStripeBtn');
   connectButton.textContent=window.rioSelfServiceText(hasAccount?'continueSetup':'activate');
   connectButton.hidden=fullyReady||st?.demo===true;
-  connectButton.disabled=!!stripeOnboardingOwner||reviewRequired||state==='retry_after_permission'||state==='unavailable'||!st;
+  connectButton.disabled=legacyMigration||!!stripeOnboardingOwner||reviewRequired||state==='retry_after_permission'||state==='unavailable'||!st;
   const notes=stripeLiveV1Text();
   document.getElementById('rioLiveV1BankIntro').textContent=liveV1?notes[0]:'';
   const launchNote=document.getElementById('rioLiveV1BookingGate');
