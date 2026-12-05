@@ -1,4 +1,4 @@
-const CACHE='rentinorbit-v203-shell-v276';
+const CACHE='rentinorbit-v203-shell-v277';
 const CORE=[
   '/',
   '/index.html',
@@ -9,7 +9,8 @@ const CORE=[
   '/modules/i18n-v161.js?v=230',
   '/modules/ux-cleanup-v193.js?v=203',
   '/modules/self-service-copy.js?v=2',
-  '/app.js?v=275',
+  '/modules/p2-payout-guidance.js?v=3',
+  '/app.js?v=276',
   '/modules/renter-response-deadline-v189.js?v=203',
   '/modules/renter-booking-status-v190.js?v=203',
   '/modules/renter-alternatives-v191.js?v=204',

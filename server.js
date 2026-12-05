@@ -6,7 +6,7 @@ import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
 import {PUBLIC_CATALOG_FIXED_PATHS,catalogCanonicalPathIsSafe,publicCatalogIndexingEligible,publicCatalogHtmlIndexable} from './modules/public-catalog-indexing.js';
 import {createTestCardWallet,installTestCardWalletRoutes} from './modules/test-card-wallet.js';
-import {publicConnectPilotConfig,publicConnectPilotAllows,publicConnectPilotRoute} from './modules/public-connect-pilot.js';
+import {publicConnectPilotConfig,publicConnectPilotAllows,publicConnectPilotRoute,liveV1GeneralConnectConfig,liveV1GeneralConnectRoute,liveV1GeneralConnectAccess} from './modules/public-connect-pilot.js';
 import {bootstrapListingIntakeAdmin} from './modules/listing-intake-admin.js';
 import {listingIntakeAccess,listingIntakeSupplierEmailAllowed,listingIntakeSessionAllowed} from './modules/listing-intake-access.js';
 import {installIssuedCommissionDocuments,issuedDeliveryEnabled} from './modules/issued-commission-documents.js';
@@ -251,7 +251,9 @@ app.use((req,res,next)=>{
 });
 
 const webhookPreflight = liveWebhookPreflight(process.env);
-const standaloneLiveV1WebhookRequested=Boolean(connectV1PilotSupplierId(process.env))&&
+const generalLiveV1Connect=liveV1GeneralConnectConfig(process.env);
+const standaloneLiveV1WebhookRequested=Boolean(generalLiveV1Connect?.registrationOnly)||
+  Boolean(connectV1PilotSupplierId(process.env))&&
   (process.env.CONNECT_ONBOARDING_ONLY_ENABLED==='true'||process.env.RENTINORBIT_PUBLIC_CONNECT_ENABLED==='true');
 if (webhookPreflight&&!standaloneLiveV1WebhookRequested) {
   // Deliveries are signature-checked before private access; this handler never settles transactions.
@@ -410,7 +412,7 @@ if(publicListingIntake){
 }
 const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialCommissionSeries({db,env:process.env});
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
-const publicConnectPilot=publicConnectPilotConfig(process.env);
+const publicConnectPilot=generalLiveV1Connect||publicConnectPilotConfig(process.env);
 const publicLiveV1Webhook=Boolean(publicConnectPilot)&&standaloneLiveV1WebhookRequested;
 const connectV1PilotOwner=connectV1PilotSupplierId(process.env);
 const connectV1Review=connectV1ReviewConfig(process.env);
@@ -418,10 +420,20 @@ const connectV1ReviewOwner=resolveConnectV1ReviewSupplier(db,connectV1Review,con
 const connectV1ReviewEnabled=Boolean(connectV1Review);
 if(connectV1ReviewEnabled)console.log(JSON.stringify({type:'connect_v1_admin_review_ready',
   targetPinned:Boolean(connectV1ReviewOwner),registrationEnabled:Boolean(connectV1PilotOwner&&connectV1PilotHasReceipt(db,connectV1PilotOwner))}));
+if(generalLiveV1Connect)console.info(JSON.stringify({type:'connect_v1_general_self_service_ready',
+  registrationOnly:generalLiveV1Connect.registrationOnly,registeredSupplierRequired:true,identityAllowlist:false}));
 const guardListingIntake=listingIntakeGuard(listingIntakeOnly);
 app.use('/api',function guardPublicConnectPilot(req,res,next){
   if(publicLiveV1Webhook&&req.method==='POST'&&req.path==='/stripe/webhook')return next();
   if(connectV1ReviewEnabled&&connectV1ReviewRoute(req.method,req.path))return next(); // admin role still required on the exact route
+  if(generalLiveV1Connect&&liveV1GeneralConnectRoute(req.method,req.path)){
+    res.set('Cache-Control','private, no-store');
+    const access=liveV1GeneralConnectAccess({config:generalLiveV1Connect,req,user:sessionUser(req),
+      origin:new URL(runtimeConfig.appUrl).origin,riskAccepted:supplierAccountRiskAccepted});
+    if(access.code)return res.status(access.status).json({code:access.code});
+    if(access.status!==200)return res.sendStatus(access.status);
+    return next();
+  }
   const v1BankSelfService=Boolean(connectV1PilotOwner)&&req.method==='POST'&&req.path==='/stripe/connect/login-link';
   if(publicConnectPilot&&(publicConnectPilotRoute(req.method,req.path)||v1BankSelfService)){
     res.set('Cache-Control','private, no-store');
@@ -489,13 +501,13 @@ function getConnectV1ReviewService(){
  if(!connectV1ReviewPromise)connectV1ReviewPromise=createOnboardingOnly({
   db,publicCatalog:true,reviewSupplierId:connectV1ReviewOwner,
   stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),
-  env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_ACCOUNTS_V1_LIVE_ENABLED:'false',STRIPE_MODE:'live',
+  env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_ACCOUNTS_V1_LIVE_ENABLED:'false',CONNECT_ACCOUNTS_V1_GENERAL_ENABLED:'false',STRIPE_MODE:'live',
     STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:connectV1Review.platformAccount}
  }).then(({v2ReconciliationStatus,reconcileV2ForLiveV1})=>({v2ReconciliationStatus,reconcileV2ForLiveV1})).catch(err=>{connectV1ReviewPromise=null;throw err;});
  return connectV1ReviewPromise;
 }
 function getSctOnboarding(){
- if(onboardingOnlyEnabled||publicConnectPilot){
+ if(onboardingOnlyEnabled||publicConnectPilot&&(!generalLiveV1Connect||generalLiveV1Connect.registrationOnly)){
   if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,publicCatalog:Boolean(publicConnectPilot),reviewSupplierId:connectV1ReviewOwner,stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
   return sctOnboardingPromise;
  }
@@ -873,13 +885,13 @@ function requireSupplierDirectChargeCapability(connection,res){
 }
 
 const standaloneLiveV1Webhook=standaloneLiveV1WebhookRequested&&(onboardingOnlyEnabled||publicLiveV1Webhook);
-const liveV1Webhook=Boolean(connectV1PilotOwner)&&(standaloneLiveV1Webhook||commercialRuntime?.mode==='live');
+const liveV1Webhook=Boolean(connectV1PilotOwner||generalLiveV1Connect)&&(standaloneLiveV1Webhook||commercialRuntime?.mode==='live');
 const webhookStripe=onboardingOnlyEnabled||publicLiveV1Webhook?createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY):stripe;
 const webhookMode=onboardingOnlyEnabled||publicLiveV1Webhook?'live':stripeMode;
 const verifyConnectV1Event=liveV1Webhook?createLiveV1ConnectWebhookHandler({db,
  stripe:standaloneLiveV1Webhook?webhookStripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),
  platformAccount:standaloneLiveV1Webhook?process.env.CONNECT_PLATFORM_ACCOUNT_ID:process.env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID}):null;
-const v1ConnectSecret=liveV1Webhook?(process.env.STRIPE_CONNECT_WEBHOOK_SECRET||
+const v1ConnectSecret=liveV1Webhook?(generalLiveV1Connect?.connectSecret||process.env.STRIPE_CONNECT_WEBHOOK_SECRET||
  (publicLiveV1Webhook&&webhookPreflight?process.env.STRIPE_LIVE_PREFLIGHT_CONNECT_SECRET:null)):null;
 const connectPayoutReconciler=(onboardingOnlyEnabled||sctRuntime)&&webhookStripe?createConnectPayoutReconciler({db,stripe:webhookStripe,livemode:webhookMode==='live'}):null;
 // Stripe webhook must receive RAW body.
@@ -932,6 +944,14 @@ app.post('/api/stripe/webhook',
     }
 
     const sig = req.headers['stripe-signature'];
+    // Keep platform-only preflight observational during registration-only rollout.
+    const preflightPlatformSecret=process.env.STRIPE_LIVE_PREFLIGHT_PLATFORM_SECRET;
+    if(generalLiveV1Connect?.registrationOnly&&webhookPreflight&&preflightPlatformSecret?.startsWith('whsec_')&&
+       preflightPlatformSecret!==v1ConnectSecret){
+      let platformProbe;
+      try{platformProbe=webhookStripe.webhooks.constructEvent(req.body,sig,preflightPlatformSecret);}catch{}
+      if(platformProbe&&!platformProbe.account)return webhookPreflight(req,res);
+    }
     let event,verifiedConnectSource=false;
 
     try {
@@ -2127,7 +2147,9 @@ app.get('/api/config', (req,res)=>{
   res.json({
     testCardWalletEnabled:Boolean(testCardWallet),
     publicConnectPilot:pilotAllowed,
-    publicConnectV1Pilot:Boolean(pilotAllowed&&connectV1PilotOwner===pilotUser?.userId&&connectV1PilotHasReceipt(db,connectV1PilotOwner)),
+    publicConnectV1Onboarding:Boolean(generalLiveV1Connect&&pilotAllowed),
+    publicConnectV1Pilot:Boolean(pilotAllowed&&(generalLiveV1Connect||
+      connectV1PilotOwner===pilotUser?.userId&&connectV1PilotHasReceipt(db,connectV1PilotOwner))),
     catalogOnly,
     listingIntakeOnly,
     stripePublishableKey:(catalogOnly||listingIntakeOnly)?'':(process.env.STRIPE_PUBLISHABLE_KEY || ''),

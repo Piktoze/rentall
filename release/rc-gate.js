@@ -10,6 +10,7 @@ delete process.env.RENTINORBIT_PUBLIC_CONNECT_ENABLED;
 delete process.env.CONNECT_ONBOARDING_SECRET_KEY;
 delete process.env.CONNECT_ACCOUNTS_V1_REVIEW_ENABLED;
 delete process.env.CONNECT_ACCOUNTS_V1_REVIEW_CREATED_MS;
+delete process.env.CONNECT_ACCOUNTS_V1_GENERAL_ENABLED;
 delete process.env.CONNECT_ACCOUNTS_V1_LIVE_ENABLED;
 delete process.env.CONNECT_ACCOUNTS_V1_LIVE_SUPPLIER_ID;
 delete process.env.STRIPE_LIVE_CONNECT_CANDIDATE_KEY;
@@ -58,6 +59,7 @@ const invoiceTestEnv={...rentalTestEnv,NODE_ENV:'test',DB_PATH:':memory:',RENTIN
  RAILWAY_VOLUME_MOUNT_PATH:'',PERSISTENT_DATA_DIR:'',UPLOADS_DIR:''};
 // Newly introduced LIVE v1 paths are tested with synthetic Stripe doubles only.
 execFileSync(process.execPath,['--test','connect-v1-review-routes.test.mjs','sct-express-v1-live-onboarding.test.mjs','sct-express-v1-readiness.test.mjs','commercial-sct-live-express-v1.test.mjs','sct-live-v1-connect-webhooks.test.mjs','sct-live-v1-connect-webhooks-http.test.mjs'],{stdio:'inherit',env:{...invoiceTestEnv,STRIPE_SECRET_KEY:'',STRIPE_WEBHOOK_SECRET:'',STRIPE_CONNECT_WEBHOOK_SECRET:''}});
+execFileSync(process.execPath,['--test','general-live-v1-http.test.mjs','general-live-v1-onboarding.test.mjs','commercial-sct-live-express-v1-general.test.mjs','live-v1-payout-ui.test.mjs'],{stdio:'inherit',env:{...invoiceTestEnv,STRIPE_SECRET_KEY:'',STRIPE_WEBHOOK_SECRET:'',STRIPE_CONNECT_WEBHOOK_SECRET:''}});
 execFileSync(process.execPath,['v203-stabilization.test.js'],{stdio:'inherit',env:invoiceTestEnv});
 // New financial commands and password recovery run only against disposable databases.
 execFileSync(process.execPath,['--test','onboarding-pilot-access.test.mjs','backup-write-coordination.test.mjs','test-commission-samples-http.test.mjs','connect-prelaunch.test.mjs','encrypted-backup-bundle.test.mjs','sct-supplier-onboarding-http.test.mjs','commercial-sct-runtime.test.mjs','commercial-sct-restart.test.mjs','private-test-recipient-onboarding.test.mjs','private-test-access.test.mjs','password-recovery.test.mjs','sct-test-runtime.test.mjs','isolated-recovery-probe.test.mjs','listing-intake-guard.test.mjs','listing-intake-storage.test.mjs','listing-intake-access.test.mjs','listing-intake-admin.test.mjs'],{stdio:'inherit',env:invoiceTestEnv});

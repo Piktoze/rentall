@@ -801,6 +801,19 @@ const stripeStatusCopy={
   ]
 };
 const stripeRetryCopy={"lt":["Galima pakartoti","Ankstesnis bandymas neužbaigtas. Galite saugiai pakartoti registraciją.","Stripe atmetė ankstesnį bandymą dėl platformos leidimų. Pakartokite registraciją, kai RentInOrbit patvirtins, kad leidimai sutvarkyti."],"en":["Retry available","The previous attempt did not finish. You can safely retry onboarding.","Stripe rejected the previous attempt because of platform permissions. Retry once RentInOrbit confirms the permissions are fixed."],"es":["Puedes reintentar","El intento anterior no terminó. Puedes volver a iniciar el registro con seguridad.","Stripe rechazó el intento anterior por los permisos de la plataforma. Reintenta cuando RentInOrbit confirme que se han corregido."],"de":["Erneuter Versuch möglich","Der vorherige Versuch wurde nicht abgeschlossen. Du kannst die Registrierung sicher erneut starten.","Stripe hat den vorherigen Versuch wegen fehlender Plattformberechtigungen abgelehnt. Starte die Registrierung erneut, sobald RentInOrbit die Korrektur bestätigt."],"ru":["Можно повторить","Предыдущая попытка не завершилась. Вы можете безопасно повторить регистрацию.","Stripe отклонил предыдущую попытку из-за прав доступа платформы. Повторите регистрацию после подтверждения RentInOrbit, что права доступа исправлены."]};
+const stripeV1LiveApi='v1_express_sct_live';
+const stripeLocale=()=>String(window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt').slice(0,2);
+const stripeV1Copy={
+  lt:['Atidarysime saugią mūsų mokėjimų partnerio formą. Joje įveskite savo IBAN ir, jei reikės, patvirtinkite tapatybę. Baigę grįšite čia.','Ankstesnę registraciją turime patikrinti. Kol ji tikrinama, antros paskyros nekursime.','Saugios formos nuoroda nebegalioja. Norėdami gauti naują, spauskite „Tęsti patvirtinimą“.','Kad galėtumėte tęsti, patvirtinkite nuomotojo atsakomybės sąlygas.','Nuomos mokėjimai dar neįjungti. Išmokų parengtis nereiškia, kad jau galite priimti mokamus užsakymus.','Patikrinkite, ar saugioje formoje pateikėte visus tapatybės ir banko duomenis. Pateikus duomenis jų patvirtinimas gali užtrukti.'],
+  en:['We’ll open our payments partner’s secure form. Enter your IBAN and verify your identity if asked. You’ll return here when you finish.','Your previous setup needs review. We won’t create another account while it’s being checked.','The secure form link has expired. Select “Continue verification” to get a new link.','Accept the supplier responsibility terms to continue.','Rental payments are not enabled yet. Being ready for payouts does not mean you can accept paid bookings.','Check that you supplied the required identity and bank details in the secure form. Verification may take time after you submit them.'],
+  es:['Abriremos el formulario seguro de nuestro proveedor de pagos. Introduce tu IBAN y verifica tu identidad si se te solicita. Al terminar, volverás aquí.','Debemos revisar tu registro anterior. No crearemos otra cuenta mientras lo revisamos.','El enlace al formulario seguro ha caducado. Selecciona «Continuar la verificación» para obtener uno nuevo.','Acepta las condiciones de responsabilidad del arrendador para continuar.','Los pagos de alquiler aún no están habilitados. Estar listo para recibir cobros no permite aceptar reservas de pago todavía.','Comprueba que has facilitado los datos de identidad y bancarios requeridos. La verificación puede tardar después de enviarlos.'],
+  de:['Wir öffnen das sichere Formular unseres Zahlungspartners. Gib deine IBAN ein und bestätige bei Bedarf deine Identität. Danach kehrst du hierher zurück.','Deine bisherige Einrichtung muss geprüft werden. Bis dahin erstellen wir kein weiteres Konto.','Der Link zum sicheren Formular ist abgelaufen. Wähle „Verifizierung fortsetzen“, um einen neuen Link zu erhalten.','Stimme den Bedingungen zur Verantwortung als Anbieter zu, um fortzufahren.','Mietzahlungen sind noch nicht aktiviert. Die Auszahlungsbereitschaft bedeutet nicht, dass bezahlte Buchungen bereits möglich sind.','Prüfe, ob du die erforderlichen Identitäts- und Bankdaten angegeben hast. Die Prüfung kann nach dem Absenden etwas Zeit dauern.'],
+  ru:['Мы откроем защищённую форму нашего платёжного партнёра. Укажите IBAN и при необходимости подтвердите личность. После этого вы вернётесь сюда.','Предыдущую регистрацию нужно проверить. До окончания проверки мы не будем создавать ещё один аккаунт.','Срок действия ссылки на защищённую форму истёк. Нажмите «Продолжить проверку», чтобы получить новую ссылку.','Для продолжения примите условия ответственности арендодателя.','Оплата аренды ещё не включена. Готовность к выплатам не означает, что можно принимать платные бронирования.','Проверьте, указали ли вы необходимые личные и банковские данные. После отправки проверка может занять время.']
+};
+const stripeSupplierConsentRequired=code=>['SCT_ONBOARDING_SUPPLIER_CONSENT_REQUIRED','SUPPLIER_ACCOUNT_RISK_REQUIRED'].includes(code);
+const stripeLiveV1Text=()=>stripeV1Copy[stripeLocale()]||stripeV1Copy.lt;
+let stripeOnboardingNotice=null;
+let stripeOnboardingOwner=null;
 let stripeStatusSnapshot=null;
 let stripeStatusRequest=0;
 const stripeStatusOwner=()=>currentServerUser?.userId||currentServerUser?.email||null;
@@ -808,7 +821,7 @@ let stripeStatusLastOwner=null;
 
 function applyStripeLiveStatus(st){
   stripeStatusSnapshot=st;
-  const locale=String(window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt').slice(0,2);
+  const locale=stripeLocale();
   const copy=stripeStatusCopy[locale]||stripeStatusCopy.lt;
   const [accountLabel,notCreated,created,unknown,review,ready,unconfirmed]=copy;
   const [retryLabel,retryNote,permissionNote]=stripeRetryCopy[locale]||stripeRetryCopy.lt;
@@ -831,7 +844,8 @@ function applyStripeLiveStatus(st){
   const identity=readyAccount&&st.detailsSubmitted===true;
   const transfers=readyAccount&&st.recipientTransfersReady===true;
   const bankReady=readyAccount&&st.bankPayoutsReady===true;
-  const fullyReady=transfers&&bankReady;
+  const liveV1=st?.connectApi===stripeV1LiveApi;
+  const fullyReady=transfers&&bankReady&&(!liveV1||identity&&st.payoutsEnabled===true);
   const testMode=st?.demo===true||String(st?.connectApi||'').endsWith('_test');
 
   supplierPayoutVerified=st?.recipientTransfersReady===true;
@@ -853,14 +867,18 @@ function applyStripeLiveStatus(st){
   for(const [id,done] of [['Account',hasAccount],['Identity',identity],['Bank',bankReady],['Payout',transfers]]){
     document.getElementById('stripeStep'+id).classList.toggle('done',done);
   }
-  // Hosted bank management is not advertised by the recipient status API.
   const connectButton=document.getElementById('connectStripeBtn');
   connectButton.textContent=window.rioSelfServiceText(hasAccount?'continueSetup':'activate');
   connectButton.hidden=fullyReady||st?.demo===true;
-  connectButton.disabled=legacyMigration||state==='reconciliation_required'||state==='restricted'||state==='retry_after_permission'||state==='unavailable'||!st;
-  setText('stripeLiveMessage',!st?'':testMode?window.rioSelfServiceText('testMode'):legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?copy[9]:state==='not_created'?copy[7]
+  connectButton.disabled=!!stripeOnboardingOwner||reviewRequired||state==='retry_after_permission'||state==='unavailable'||!st;
+  const notes=stripeLiveV1Text();
+  document.getElementById('rioLiveV1BankIntro').textContent=liveV1?notes[0]:'';
+  const launchNote=document.getElementById('rioLiveV1BookingGate');
+  launchNote.hidden=!(liveV1&&st?.paidBookingEnabled===false);
+  launchNote.textContent=launchNote.hidden?'':notes[4];
+  setText('stripeLiveMessage',!st?'':testMode?window.rioSelfServiceText('testMode'):legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?(liveV1?notes[1]:copy[9]):state==='consent_required'?notes[3]:stripeOnboardingNotice==='expired'&&hasAccount&&!fullyReady?notes[2]:state==='not_created'?copy[7]
     :retry?(state==='retry_after_permission'?permissionNote:retryNote)
-    :fullyReady?copy[10]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
+    :fullyReady?copy[10]:liveV1&&hasAccount?notes[5]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
       ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}` : copy[8]) : unknown);
   window.rioP2Payout?.render(st,stripeStatusOwner());
 }
@@ -869,6 +887,8 @@ document.addEventListener('rentinorbit:auth-ui-updated',()=>{
   if(owner===stripeStatusLastOwner)return;
   stripeStatusLastOwner=owner;
   stripeStatusRequest++;
+  stripeOnboardingOwner=null;
+  stripeOnboardingNotice=null;
   applyStripeLiveStatus(null);
 });
 document.addEventListener('rentinorbit:language-changed',()=>applyStripeLiveStatus(stripeStatusSnapshot));
@@ -911,11 +931,17 @@ async function refreshLiveStripeStatus(){
   if(!owner){applyStripeLiveStatus(null);return;}
   try{
     const st=await apiJson('/api/stripe/connect/status');
+    // Keep booking activation independent of payout readiness and use the server's actual gate.
+    if(st.connectApi===stripeV1LiveApi){
+      const config=await apiJson('/api/config').catch(()=>null);
+      if(config)st.paidBookingEnabled=typeof config.paidBookingEnabled==='boolean'?config.paidBookingEnabled:
+        !config.catalogOnly&&!config.listingIntakeOnly&&config.paymentProvider==='stripe'&&config.stripeConfigured===true;
+    }
     if(request===stripeStatusRequest&&owner===stripeStatusOwner())applyStripeLiveStatus(st);
-  }catch{
+  }catch(err){
     if(request===stripeStatusRequest&&owner===stripeStatusOwner()){
       supplierPayoutVerified=false;
-      applyStripeLiveStatus({state:'unavailable'});
+      applyStripeLiveStatus(stripeSupplierConsentRequired(err.code)?{state:'consent_required',connectApi:stripeV1LiveApi}:{state:'unavailable'});
     }
   }
 }
@@ -983,35 +1009,71 @@ const stripeOnboardingCopy={
   ru:['Подготавливаем аккаунт Stripe…','Открываем защищённую форму Stripe…','Не удалось открыть регистрацию Stripe. Попробуйте ещё раз. Если ошибка повторится, свяжитесь с RentInOrbit.','Предыдущее подключение Stripe требует проверки. Свяжитесь с RentInOrbit, чтобы продолжить.',"Регистрация Stripe сейчас недоступна. Свяжитесь с RentInOrbit."]
 };
 
-// Override old simulated connect button.
+function navigateToHostedStripe(urlValue){
+  const url=new URL(urlValue);
+  if(url.protocol!=='https:'||url.port||url.username||url.password||
+    !['connect.stripe.com','accounts.stripe.com','dashboard.stripe.com'].includes(url.hostname))
+    throw Error('Untrusted Stripe redirect');
+  window.location.assign(url.href);
+}
+
+// User-initiated activation or continuation in the normal supplier workspace.
 document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
   e.preventDefault();
   e.stopImmediatePropagation();
   const msg=document.getElementById('stripeLiveMessage');
-  const copy=stripeOnboardingCopy[(document.documentElement.lang||'lt').slice(0,2)]||stripeOnboardingCopy.lt;
+  const copy=stripeOnboardingCopy[stripeLocale()]||stripeOnboardingCopy.lt;
   const owner=stripeStatusOwner(),button=e.currentTarget;
-  if(!owner||button.disabled||button.hidden)return;
+  if(!owner||button.disabled||button.hidden||stripeOnboardingOwner)return;
+  stripeOnboardingOwner=owner;
+  stripeOnboardingNotice=null;
   button.disabled=true;
   msg.textContent=copy[0];
   try{
     // Continuing verification must not try to create a second account.
-    const status=stripeStatusSnapshot?.accountId ? stripeStatusSnapshot : await ensureStripeAccount();
-    if(owner!==stripeStatusOwner())return;
-    applyStripeLiveStatus(status);
-    button.disabled=true;
-    if(status.demo){
-      msg.textContent='Demo Stripe account is active. No real onboarding is required in demo mode.';
-      return;
+    let status=stripeStatusSnapshot;
+    const perform=async()=>{
+      if(!status?.accountId){
+        const paidBookingEnabled=status?.paidBookingEnabled;
+        status=await ensureStripeAccount();
+        if(owner!==stripeStatusOwner())return;
+        if(typeof paidBookingEnabled==='boolean') status.paidBookingEnabled=paidBookingEnabled;
+        applyStripeLiveStatus(status);
+      }
+      if(status.demo){
+        msg.textContent=window.rioSelfServiceText('testMode');
+        return;
+      }
+      msg.textContent=copy[1];
+      const link=await apiJson('/api/stripe/connect/hosted-onboarding-link',{method:'POST',body:'{}'});
+      if(owner===stripeStatusOwner()){
+        if(status.connectApi===stripeV1LiveApi&&(link.connectApi!==stripeV1LiveApi||link.mode!=='hosted'))
+          throw Error('Unexpected Stripe onboarding mode');
+        navigateToHostedStripe(link.url);
+      }
+    };
+    try{await perform();}
+    catch(err){
+      if(!stripeSupplierConsentRequired(err.code)||owner!==stripeStatusOwner())throw err;
+      msg.textContent=stripeLiveV1Text()[3];
+      try{await ensureSupplierAccountRisk();}
+      catch{return;}
+      if(owner===stripeStatusOwner())await perform();
     }
-    msg.textContent=copy[1];
-    const link=await apiJson('/api/stripe/connect/hosted-onboarding-link',{method:'POST',body:JSON.stringify({})});
-    if(!link.url) throw new Error('Stripe onboarding link was not created');
-    if(owner===stripeStatusOwner())window.location.assign(link.url);
   }catch(err){
     if(owner!==stripeStatusOwner())return;
-    button.disabled=err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED';
-    msg.textContent=err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED'?copy[4]
-      :/REVIEW|RECONCILIATION_REQUIRED|IMMUTABLE|CONFLICT/.test(err.code||'')?copy[3]:copy[2];
+    if(/REVIEW|RECONCILIATION_REQUIRED|IMMUTABLE|CONFLICT|PROVIDER_OWNERSHIP|RECONCILIATION_INCOMPLETE/.test(err.code||'')){
+      applyStripeLiveStatus({state:'reconciliation_required',connectApi:stripeStatusSnapshot?.connectApi});
+      msg.textContent=stripeStatusSnapshot?.connectApi===stripeV1LiveApi?stripeLiveV1Text()[1]:copy[3];
+    }else if(err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED'){
+      applyStripeLiveStatus({state:'retry_after_permission',connectApi:stripeStatusSnapshot?.connectApi});
+      msg.textContent=copy[4];
+    }else msg.textContent=copy[2];
+  }finally{
+    if(stripeOnboardingOwner===owner){
+      stripeOnboardingOwner=null;
+      button.disabled=!stripeStatusSnapshot||['migration_required','reconciliation_required','restricted','retry_after_permission','unavailable'].includes(stripeStatusSnapshot.state);
+    }
   }
 }, true);
 
@@ -4456,11 +4518,14 @@ async function serverLogin(email,password){
 
 let supplierAccountRiskPending=null;
 async function ensureSupplierAccountRisk(){
+  const owner=stripeStatusOwner();
   if(supplierAccountRiskPending)return supplierAccountRiskPending;
   supplierAccountRiskPending=(async()=>{
     const status=await apiJson('/api/supplier/account-risk-status');
+    if(owner!==stripeStatusOwner())throw Error('Supplier session changed');
     if(status.accepted)return;
     const consent=await collectSupplierAccountRisk();
+    if(owner!==stripeStatusOwner())throw Error('Supplier session changed');
     if(!consent)throw Error('Nuomotojo atsakomybės sąlygos nepatvirtintos.');
     await apiJson('/api/supplier/account-risk-consent',{method:'POST',body:JSON.stringify(consent)});
   })();
@@ -6762,6 +6827,7 @@ async function handleCustomerDeepLinkV81(){
     const toggle=document.getElementById('supplierDashboardToggle');
     if(toggle&&toggle.getAttribute('aria-expanded')!=='true')toggle.click();
     document.dispatchEvent(new CustomEvent('rentinorbit:open-supplier-payouts'));
+    stripeOnboardingNotice=qs.get('stripe_onboarding')==='refresh'?'expired':null;
     await refreshLiveStripeStatus();
     const clean=new URL(window.location.href);['view','stripe_onboarding'].forEach(k=>clean.searchParams.delete(k));history.replaceState({},document.title,clean.pathname+clean.search+clean.hash);return;
   }
@@ -7722,7 +7788,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  document.getElementById('refreshAdminBtn')?.addEventListener('click',refresh);
 })();
 
-// Hosted bank onboarding for the one supplier approved by the server.
+// Compatibility surface for the older limited onboarding flow. General v1 uses the Payouts workspace.
 {
   const pilot = document.createElement('section');
   pilot.className = 'dashboard-section';
@@ -7786,7 +7852,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     try {
       const config = await apiJson('/api/config');
       if (current!==generation) return;
-      pilot.hidden = !config.publicConnectPilot;
+      pilot.hidden = !config.publicConnectPilot || config.publicConnectV1Onboarding===true;
       v1Pilot=config.publicConnectV1Pilot===true&&!pilot.hidden;
       if(v1Pilot){
         const status=await apiJson('/api/stripe/connect/status');

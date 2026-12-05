@@ -26,11 +26,15 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
  if(!runtime||!(live?isCommercialStripeClient(stripe,env.STRIPE_SECRET_KEY):env.STRIPE_MODE==='test'&&isIsolatedStripeTestClient(stripe,env.STRIPE_SECRET_KEY)))fail('SCT_ONBOARDING_TRUSTED_CLIENT_REQUIRED');
  if(live&&env.COMMERCIAL_SCT_RUNTIME_ENABLED!=='true'&&env.CONNECT_ONBOARDING_ONLY_ENABLED!=='true')fail('SCT_ONBOARDING_LIVE_DISABLED');
  const liveV1=live&&env.CONNECT_ACCOUNTS_V1_LIVE_ENABLED==='true';
- if((liveV1||reviewSupplierId)&&!/^rk_live_[A-Za-z0-9_-]+$/.test(env.STRIPE_SECRET_KEY||''))fail('SCT_ONBOARDING_LIVE_V1_RESTRICTED_CLIENT_REQUIRED');
+ const liveV1General=env.CONNECT_ACCOUNTS_V1_GENERAL_ENABLED==='true';
+ if(liveV1General&&(!live||liveV1))fail('SCT_ONBOARDING_LIVE_V1_CONFIGURATION_CONFLICT');
+ if((liveV1||liveV1General||reviewSupplierId)&&!/^rk_live_[A-Za-z0-9_-]+$/.test(env.STRIPE_SECRET_KEY||''))fail('SCT_ONBOARDING_LIVE_V1_RESTRICTED_CLIENT_REQUIRED');
  const liveV1SupplierId=liveV1?env.CONNECT_ACCOUNTS_V1_LIVE_SUPPLIER_ID:null;
  if(liveV1&&(typeof liveV1SupplierId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(liveV1SupplierId)))
   fail('SCT_ONBOARDING_LIVE_V1_SUPPLIER_PIN_REQUIRED');
- const wantsLiveV1=userId=>liveV1&&userId===liveV1SupplierId;
+ const wantsPilotV1=userId=>liveV1&&userId===liveV1SupplierId;
+ const wantsLiveV1=u=>(liveV1General&&u.role==='supplier')||wantsPilotV1(u.user_id);
+ const noMoney=(state,connectApi)=>({state,connectApi,detailsSubmitted:false,payoutsEnabled:false,recipientTransfersReady:false,bankPayoutsReady:false});
  const selectedApi=live?'v2':env.RENTINORBIT_TEST_CONNECT_ACCOUNTS_API||'v2';
  const v1Isolated=!live&&process.env.NODE_ENV==='test'&&env.NODE_ENV==='test'&&env.HOST==='127.0.0.1'&&db.name===':memory:'&&
    !env.RAILWAY_VOLUME_MOUNT_PATH&&!env.DATABASE_URL&&env.COMMERCIAL_SCT_RUNTIME_ENABLED!=='true';
@@ -63,9 +67,22 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
  CREATE TRIGGER IF NOT EXISTS sct_onboarding_v2_reconciliations_no_delete BEFORE DELETE ON sct_onboarding_v2_reconciliations BEGIN SELECT RAISE(ABORT,'onboarding reconciliation is immutable'); END;`);
  function owner(user){const row=db.prepare('SELECT user_id,email,role,display_name,business_name FROM app_users WHERE user_id=?').get(user?.userId);
   if(!row||row.email.toLowerCase()!==user.email?.toLowerCase()||!['supplier','admin'].includes(row.role))fail('SCT_ONBOARDING_AUTHENTICATED_OWNER_REQUIRED');return row;}
+ function verifyGeneralEligibility(u){
+  if(!liveV1General)return;
+  if(u.role!=='supplier')fail('SCT_ONBOARDING_AUTHENTICATED_SUPPLIER_REQUIRED');
+  if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='supplier_account_risk_evidence_v1'").get()||
+     !db.prepare("SELECT 1 FROM supplier_account_risk_evidence_v1 WHERE actor_user_id=? AND version='rio-supplier-account-risk-lt-v1'").get(u.user_id))
+   fail('SCT_ONBOARDING_SUPPLIER_CONSENT_REQUIRED');
+ }
  function command(user){const u=owner(user),r=db.prepare('SELECT * FROM sct_supplier_onboarding WHERE user_id=?').get(u.user_id);
   if(r&&(r.mode!==mode||r.platform_account!==platform.id||r.user_email.toLowerCase()!==u.email.toLowerCase()||r.digest!==hash(r.payload)))fail('SCT_ONBOARDING_IMMUTABLE_BINDING_CONFLICT');
-  if(isV1(r)&&!(live?wantsLiveV1(u.user_id):v1Isolated))fail(live?'SCT_ONBOARDING_LIVE_V1_DISABLED':'SCT_ONBOARDING_TEST_V1_ISOLATION_REQUIRED');return r;}
+  if(isV1(r)){
+   if(!(live?wantsLiveV1(u):v1Isolated))fail(live?'SCT_ONBOARDING_LIVE_V1_DISABLED':'SCT_ONBOARDING_TEST_V1_ISOLATION_REQUIRED');
+   if(liveV1General&&ownerReceipt(u)&&!connectV1PilotHasReceipt(db,u.user_id))
+    fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+  }
+  return r;
+ }
  // Lock each owner across both API families and across process instances; a
  // recovered worker must re-check its fencing token before changing a binding.
  const active=new Set();
@@ -96,6 +113,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
   }
   if(mapped)fail('SCT_ONBOARDING_EXISTING_RECIPIENT_REQUIRES_REVIEW');
  }
+ const ownerReceipt=u=>db.prepare('SELECT * FROM sct_onboarding_v2_reconciliations WHERE user_id=?').get(u.user_id);
  const priorReceipt=r=>db.prepare('SELECT * FROM sct_onboarding_v2_reconciliations WHERE user_id=? AND original_request_key=?').get(r.user_id,r.request_key);
  const remoteMatch=(account,u)=>account.metadata?.rentinorbitUserId===u.user_id||
    [account.email,account.contact_email].some(email=>normalizedEmail(email)===normalizedEmail(u.email));
@@ -251,7 +269,10 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
   const a=await stripe.v2.core.accounts.retrieve(mapped.account_id,{include}),r={account_id:mapped.account_id,entity_type:a.identity?.entity_type};
   if(!['individual','company'].includes(r.entity_type))fail('SCT_ONBOARDING_PROVIDER_BINDING_MISMATCH');verify(a,r);return r;
  }
- async function status(user){const r=command(user)||await trustedPrivateTestPin(user);if(!r)return {state:'not_created',connectApi:wantsLiveV1(user.userId)?v1ConnectApi:connectApi,detailsSubmitted:false,payoutsEnabled:false,recipientTransfersReady:false,bankPayoutsReady:false};
+ async function status(user){
+  const u=owner(user),r=command(user)||await trustedPrivateTestPin(user);
+  if(liveV1General&&(!r?.account_id||isV1(r)))verifyGeneralEligibility(u);
+  if(!r)return noMoney(liveV1General&&ownerReceipt(u)?'reconciliation_required':'not_created',wantsLiveV1(u)?v1ConnectApi:connectApi);
   if(isV1(r)&&r.account_id){
    if(live)verifyLiveV1Connection(user,r);
    const state=await v1.status(r);
@@ -266,10 +287,10 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
    return {...state,bankPayoutExecuted:paid?.status==='paid',bankReceiptConfirmed:false,lastBankPayout:paid||null};
   }
   if(!r.account_id){
-   const receipt=live&&!isV1(r)?priorReceipt(r):null,migration=wantsLiveV1(r.user_id)&&!isV1(r);
-   const state=migration?(connectV1ReceiptApproved(receipt,r)?'retry_available':'reconciliation_required'):
+   const receipt=live&&!isV1(r)?priorReceipt(r):null,migration=wantsLiveV1(u)&&!isV1(r);
+   const state=migration?(r.status==='provider_access_denied'&&connectV1ReceiptApproved(receipt,r)?'retry_available':'reconciliation_required'):
     receipt?'reconciliation_required':canRetry(r)?(r.status==='provider_access_denied'?'retry_after_permission':'retry_available'):'reconciliation_required';
-   return {state,connectApi:isV1(r)||migration?v1ConnectApi:connectApi,detailsSubmitted:false,payoutsEnabled:false,recipientTransfersReady:false,bankPayoutsReady:false};
+   return noMoney(state,isV1(r)||migration?v1ConnectApi:connectApi);
   }
   const a=verify(await stripe.v2.core.accounts.retrieve(r.account_id,{include}),r);
   const checked=inspectIsolatedSctRecipientAccount(a,{expectedAccountId:r.account_id,expectedCountry:'LT',expectedEntityType:r.entity_type});
@@ -290,12 +311,14 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
   const u=owner(user);if(country!=='LT'||!['individual','company'].includes(legalEntityType)||onboardingRequested!==true)fail('SCT_ONBOARDING_EXPLICIT_LT_REQUEST_REQUIRED');
   return locked(u.user_id,async renew=>{
    let r=command(user);
-   if(live&&reviewSupplierId===u.user_id&&!wantsLiveV1(u.user_id))fail('SCT_ONBOARDING_LIVE_V1_DISABLED');
-   if(wantsLiveV1(u.user_id)&&!connectV1PilotHasReceipt(db,u.user_id))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+   if(liveV1General&&(!r?.account_id||isV1(r)))verifyGeneralEligibility(u);
+   if(live&&reviewSupplierId===u.user_id&&!wantsLiveV1(u))fail('SCT_ONBOARDING_LIVE_V1_DISABLED');
+   if(wantsPilotV1(u.user_id)&&!connectV1PilotHasReceipt(db,u.user_id))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+   if(liveV1General&&!r&&ownerReceipt(u))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
    if(!r){const pinned=await trustedPrivateTestPin(user);if(pinned){if(pinned.entity_type!==legalEntityType)fail('SCT_ONBOARDING_ENTITY_IMMUTABLE');return status(user);}}
    if(r&&r.entity_type!==legalEntityType)fail('SCT_ONBOARDING_ENTITY_IMMUTABLE');
    if(r?.account_id)return status(user);
-   const useLiveV1=wantsLiveV1(u.user_id),transition=r&&useLiveV1&&!isV1(r);
+   const useLiveV1=wantsLiveV1(u),transition=r&&useLiveV1&&!isV1(r);
    // Once the original v2 operation is conclusively sealed, disabling the
    // alternate route is a halt, not permission to reissue that v2 operation.
    if(live&&r&&!isV1(r)&&!useLiveV1&&priorReceipt(r))fail('SCT_ONBOARDING_LIVE_V1_DISABLED');
@@ -316,6 +339,12 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
     db.transaction(()=>{
      renew();
      const current=command(user);
+     if(liveV1General){
+      const currentOwner=owner(user);
+      verifyGeneralEligibility(currentOwner);
+      existingBinding(currentOwner,true);
+      if(!current&&ownerReceipt(currentOwner))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+     }
      if(JSON.stringify(current)!==JSON.stringify(previous))fail('SCT_ONBOARDING_IMMUTABLE_BINDING_CONFLICT');
      if(transition){
       if(!connectV1ReceiptApproved(priorReceipt(current),current))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
@@ -325,6 +354,14 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
      db.prepare("INSERT INTO sct_supplier_onboarding VALUES(?,?,?,?,?,?,?,?,?,NULL,'uncertain')").run(u.user_id,u.email,mode,platform.id,legalEntityType,serialized,hash(serialized),key,now());
     }).immediate();
     r=command(user);
+   }
+   if(liveV1General){
+    const currentOwner=owner(user);
+    verifyGeneralEligibility(currentOwner);
+    // A restart is a replay of the immutable v1 request, not another account.
+    // Re-check local ownership even for a replay and never retry a legacy v2 here.
+    if(!isV1(r))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
+    existingBinding(currentOwner,true);
    }
    if(!canRetry(r))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
    renew();
@@ -357,7 +394,7 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
  }
  async function account(user){const r=command(user)||await trustedPrivateTestPin(user);if(!r?.account_id)fail('SCT_ONBOARDING_CREATE_ACCOUNT_FIRST');
   if(isV1(r)){
-   if(live)verifyLiveV1Connection(user,r);
+   if(live){verifyGeneralEligibility(owner(user));verifyLiveV1Connection(user,r);}
    else await v1.retrieve(r);
    // The live link/dashboard adapter performs its own provider readback.
   }else verify(await stripe.v2.core.accounts.retrieve(r.account_id,{include}),r);

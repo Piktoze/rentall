@@ -825,7 +825,9 @@
             <button class="secondary" id="refreshStripeStatusBtn" data-i18n-text="Refresh Stripe status">Refresh Stripe status</button>
           </div>
           <small class="section-note" data-self-service-copy="stripeNote">Stripe may ask for identity, business and bank details. Enter them only in Stripe.</small>
-          <div class="stripe-live-message" id="stripeLiveMessage"></div>
+          <p class="section-note" id="rioLiveV1BankIntro" data-i18n-skip></p>
+          <p class="section-note" id="rioLiveV1BookingGate" data-i18n-skip hidden></p>
+          <div class="stripe-live-message" id="stripeLiveMessage" role="status" data-i18n-skip></div>
           <div id="stripeNotificationBanner"></div>
           <div id="stripeEmbeddedOnboarding"></div>
           <div id="stripeAccountManagement"></div>
@@ -1666,7 +1668,7 @@
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
 <script defer src="modules/self-service-copy.js?v=2"></script>
-<script defer src="app.js?v=275"></script>
+<script defer src="app.js?v=276"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
@@ -1696,7 +1698,7 @@
   <script defer src="modules/test-document-downloads.js?v=2"></script>
   <script defer src="modules/supplier-commission-documents-ui.js?v=1"></script>
   <script defer src="modules/issued-commission-documents-ui.js?v=2"></script>
-  <script defer src="modules/p2-payout-guidance.js?v=2"></script>
+  <script defer src="modules/p2-payout-guidance.js?v=3"></script>
   <script defer src="modules/return-completion-ui.js?v=1"></script>
   <script defer src="modules/marketplace-trust-v172.js?v=250"></script>
   <script defer src="modules/supplier-ux-v178.js?v=onboarding-203.4"></script>

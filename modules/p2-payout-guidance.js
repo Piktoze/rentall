@@ -5,6 +5,8 @@
   setupDetails:['Išmokų parengties informacija','Payout setup details','Detalles de la configuración de cobros','Details zur Auszahlungseinrichtung','Сведения о настройке выплат'],
   scheduleDetails:['Kaip veikia išmokų dažnis?','How does the payout schedule work?','¿Cómo funciona la frecuencia de cobros?','Wie funktioniert der Auszahlungszeitplan?','Как работает график выплат?'],
   dashboard:['Tvarkyti banko sąskaitą per Stripe (TEST)','Manage bank account in Stripe (TEST)','Gestionar cuenta bancaria en Stripe (TEST)','Bankkonto in Stripe verwalten (TEST)','Управление банковским счётом в Stripe (TEST)'],
+  liveDashboard:['Tvarkyti banko sąskaitą ir išmokas','Manage bank account and payouts','Gestionar cuenta bancaria y cobros','Bankkonto und Auszahlungen verwalten','Управлять банковским счётом и выплатами'],
+  liveBankHow:['Saugioje mokėjimų partnerio aplinkoje galite pakeisti banko sąskaitą ir peržiūrėti išmokas. Pakeitę duomenis grįžkite čia ir atnaujinkite būseną.','Use our payments partner’s secure dashboard to change your bank account and view payouts. After changing your details, return here and refresh your status.','En el panel seguro de nuestro proveedor de pagos puedes cambiar la cuenta bancaria y consultar tus cobros. Después de cambiar los datos, vuelve aquí y actualiza el estado.','Ändere dein Bankkonto und prüfe deine Auszahlungen im sicheren Bereich unseres Zahlungspartners. Kehre nach Änderungen hierher zurück und aktualisiere den Status.','Изменить банковский счёт и посмотреть выплаты можно в защищённом кабинете платёжного партнёра. После изменений вернитесь сюда и обновите статус.'],
   bankHow:['Stripe formoje pasirinkite „Balance“ arba „Account settings“ ir pridėkite ar pakeiskite išmokų sąskaitą. Naudokite tik bandomuosius duomenis. Pakeitę grįžkite čia ir atnaujinkite būseną.','In Stripe, open Balance or Account settings to add or change your payout account. Use test details only. Return here and refresh the status after changing it.','En Stripe, abre Saldo o Configuración de la cuenta para añadir o cambiar la cuenta de cobro. Usa solo datos de prueba. Después vuelve aquí y actualiza el estado.','Öffnen Sie in Stripe den Saldo oder die Kontoeinstellungen, um Ihr Auszahlungskonto hinzuzufügen oder zu ändern. Verwenden Sie nur Testdaten. Kehren Sie anschließend zurück und aktualisieren Sie den Status.','В Stripe откройте «Баланс» или настройки аккаунта, чтобы добавить или изменить счёт для выплат. Используйте только тестовые данные. Затем вернитесь сюда и обновите статус.'],
   setup:['Norėdami pradėti, atidarykite Stripe patvirtinimą aukščiau, jei jis pasiekiamas. Banko duomenis įveskite tik Stripe.','To get started, use the Stripe verification button above if available. Enter bank details only in Stripe.','Para empezar, abre la verificación de Stripe si está disponible. Introduce los datos bancarios solo en Stripe.','Starten Sie die Stripe-Verifizierung oben, sofern verfügbar. Geben Sie Bankdaten ausschließlich in Stripe ein.','Чтобы начать, откройте проверку Stripe выше, если она доступна. Вводите банковские данные только в Stripe.'],
   unavailable:['Banko savitarna šiuo metu nepasiekiama. Banko duomenų čia įvesti nereikia.','Bank self-service is not available here right now. Do not enter bank details here.','La gestión bancaria no está disponible aquí por ahora. No introduzcas datos bancarios aquí.','Die Bank-Selbstverwaltung ist hier derzeit nicht verfügbar. Geben Sie hier keine Bankdaten ein.','Управление счётом здесь пока недоступно. Не вводите здесь банковские данные.'],
@@ -65,16 +67,21 @@
  let serial=0,current=null,busy=false,message='',noticeVersion=0;
  let refreshQuery=new URLSearchParams(location.search).get('stripe_dashboard')==='refresh';
  if(refreshQuery){const url=new URL(location.href);url.searchParams.delete('stripe_dashboard');window.history.replaceState({},document.title,url.pathname+url.search+url.hash);}
- const eligible=(st,owner)=>!!(owner&&owner===currentOwner()&&st?.connectApi==='v2_recipient_sct_test'&&st.testExpressDashboardEligible===true&&st.state==='active'&&st.recipientTransfersReady===true&&st.demo!==true&&/^acct_[A-Za-z0-9]+$/.test(st.accountId||''));
+ const managementMode=(st,owner)=>{
+  if(!owner||owner!==currentOwner()||!st||st.demo===true||!/^acct_[A-Za-z0-9]+$/.test(st.accountId||''))return '';
+  if(st.connectApi==='v1_express_sct_live'&&st.detailsSubmitted===true&&['needs_information','active'].includes(st.state))return 'live';
+  if(st.connectApi==='v2_recipient_sct_test'&&st.testExpressDashboardEligible===true&&st.state==='active'&&st.recipientTransfersReady===true)return 'test';
+  return '';
+ };
  const statuses=new Set(['pending','in_transit','paid','failed','canceled']);
  const intervals=new Set(['manual','daily','weekly','monthly']);
  function draw(){
-  const {st,owner}=current||{},test=eligible(st,owner);
-  const scope=st&&st.demo!==true&&/^v2_recipient_sct_(live|test)$/.test(st.connectApi||'')&&/^acct_[A-Za-z0-9]+$/.test(st.accountId||'');
-  button.textContent=t('dashboard');button.hidden=!test;button.disabled=!test||busy;
-  if(fallback)fallback.hidden=test||st?.state==='not_created'||st?.state==='needs_information';
-  if(supportLink)supportLink.hidden=test;
-  how.textContent=t(test?'bankHow':st?.state==='not_created'||st?.state==='needs_information'?'setup':'unavailable');
+  const {st,owner}=current||{},mode=managementMode(st,owner);
+  const scope=st&&st.demo!==true&&/^(v2_recipient_sct_(live|test)|v1_express_sct_live)$/.test(st.connectApi||'')&&/^acct_[A-Za-z0-9]+$/.test(st.accountId||'');
+  button.textContent=t(mode==='live'?'liveDashboard':'dashboard');button.hidden=!mode;button.disabled=!mode||busy;
+  if(fallback)fallback.hidden=!!mode||st?.state==='not_created'||st?.state==='needs_information';
+  if(supportLink)supportLink.hidden=!!mode;
+  how.textContent=t(mode==='live'?'liveBankHow':mode==='test'?'bankHow':st?.state==='not_created'||st?.state==='needs_information'?'setup':'unavailable');
   state.textContent=t(message||(refreshQuery&&owner?'expired':''));
   setupSummary.textContent=t('setupDetails');scheduleSummary.textContent=t('scheduleDetails');
   freq.textContent=t('frequency');const value=scope?st.payoutSchedule?.interval:null;
@@ -92,21 +99,21 @@
  }
  function render(st,owner){
   const before=current;
-  if(!before||before.owner!==owner||before.st?.accountId!==st?.accountId||eligible(before.st,before.owner)!==eligible(st,owner)||!st){
+  if(!before||before.owner!==owner||before.st?.accountId!==st?.accountId||managementMode(before.st,before.owner)!==managementMode(st,owner)||!st){
     serial++;busy=false;message='';
   }
   current={st:owner&&owner===currentOwner()?st:null,owner};draw();
  }
  button.addEventListener('click',async()=>{
-  const {st,owner}=current||{};if(busy||!eligible(st,owner))return;
+  const {st,owner}=current||{},mode=managementMode(st,owner);if(busy||!mode)return;
   const ticket=++serial;busy=true;message='loading';refreshQuery=false;draw();
   try{
    const res=await fetch('/api/stripe/connect/login-link',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:'{}'});
    const info=await res.json();
-   if(ticket!==serial||!eligible(current?.st,owner)||st.accountId!==current?.st?.accountId)return;
-   if(!res.ok){message=['SCT_ONBOARDING_PROVIDER_ACCESS_DENIED','SCT_ONBOARDING_TEST_DASHBOARD_NOT_READY'].includes(info.code)?'provider':'retry';return;}
+   if(ticket!==serial||managementMode(current?.st,owner)!==mode||st.accountId!==current?.st?.accountId)return;
+   if(!res.ok){message=['SCT_ONBOARDING_PROVIDER_ACCESS_DENIED','SCT_ONBOARDING_TEST_DASHBOARD_NOT_READY','SCT_ONBOARDING_LIVE_V1_DASHBOARD_NOT_READY'].includes(info.code)?'provider':'retry';return;}
    const url=new URL(info.url);
-   if(info.mode!=='test'||info.accountId!==st.accountId||url.protocol!=='https:'||!['accounts.stripe.com','connect.stripe.com','dashboard.stripe.com'].includes(url.hostname)||url.port||url.username||url.password)
+   if(info.mode!==mode||info.accountId!==st.accountId||url.protocol!=='https:'||!['accounts.stripe.com','connect.stripe.com','dashboard.stripe.com'].includes(url.hostname)||url.port||url.username||url.password)
     throw Error('Untrusted Stripe link');
    location.assign(url.href);
   }catch{if(ticket===serial)message='retry';}

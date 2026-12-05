@@ -114,7 +114,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const userFor=email=>db.prepare("SELECT user_id,email FROM app_users WHERE email=? COLLATE NOCASE AND role IN ('supplier','admin')").get(email);
  const connectionFor=user=>db.prepare('SELECT * FROM stripe_connections WHERE user_id=? AND user_email=? COLLATE NOCASE').get(user.user_id,user.email);
  function pinLiveV1({email,account_id,entity_type,connect_api}){
-  if(!live||env.CONNECT_ACCOUNTS_V1_LIVE_ENABLED!=='true')fail('COMMERCIAL_LIVE_EXPRESS_V1_DISABLED');
+  // Onboarding flags extend the accepted API family, not commercial execution.
+  // The runtime has already required independent commercial authorization.
+  if(!live||!(env.CONNECT_ACCOUNTS_V1_GENERAL_ENABLED==='true'||env.CONNECT_ACCOUNTS_V1_LIVE_ENABLED==='true'))
+   fail('COMMERCIAL_LIVE_EXPRESS_V1_DISABLED');
   if(connect_api!==LIVE_EXPRESS_V1||!['individual','company'].includes(entity_type)||!/^acct_[A-Za-z0-9]+$/.test(account_id||'')||
      account_id===env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID)fail('COMMERCIAL_AUTHENTICATED_RECIPIENT_BINDING_REQUIRED');
   const user=userFor(email);
