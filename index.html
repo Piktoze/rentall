@@ -1468,6 +1468,18 @@
 
 
 <section class="admin-shell" id="adminPanel">
+  <details>
+    <summary>Stripe v2 bandymo sutikrinimas</summary>
+    <button class="secondary" id="readConnectV1Review" type="button">Patikrinti bandymą</button>
+    <p id="connectV1ReviewState" role="status"></p>
+    <form id="connectV1ReviewForm" hidden>
+      <label class="field">Stripe Workbench užklausų ID <textarea name="stripeRequestIds" required></textarea></label>
+      <label class="field">Įrodymo žyma <input name="evidence" required maxlength="120"></label>
+      <label><input name="historyComplete" type="checkbox" required> Patikrinta visa susijusių užklausų istorija</label>
+      <label><input name="noAccountCreated" type="checkbox" required> Nė viena užklausa nesukūrė gavėjo</label>
+      <button class="secondary" type="submit">Išsaugoti sutikrinimą</button>
+    </form>
+  </details>
   <div class="panel-head">
     <div>
       <div class="eyebrow" data-i18n-text="Platform administration">Platform administration</div>
@@ -1718,5 +1730,6 @@
   <form method="dialog"><button class="secondary" data-i18n-text="Close">Close</button></form>
 </dialog>
 <script src="/modules/withdrawal-links.js" defer></script>
+<script type="module" src="/modules/admin-connect-v1-review.js"></script>
 </body>
 </html>
