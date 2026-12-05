@@ -247,3 +247,28 @@ test('isolated split sequence: review-only records both 403s before the distinct
  assert.equal(f.calls.v1.length,1);
  assert.equal(f.calls.payments,0);
 });
+
+test('LIVE v2 review honors the Stripe 20-account page limit and scans both open and closed cursors',async t=>{
+ const f=fixture(t);
+ const original=await f.setupPrior();
+ const review=await f.service(false,{},true);
+ const scans=[];
+ f.stripe.accounts.list=async params=>{assert.equal(params.limit,100);return {data:[],has_more:false};};
+ f.stripe.v2.core.accounts.list=async ({limit,closed})=>{
+  assert.equal(limit,20,'Stripe Accounts v2 rejects a page limit above 20');
+  scans.push(['initial',closed]);
+  return {data:[],next_page_url:'/v2/core/accounts?page='+String(closed)+'&limit=20&closed='+String(closed)};
+ };
+ f.stripe.rawRequest=async(method,path)=>{
+  assert.equal(method,'GET');
+  const next=new URL(path,'https://api.stripe.com');
+  assert.equal(next.searchParams.get('limit'),'20');
+  scans.push(['cursor',next.searchParams.get('closed')==='true']);
+  return {data:[],next_page_url:null};
+ };
+ assert.equal((await review.reconcileV2ForLiveV1(admin,f.evidence(review))).state,'reconciled');
+ assert.deepEqual(scans,[['initial',false],['cursor',false],['initial',true],['cursor',true]]);
+ assert.deepEqual(f.row(pilot),original);
+ assert.equal(f.calls.v1.length,0);
+ assert.equal(f.calls.payments,0);
+});

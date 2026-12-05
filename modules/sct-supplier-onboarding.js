@@ -121,14 +121,17 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
   // open accounts. Validate the response shape and its same-origin cursor
   // explicitly even on a later empty page.
   const seenV2=new Set(),apiVersion='2026-08-26.dahlia',base='https://api.stripe.com';
+  // Accounts v2 limits each page to 20 (v1 separately supports 100).
+  // Keep the 10,000-account safety budget and fail closed on incomplete scans.
+  const v2PageSize=20,v2MaxPages=Math.ceil(10000/v2PageSize);
   for(const closed of [false,true]){
    let next=null;
    const cursors=new Set();
    for(let page=0;;page++){
-    if(page>=100)fail('SCT_ONBOARDING_PROVIDER_RECONCILIATION_INCOMPLETE');
+    if(page>=v2MaxPages)fail('SCT_ONBOARDING_PROVIDER_RECONCILIATION_INCOMPLETE');
     renew();
     const batch=next?await stripe.rawRequest('GET',next.pathname+next.search,null,{apiVersion}):
-      await stripe.v2.core.accounts.list({limit:100,closed},{apiVersion});
+      await stripe.v2.core.accounts.list({limit:v2PageSize,closed},{apiVersion});
     renew();
     if(!Array.isArray(batch?.data)||!Object.hasOwn(batch,'next_page_url')||
        batch.next_page_url!==null&&typeof batch.next_page_url!=='string')
