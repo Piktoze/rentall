@@ -32,17 +32,20 @@ function fixture(){
  });
  vm.runInContext(core,scope);vm.runInContext(guidance,scope);
  const apply=(st)=>{scope.snapshot=st;vm.runInContext('applyStripeLiveStatus(snapshot)',scope);};
+ const choose=type=>{const select=find('stripeLegalEntityType');select.value=type;select.listeners.change();};
  const press=id=>find(id).listeners.click({preventDefault(){},stopImmediatePropagation(){},currentTarget:find(id)});
- return {find,apply,press,redirects,requests,setOwner:v=>{owner=v;},setLanguage:v=>{language=v;},respond:value=>{response=value;}};
+ return {find,apply,choose,press,redirects,requests,setOwner:v=>{owner=v;},setLanguage:v=>{language=v;},respond:value=>{response=value;}};
 }
 const v1='v1_express_sct_live',accountId='acct_Example',hosted='/api/stripe/connect/hosted-onboarding-link',create='/api/stripe/connect/create-account',login='/api/stripe/connect/login-link';
 test('first activation creates then opens hosted v1; continuation renews link without creating again',async()=>{
  const x=fixture();x.apply({state:'not_created',connectApi:v1});
  const button=x.find('connectStripeBtn');
  assert.equal(button.textContent,'activate');
+ x.choose('individual');
  x.respond({[create]:{state:'needs_information',connectApi:v1,accountId},[hosted]:{url:'https://connect.stripe.com/setup/link',connectApi:v1,mode:'hosted'}});
  const going=x.press('connectStripeBtn');await x.press('connectStripeBtn');await going;
  assert.deepEqual(x.requests.map(r=>r[0]),[create,hosted]);
+ assert.equal(JSON.parse(x.requests[0][1].body).lenderType,'registered_individual');
  assert.equal(x.redirects.length,1);
  x.requests.length=0;
  assert.equal(button.textContent,'activate');
@@ -52,10 +55,12 @@ test('legacy reconciliation blocks continuation, missing assent uses existing wo
  const x=fixture();x.apply({state:'reconciliation_required',connectApi:v1});
  await x.press('connectStripeBtn');assert.equal(x.requests.length,0);
  x.apply({state:'consent_required',connectApi:v1});
+ x.choose('company');
  let tries=0;
  x.respond({[create]:()=>{if(!tries++)throw Object.assign(Error(),{code:'SCT_ONBOARDING_SUPPLIER_CONSENT_REQUIRED'});return {state:'needs_information',connectApi:v1,accountId};},[hosted]:{url:'https://connect.stripe.com/setup/link',connectApi:'v2_recipient_sct_live',mode:'hosted'}});
  await x.press('connectStripeBtn');
  assert.deepEqual(x.requests.map(r=>Array.isArray(r)?r[0]:r),[create,'accepted',create,hosted]);
+ assert.equal(JSON.parse(x.requests[0][1].body).lenderType,'legal_entity');
  assert.deepEqual(x.redirects,[]);
 });
 test('Express management supports fixing a missing bank, checks mode and account, and keeps localized booking gate separate',async()=>{

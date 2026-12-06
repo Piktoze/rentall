@@ -730,6 +730,9 @@ async function createBookingWithSafeRetry(payload){
 
 const payoutStatusCopy={"lt":["Išmokų būsena","Tikrinama…","Neaktyvuota","Reikia patvirtinimo","Išmokos parengtos","Šiuo metu nepavyksta patikrinti.","Nuomotojo tipas","Atnaujinti būseną","Išmokos į banką","Pervedimai už nuomą","Patvirtinta","Nepatvirtinta","Būsena bus atnaujinta grįžus iš registracijos. Jei reikia, atnaujinkite ją rankiniu būdu."],"en":["Payout status","Checking…","Not active","Verification needed","Payouts ready","Could not check the status right now.","Lender type","Refresh status","Bank payouts","Rental transfers","Verified","Not verified","Your status refreshes on return from setup. You can also refresh it manually."],"es":["Estado de cobros","Comprobando…","No activo","Verificación necesaria","Cobros preparados","Ahora no se puede comprobar el estado.","Tipo de arrendador","Actualizar estado","Cobros bancarios","Transferencias de alquiler","Verificado","No verificado","El estado se actualiza al volver del registro. También puedes actualizarlo manualmente."],"de":["Auszahlungsstatus","Wird geprüft…","Nicht aktiv","Bestätigung erforderlich","Auszahlungen bereit","Der Status konnte gerade nicht geprüft werden.","Vermietertyp","Status aktualisieren","Bankauszahlungen","Überweisungen aus Vermietungen","Bestätigt","Nicht bestätigt","Bei der Rückkehr wird der Status aktualisiert. Du kannst ihn auch manuell prüfen."],"ru":["Статус выплат","Проверяем…","Не активировано","Требуется подтверждение","Выплаты готовы","Сейчас не удалось проверить статус.","Тип арендодателя","Обновить статус","Выплаты на счёт","Переводы за аренду","Подтверждено","Не подтверждено","Статус обновится после возвращения из формы. Его также можно обновить вручную."]};
 const payoutWebsiteHelp={"lt":"Asmeninė svetainė nebūtina. Jei formoje prašoma nuorodos ir siūloma alternatyva, aprašykite, ką nuomojate per RentInOrbit.","en":"You do not need a personal website. If the form asks for one and offers an alternative, describe what you rent out through RentInOrbit.","es":"No necesitas un sitio web propio. Si el formulario lo pide y ofrece una alternativa, explica qué alquilas a través de RentInOrbit.","de":"Eine eigene Website ist nicht nötig. Wenn das Formular danach fragt und eine Alternative anbietet, beschreibe, was du über RentInOrbit vermietest.","ru":"Личный сайт не нужен. Если форма просит ссылку и предлагает альтернативу, опишите, что вы сдаёте в аренду через RentInOrbit."};
+const payoutLenderChoices={"lt":["Pasirinkite nuomotojo tipą","Privatus asmuo (kartais nuomoju savo daiktus)","Vykdau registruotą individualią veiklą","Juridinis asmuo","Privačių nuomotojų išmokų kelias dar nepatvirtintas. Galite skelbti daiktus, bet kol kas nepriimkite mokamų užsakymų. Jei nevykdote registruotos veiklos, nesirinkite individualios veiklos.","Ruošti skelbimą"],"en":["Choose a lender type","Private individual (occasionally renting my own items)","Registered self-employed individual","Legal entity","Payout setup for private lenders is not confirmed yet. You can list items, but cannot take paid bookings yet. Do not select self-employment if you are not registered.","Prepare a listing"],"es":["Elige el tipo de arrendador","Particular (alquilo ocasionalmente mis propios objetos)","Autónomo registrado","Persona jurídica","La configuración de cobros para particulares aún no está confirmada. Puedes publicar anuncios, pero de momento no aceptar reservas de pago. No elijas la opción de autónomo si no estás registrado.","Preparar un anuncio"],"de":["Vermietertyp wählen","Privatperson (ich vermiete gelegentlich eigene Gegenstände)","Registrierte selbstständige Person","Juristische Person","Auszahlungen für private Vermieter sind noch nicht bestätigt. Du kannst Gegenstände inserieren, aber noch keine bezahlten Buchungen annehmen. Wähle die Selbstständigkeit nur, wenn du dafür registriert bist.","Inserat vorbereiten"],"ru":["Выберите тип арендодателя","Частное лицо (иногда сдаю свои вещи)","Зарегистрированный самозанятый или ИП","Юридическое лицо","Порядок выплат для частных арендодателей пока не подтверждён. Можно размещать объявления, но пока нельзя принимать платные бронирования. Не выбирайте предпринимательскую деятельность, если она не зарегистрирована.","Подготовить объявление"]};
+const payoutLegacyEntityLabels={lt:['Fizinis asmuo','Juridinis asmuo'],en:['Individual','Company'],es:['Persona física','Empresa'],de:['Einzelperson','Unternehmen'],ru:['Физическое лицо','Организация']};
+const payoutLenderTruthNotice={lt:'Formoje deklaruokite tik tikrą savo statusą. Jei nevykdote registruotos veiklos ir prašoma pasirinkti individualią veiklą, sustokite ir nepatvirtinkite netikslių duomenų.',en:'Only declare your actual status. If the form asks you to declare registered self-employment and you are not registered, stop rather than confirm inaccurate information.',es:'Indica únicamente tu situación real. Si el formulario te pide declarar una actividad registrada y no la tienes, no continúes ni confirmes datos incorrectos.',de:'Gib im Formular nur deinen tatsächlichen Status an. Wenn eine registrierte Selbstständigkeit verlangt wird, die du nicht hast, bestätige keine unzutreffenden Angaben.',ru:'Указывайте только ваш фактический статус. Если форма требует заявить о зарегистрированной деятельности, а вы её не регистрировали, не подтверждайте неверные данные.'};
 const stripeV1LiveApi='v1_express_sct_live';
 const stripeLocale=()=>String(window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt').slice(0,2);
 const stripeV1Copy={
@@ -778,6 +781,7 @@ function applyStripeLiveStatus(st){
   setText('rioPayoutTransfersLabel',transfersLabel);
   setText('rioPayoutRefreshHelp',helpRefresh+' '+(payoutWebsiteHelp[stripeLocale()]||payoutWebsiteHelp.lt));
   setBadge('stripeStatusBadge',!st?checking:fullyReady?complete:hasAccount&&!reviewRequired?verify:inactive,fullyReady);
+  document.getElementById('rioPayoutStatusDot').classList.toggle('ready-dot',fullyReady);
   setBadge('bankStatusBadge',bankReady?ready:unconfirmed,bankReady);
   setText('stripeIdentityText',identity?ready:unconfirmed);
   setText('stripeBankText',bankReady?ready:unconfirmed);
@@ -789,14 +793,35 @@ function applyStripeLiveStatus(st){
   const connectButton=document.getElementById('connectStripeBtn');
   connectButton.textContent=window.rioSelfServiceText('activate');
   connectButton.hidden=fullyReady||st?.demo===true;
-  connectButton.disabled=legacyMigration||!!stripeOnboardingOwner||reviewRequired||state==='retry_after_permission'||state==='unavailable'||!st;
-  document.getElementById('rioPayoutTypeField').hidden=!st||hasAccount||!['not_created','retry_available','consent_required'].includes(state);
+  const selector=document.getElementById('stripeLegalEntityType');
+  const [chooseType,privateLabel,selfEmployed,companyLabel,privateHelp,listingAction]=payoutLenderChoices[stripeLocale()]||payoutLenderChoices.lt;
+  const typeVisible=!!st&&!hasAccount&&['not_created','retry_available','consent_required'].includes(state);
+  const requiresExplicitType=liveV1&&typeVisible;
+  const privateSelected=requiresExplicitType&&selector.value==='private';
+  selector.disabled=!!stripeOnboardingOwner;
+  const legacyLabels=payoutLegacyEntityLabels[stripeLocale()]||payoutLegacyEntityLabels.lt;
+  const typePending=liveV1&&!hasAccount&&(!requiresExplicitType||!['individual','company'].includes(selector.value));
+  for(const [id,label,show] of [['rioPayoutTypePlaceholder',chooseType,requiresExplicitType],['rioPayoutTypePrivate',privateLabel,requiresExplicitType],
+    ['rioPayoutTypeIndividual',requiresExplicitType?selfEmployed:legacyLabels[0],true],['rioPayoutTypeCompany',requiresExplicitType?companyLabel:legacyLabels[1],true]]){
+    const option=document.getElementById(id);
+    option.textContent=label;
+    option.hidden=!show;
+    option.disabled=!show;
+  }
+  document.getElementById('rioPayoutPrivateInfo').hidden=!privateSelected;
+  setText('rioPayoutPrivateHelp',privateHelp);
+  setText('rioPayoutPrivateListing',listingAction);
+  document.getElementById('rioPayoutLenderTruthNotice').hidden=!liveV1||!hasAccount||fullyReady;
+  setText('rioPayoutLenderTruthNotice',payoutLenderTruthNotice[stripeLocale()]||payoutLenderTruthNotice.lt);
+  connectButton.hidden=connectButton.hidden||privateSelected;
+  connectButton.disabled=legacyMigration||typePending||!!stripeOnboardingOwner||reviewRequired||state==='retry_after_permission'||state==='unavailable'||!st;
+  document.getElementById('rioPayoutTypeField').hidden=!typeVisible;
   const notes=stripeLiveV1Text();
   document.getElementById('rioLiveV1BankIntro').textContent=notes[0];
   const launchNote=document.getElementById('rioLiveV1BookingGate');
   launchNote.hidden=!(liveV1&&st?.paidBookingEnabled===false);
   launchNote.textContent=launchNote.hidden?'':notes[4];
-  const actionMessage=!st||testMode?'':reviewRequired||state==='retry_after_permission'?stripeOnboardingText()[4]:
+  const actionMessage=!st||testMode||privateSelected?'':reviewRequired||state==='retry_after_permission'?stripeOnboardingText()[4]:
     state==='unavailable'?unavailable:state==='consent_required'?notes[3]:
     stripeOnboardingNotice==='expired'&&!fullyReady?notes[2]:'';
   setText('stripeLiveMessage',actionMessage);
@@ -809,9 +834,12 @@ document.addEventListener('rentinorbit:auth-ui-updated',()=>{
   stripeStatusRequest++;
   stripeOnboardingOwner=null;
   stripeOnboardingNotice=null;
+  document.getElementById('stripeLegalEntityType').value='';
   applyStripeLiveStatus(null);
 });
 document.addEventListener('rentinorbit:language-changed',()=>applyStripeLiveStatus(stripeStatusSnapshot));
+document.getElementById('stripeLegalEntityType').addEventListener('change',()=>applyStripeLiveStatus(stripeStatusSnapshot));
+document.getElementById('rioPayoutPrivateListing').addEventListener('click',()=>document.getElementById('openListingFormBtn')?.click());
 
 function syncInstantBookEligibility(){
   const select=document.getElementById('listingBookingMode'); if(!select)return;
@@ -832,6 +860,10 @@ async function ensureStripeAccount(){
   const s=currentSupplier();
   const supplierId=supplierStableId();
   if(!s||!supplierId) throw new Error('Supplier login required');
+  const selection=document.getElementById('stripeLegalEntityType')?.value;
+  const liveV1=stripeStatusSnapshot?.connectApi===stripeV1LiveApi;
+  const lenderType=selection==='individual'?'registered_individual':selection==='company'?'legal_entity':null;
+  if(liveV1&&!lenderType)throw Object.assign(Error('Choose an eligible lender type'),{code:'SCT_ONBOARDING_LENDER_TYPE_REQUIRED'});
   return apiJson('/api/stripe/connect/create-account',{
     method:'POST',
     body:JSON.stringify({
@@ -839,7 +871,8 @@ async function ensureStripeAccount(){
       supplierId,
       email:s.email,
       country:s.country||'LT',
-      legalEntityType:document.getElementById('stripeLegalEntityType')?.value||'individual',
+      legalEntityType:selection==='company'?'company':'individual',
+      ...(liveV1?{lenderType}:{}),
       businessName:s.businessName
     })
   });
@@ -949,6 +982,7 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
   stripeOnboardingOwner=owner;
   stripeOnboardingNotice=null;
   button.disabled=true;
+  document.getElementById('stripeLegalEntityType').disabled=true;
   msg.textContent=copy[0];
   try{
     // Continuing verification must not try to create a second account.
@@ -983,7 +1017,11 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
     }
   }catch(err){
     if(owner!==stripeStatusOwner())return;
-    if(/REVIEW|RECONCILIATION_REQUIRED|IMMUTABLE|CONFLICT|PROVIDER_OWNERSHIP|RECONCILIATION_INCOMPLETE/.test(err.code||'')){
+    if(err.code==='SCT_ONBOARDING_LENDER_TYPE_REQUIRED'||err.code==='SCT_ONBOARDING_PRIVATE_LENDER_NOT_CONFIRMED'){
+      document.getElementById('stripeLegalEntityType').value='';
+      applyStripeLiveStatus(stripeStatusSnapshot);
+      msg.textContent=(payoutLenderChoices[stripeLocale()]||payoutLenderChoices.lt)[0];
+    }else if(/REVIEW|RECONCILIATION_REQUIRED|IMMUTABLE|CONFLICT|PROVIDER_OWNERSHIP|RECONCILIATION_INCOMPLETE/.test(err.code||'')){
       applyStripeLiveStatus({state:'reconciliation_required',connectApi:stripeStatusSnapshot?.connectApi});
       msg.textContent=copy[3];
     }else if(err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED'){
@@ -993,7 +1031,9 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
   }finally{
     if(stripeOnboardingOwner===owner){
       stripeOnboardingOwner=null;
-      button.disabled=!stripeStatusSnapshot||['migration_required','reconciliation_required','restricted','retry_after_permission','unavailable'].includes(stripeStatusSnapshot.state);
+      const keepMessage=msg.textContent;
+      applyStripeLiveStatus(stripeStatusSnapshot);
+      if(!msg.textContent&&!button.hidden)msg.textContent=keepMessage;
     }
   }
 }, true);

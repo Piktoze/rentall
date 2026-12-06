@@ -31,14 +31,27 @@ function fixture(language='lt'){
  ensureStripeAccount:async()=>{calls.push('create');return {...st,accountId:'acct_mock'};}});
  vm.runInContext(fragment+'\n'+moduleSource,ctx);
  const refresh=async(next)=>{st={connectApi:'v1_express_sct_live',...next};await byId('refreshStripeStatusBtn').handlers.click();};
- return {byId,ctx,refresh,calls,events,box,location,history};
+ const choose=type=>{const select=byId('stripeLegalEntityType');select.value=type;select.handlers.change();};
+ return {byId,ctx,refresh,calls,events,box,location,history,choose};
 }
 test('one customer activation action, disclosure and Lithuanian/English/Spanish/German/Russian payout titles',async()=>{
  for(const [lang,label] of Object.entries({lt:'Nuomotojo tipas',en:'Lender type',es:'Tipo de arrendador',de:'Vermietertyp',ru:'Тип арендодателя'})){
-  const {byId,box,refresh}=fixture(lang);
+  const {byId,box,refresh,choose,calls}=fixture(lang);
   await refresh({state:'not_created'});
   assert.equal(byId('rioPayoutLenderType').textContent,label);
   assert.equal(byId('rioPayoutTypeField').hidden,false);
+  assert.equal(byId('connectStripeBtn').disabled,true);
+  assert.notEqual(byId('rioPayoutTypePrivate').textContent,byId('rioPayoutTypeIndividual').textContent);
+  assert.notEqual(byId('rioPayoutTypeCompany').textContent,byId('rioPayoutTypeIndividual').textContent);
+  choose('private');
+  assert.equal(byId('connectStripeBtn').hidden,true);
+  assert.equal(byId('rioPayoutPrivateInfo').hidden,false);
+  const button=byId('connectStripeBtn');
+  await button.handlers.click({currentTarget:button,preventDefault(){},stopImmediatePropagation(){}});
+  assert.equal(calls.includes('create'),false);
+  assert.equal(calls.includes('/api/stripe/connect/hosted-onboarding-link'),false);
+  choose('individual');
+  assert.equal(byId('connectStripeBtn').hidden,false);
   assert.equal(byId('connectStripeBtn').disabled,false);
   assert.equal(byId('openStripeDashboardBtn').hidden,true);
   assert.equal(box.hidden,true);
@@ -46,9 +59,12 @@ test('one customer activation action, disclosure and Lithuanian/English/Spanish/
  }
 });
 test('existing owner continues without create and raw requirement keys never appear',async()=>{
- const {byId,refresh,calls,location}=fixture();
+ const {byId,refresh,calls,location,choose}=fixture();
+ await refresh({state:'needs_information',detailsSubmitted:true,accountId:'acct_mock',currentlyDue:['individual.secret_field']});
+ await refresh({state:'not_created'});choose('private');
  await refresh({state:'needs_information',detailsSubmitted:true,accountId:'acct_mock',currentlyDue:['individual.secret_field']});
  assert.equal(byId('rioPayoutTypeField').hidden,true);
+ assert.equal(byId('rioPayoutLenderTruthNotice').hidden,false);
  assert.equal(byId('openStripeDashboardBtn').hidden,false);
  assert.equal(byId('stripeLiveMessage').textContent.includes('individual.secret_field'),false);
  const button=byId('connectStripeBtn');
@@ -74,4 +90,14 @@ test('authenticated hosted return opens the section and refreshes the real statu
  assert.deepEqual(events,['rentinorbit:open-supplier-payouts']);
  assert.deepEqual(calls,['/api/stripe/connect/status','/api/config']);
  assert.equal(history.latest,'/');
+});
+
+test('verified readiness keeps the bank action large and uses the responsive payout grid',async()=>{
+ const {byId,refresh}=fixture();
+ await refresh({state:'active',detailsSubmitted:true,recipientTransfersReady:true,bankPayoutsReady:true,payoutsEnabled:true,accountId:'acct_mock'});
+ assert.equal(byId('stripeStatusBadge').className,'status confirmed');
+ assert.equal(byId('openStripeDashboardBtn').hidden,false);
+ assert.match(html,/#supplierPaymentsPanel #openStripeDashboardBtn\s*\{[^}]*width: 100%[^}]*min-height: 44px/);
+ assert.match(html,/@media \(max-width: 740px\)\s*\{\s*#rioPayoutSettingsGrid, #supplierPaymentsPanel \.stripe-action-stack \{ grid-template-columns: minmax\(0, 1fr\)/);
+ assert.match(html,/#supplierPaymentsPanel #stripeStatusBadge\.confirmed[\s\S]*?color: #15583b/);
 });

@@ -2956,7 +2956,7 @@ app.get('/api/readiness',(req,res)=>{
 
 installConnectV1ReviewRoutes(app,{enabled:()=>connectV1ReviewEnabled,supplierId:connectV1ReviewOwner,getService:getConnectV1ReviewService,
  requireRole,limit:simpleRateLimit({windowMs:60000,max:5,keyPrefix:'sct-v1-reconciliation'}),origin:new URL(appUrl).origin});
-installSctOnboardingRoutes(app,{enabled:()=>!!sctRuntime||onboardingOnlyEnabled||!!publicConnectPilot,allowed:req=>publicConnectPilot?publicConnectPilotAllows(publicConnectPilot,req.appUser):onboardingPilotSupplierAllowed(req),getService:getSctOnboarding,requireRole,rateLimit:simpleRateLimit({windowMs:60000,max:12,keyPrefix:'sct-onboarding'})});
+installSctOnboardingRoutes(app,{requireExplicitLenderType:()=>Boolean(generalLiveV1Connect),enabled:()=>!!sctRuntime||onboardingOnlyEnabled||!!publicConnectPilot,allowed:req=>publicConnectPilot?publicConnectPilotAllows(publicConnectPilot,req.appUser):onboardingPilotSupplierAllowed(req),getService:getSctOnboarding,requireRole,rateLimit:simpleRateLimit({windowMs:60000,max:12,keyPrefix:'sct-onboarding'})});
 
 // Stripe Connect for authenticated suppliers — V195 direct-charge merchant model.
 function directStatusResponse(status,{demo=false}={}){

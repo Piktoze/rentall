@@ -1,9 +1,16 @@
 // The only accepted principal is the application's verified server session.
-export function installSctOnboardingRoutes(app,{enabled,getService,requireRole,allowed=()=>true,rateLimit=(req,res,next)=>next()}){
+export function installSctOnboardingRoutes(app,{enabled,getService,requireRole,allowed=()=>true,rateLimit=(req,res,next)=>next(),requireExplicitLenderType=()=>false}){
  const route=(method,path,action)=>app[method](path,requireRole('supplier','admin'),rateLimit,async(req,res,next)=>{
   if(!enabled())return next();
   if(!allowed(req))return res.status(403).json({code:'ONBOARDING_PILOT_SUPPLIER_NOT_ALLOWLISTED'});
   res.set('Cache-Control','private, no-store');
+  if(action==='create'&&requireExplicitLenderType()){
+   const {lenderType,legalEntityType}=req.body||{};
+   if(lenderType==='private')return res.status(409).json({code:'SCT_ONBOARDING_PRIVATE_LENDER_NOT_CONFIRMED'});
+   if(!((lenderType==='registered_individual'&&legalEntityType==='individual')||
+      (lenderType==='legal_entity'&&legalEntityType==='company')))
+    return res.status(400).json({code:'SCT_ONBOARDING_LENDER_TYPE_REQUIRED'});
+  }
   let phase='initialize';
   try{
    const service=await getService();

@@ -29,8 +29,22 @@
   <link rel="manifest" href="/manifest.webmanifest?v=203">
   <link rel="icon" href="/icon-192.svg" type="image/svg+xml">
 <style>
+#supplierPaymentsPanel { width: 100%; max-width: none; }
+#rioPayoutSettingsGrid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
 #rioPayoutSettingsGrid.rio-payout-single { grid-template-columns: minmax(0, 1fr); }
+#rioPayoutSettingsGrid > .payment-card { min-width: 0; grid-column: auto; overflow-wrap: anywhere; }
+#supplierPaymentsPanel .stripe-action-stack { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+#supplierPaymentsPanel #openStripeDashboardBtn { grid-column: 1 / -1; width: 100%; min-height: 44px; white-space: normal; }
+#supplierPaymentsPanel #stripeStatusBadge.confirmed,
+#supplierPaymentsPanel #bankStatusBadge.confirmed { color: #15583b !important; background: #e4f6ed !important; border: 1px solid #b3ddc8; }
+#supplierPaymentsPanel #stripeStatusBadge.pending,
+#supplierPaymentsPanel #bankStatusBadge.pending { color: #713e0b; background: #fff3da; border: 1px solid #efd9a5; }
+#supplierPaymentsPanel #rioPayoutStatusDot.ready-dot { background: #22835b; }
 #supplierPaymentsPanel [hidden] { display: none !important; }
+@media (max-width: 740px) {
+  #rioPayoutSettingsGrid, #supplierPaymentsPanel .stripe-action-stack { grid-template-columns: minmax(0, 1fr); }
+  #supplierPaymentsPanel .stripe-action-stack > button { width: 100%; min-height: 44px; white-space: normal; }
+}
 </style>
 </head>
 <body class="theme-aurora">
@@ -803,7 +817,7 @@
         <div class="payment-card connect-card">
           <div class="payment-card-head">
             <div>
-              <span class="status-dot pending-dot"></span>
+              <span class="status-dot pending-dot" id="rioPayoutStatusDot" aria-hidden="true"></span>
               <b id="rioPayoutTitle" data-i18n-skip>Payout status</b>
             </div>
             <span class="status pending" id="stripeStatusBadge" data-i18n-skip>Checking…</span>
@@ -817,10 +831,17 @@
 
           <label class="field" id="rioPayoutTypeField" hidden><span id="rioPayoutLenderType" data-i18n-skip>Lender type</span>
             <select id="stripeLegalEntityType">
-              <option value="individual" data-i18n-text="Individual">Individual</option>
-              <option value="company" data-i18n-text="Company">Company</option>
+              <option id="rioPayoutTypePlaceholder" value="">Choose a lender type</option>
+              <option id="rioPayoutTypePrivate" value="private" hidden disabled data-i18n-skip>Private individual (occasionally renting my own items)</option>
+              <option id="rioPayoutTypeIndividual" value="individual" data-i18n-skip>Individual</option>
+              <option id="rioPayoutTypeCompany" value="company" data-i18n-skip>Company</option>
             </select>
           </label>
+          <div class="section-note" id="rioPayoutPrivateInfo" hidden>
+            <p id="rioPayoutPrivateHelp" role="status" data-i18n-skip></p>
+            <button class="secondary" id="rioPayoutPrivateListing" type="button" data-i18n-skip>Prepare a listing</button>
+          </div>
+          <p class="section-note" id="rioPayoutLenderTruthNotice" hidden data-i18n-skip></p>
           <div class="stripe-action-stack">
             <button class="primary" id="connectStripeBtn" type="button" disabled data-i18n-skip>Activate payouts</button>
             <button class="secondary" id="openStripeDashboardBtn" hidden disabled data-i18n-text="Open Stripe Dashboard">Open Stripe Dashboard</button>
@@ -1669,7 +1690,7 @@
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
 <script defer src="modules/self-service-copy.js?v=2"></script>
-<script defer src="app.js?v=278"></script>
+<script defer src="app.js?v=279"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
