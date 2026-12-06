@@ -17,6 +17,21 @@ let seq=0;
 const supplier='sct-supplier@example.test',customer='sct-renter@example.test';
 if(!d.db.prepare('SELECT 1 FROM app_users WHERE email=?').get(supplier))d.createAppUser({email:supplier,password:'SyntheticPassword123',role:'supplier'});
 if(!d.db.prepare('SELECT 1 FROM app_users WHERE email=?').get(customer))d.createAppUser({email:customer,password:'SyntheticPassword123',role:'customer'});
+// Offline fixture only: create a genuine synthetic review using the same domain API.
+// Restarted processes reuse the existing approval and do not rewrite it.
+if(!d.getSupplierTraderDisclosure(supplier).verified){
+ const reviewerEmail='commercial-restart-reviewer@example.test';
+ if(!d.db.prepare('SELECT 1 FROM app_users WHERE email=?').get(reviewerEmail))
+  d.createAppUser({email:reviewerEmail,password:'SyntheticPassword123',role:'admin'});
+ const userId=d.db.prepare('SELECT user_id FROM app_users WHERE email=?').get(supplier).user_id;
+ const reviewerUserId=d.db.prepare('SELECT user_id FROM app_users WHERE email=?').get(reviewerEmail).user_id;
+ d.declareSupplierTraderStatus(userId,'trader');
+ const profile=d.saveMarketplaceTraderProfile(userId,{legalName:'Synthetic test trader',
+  contactAddress:'Mock address LT',contactPhone:'+37060000000',contactEmail:supplier,euComplianceCertified:true});
+ d.reviewMarketplaceTraderProfile({userId,reviewerUserId,decision:'approved',submittedAt:profile.submittedAt,
+  evidenceReference:'offline test evidence',reviewNote:'synthetic restart review',
+  identityChecked:true,contactChecked:true,registryChecked:true,paymentAccountChecked:true});
+}
 d.upsertRentalListing({listingId:'sct-runtime-item',ownerEmail:supplier,title:'SCT synthetic item',totalQuantity:100});
 const account={id:'acct_runtimeTest',livemode:true,identity:{country:'LT',entity_type:'individual'},dashboard:'express',
  defaults:{responsibilities:{fees_collector:'application',losses_collector:'application'}},requirements:{entries:[]},
