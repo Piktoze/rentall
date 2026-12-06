@@ -1,6 +1,7 @@
 import {inspectListingIntakeStorage} from './modules/listing-intake-storage.js';
 import {listingIntakeAccess} from './modules/listing-intake-access.js';
 import {listingIntakeInitialPassword} from './modules/listing-intake-admin.js';
+import {commercialCutoverFreezeEnabled,prepareFrozenCatalog} from './modules/commercial-cutover-freeze.js';
 import {backupWrites} from './modules/backup-write-coordinator.js';
 import crypto from 'crypto';
 import Database from 'better-sqlite3';
@@ -61,7 +62,10 @@ if (listingIntakeOnly) {
 } else if (dbPath !== ':memory:') {
   fs.mkdirSync(path.dirname(dbPath), {recursive:true});
 }
-export const db = backupWrites.guardDatabase(new Database(dbPath, {fileMustExist:listingIntakeOnly}));
+export const frozenCatalog = commercialCutoverFreezeEnabled()
+ ? await prepareFrozenCatalog({openReadOnly:file=>new Database(file,{readonly:true,fileMustExist:true}),
+   database:dbPath,uploads:runtimeConfig.uploadsDir}) : null;
+export const db = backupWrites.guardDatabase(new Database(frozenCatalog?.database||dbPath, {fileMustExist:listingIntakeOnly}));
 
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
@@ -88,6 +92,7 @@ export function checkDatabase(){
 
 export function closeDatabase(){
   if(db.open){db.pragma('wal_checkpoint(TRUNCATE)');db.close();}
+  if(frozenCatalog?.source.open)frozenCatalog.source.close();
 }
 
 db.exec(`

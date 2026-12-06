@@ -14,7 +14,8 @@ import {installSupplierCommissionDocuments} from './modules/supplier-commission-
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
 import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
-import {backupWrites} from './modules/backup-write-coordinator.js';
+import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
+import {backupWrites,createBackupWriteCoordinator} from './modules/backup-write-coordinator.js';
 import {startCoordinatedBackupScheduler} from './ops/coordinated-backup-scheduler.js';
 import {createOnboardingOnly,onboardingOnlyWriteGuard} from './modules/connect-onboarding-only.js';
 import {createConnectPayoutReconciler} from './modules/connect-readiness.js';
@@ -48,6 +49,7 @@ import {liveWebhookPreflight} from './modules/live-webhook-preflight.js';
 import {createLiveV1ConnectWebhookHandler} from './modules/connect-v1-webhooks.js';
 import crypto from 'crypto';
 import {
+  frozenCatalog,
   beginWebhookEvent,
   markWebhookProcessed,
   markWebhookFailed,
@@ -242,6 +244,18 @@ assertProductionConfig();
 installSctPaymentReconciliationInbox(db);
 
 const app = express();
+if(frozenCatalog){
+ app.use((req,res,next)=>{
+  if(frozenCatalogRequestAllowed(req.method,req.path)){
+   // Public catalog only, with no authenticated draft photos or session refresh.
+   delete req.headers.cookie;
+   delete req.headers.authorization;
+   return next();
+  }
+  return res.set({'Cache-Control':'no-store','Retry-After':'60'})
+   .status(503).json({error:'CATALOG_TEMPORARILY_READ_ONLY'});
+ });
+}
 // Canonical hostname for the public catalog; preserve path and query.
 // Exact match prevents redirects based on arbitrary Host/forwarded headers.
 app.use((req,res,next)=>{
@@ -5273,7 +5287,7 @@ app.post('/api/customer/bookings/:bookingId/revoke-guest-link', requireRole('cus
 });
 
 
-const uploadsDir = runtimeConfig.uploadsDir;
+const uploadsDir = frozenCatalog?.uploads||runtimeConfig.uploadsDir;
 fs.mkdirSync(uploadsDir, { recursive: true });
 if(publicListingIntake){
   app.use('/uploads',(req,res,next)=>{
@@ -5435,7 +5449,7 @@ if(!catalogOnly&&!listingIntakeOnly){
   setInterval(maintain,5*60*1000).unref?.();
 }
 
-const recoveryProbe=installIsolatedRecoveryProbe({app,env:process.env,deliver:item=>deliverTransactionalEmail(item,{isolatedRecovery:true}),
+const recoveryProbe=frozenCatalog?null:installIsolatedRecoveryProbe({app,env:process.env,deliver:item=>deliverTransactionalEmail(item,{isolatedRecovery:true}),
  limit:simpleRateLimit({windowMs:900000,max:10,keyPrefix:'isolated-recovery-consume'})});
 const server=app.listen(port,runtimeConfig.host, () => {
   if(recoveryProbe)void recoveryProbe.send();
@@ -5444,7 +5458,7 @@ const server=app.listen(port,runtimeConfig.host, () => {
   const config=productionConfigReport();
   console.log(JSON.stringify({type:'startup',service:'rentinorbit',version:APP_VERSION,environment:runtimeConfig.nodeEnv,host:runtimeConfig.host,port,database:{driver:databaseRuntime.driver,source:databaseRuntime.source,persistent:databaseRuntime.persistent,migrationVersion:database.migrationVersion},stripe:config.stripe,paymentProvider,email:config.email,ready:launchGate().ready}));
 });
-const encryptedBackupScheduler=startCoordinatedBackupScheduler({coordinator:backupWrites,db,uploads:uploadsDir,env:process.env});
+const encryptedBackupScheduler=startCoordinatedBackupScheduler({coordinator:frozenCatalog?createBackupWriteCoordinator():backupWrites,db:frozenCatalog?.source||db,uploads:frozenCatalog?runtimeConfig.uploadsDir:uploadsDir,finalOnly:Boolean(frozenCatalog),env:process.env});
 let emailWorkerTimer=null;
 let sctWorkerTimer=null;
 if(sctRuntime&&!catalogOnly&&!listingIntakeOnly){
@@ -5459,7 +5473,7 @@ function runEmailWorker(){
   emailWorkerPromise=backupWrites.writer(()=>processTransactionalEmailOutbox()).finally(()=>{emailWorkerPromise=null});
   return emailWorkerPromise;
 }
-if((listingIntakeOnly||!catalogOnly)&&process.env.EMAIL_WORKER_ENABLED==='true'&&(!listingIntakeOnly||String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend')){
+if(!frozenCatalog&&(listingIntakeOnly||!catalogOnly)&&process.env.EMAIL_WORKER_ENABLED==='true'&&(!listingIntakeOnly||String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend')){
   for(const review of listPendingListingReviews()){
     const listing=review.listing;
     if(review.listingId!=='80a63b77-e54d-4940-a624-c3712e27e79b'||!review.revision)continue;
