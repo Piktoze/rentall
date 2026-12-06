@@ -3,6 +3,7 @@ import {ListObjectsV2Command,DeleteObjectsCommand} from '@aws-sdk/client-s3';
 import {createBackupS3,uploadBackupObject,downloadBackupObject} from './backup-s3.js';
 import {sha256File} from '../modules/encrypted-backup-bundle.js';
 import {coordinatedEncryptedBackup} from '../modules/coordinated-encrypted-backup.js';
+import {encryptedEvidenceTarget,publishEncryptedReadback} from './encrypted-backup-readiness.js';
 export const encryptedBackupReviewSettings=Object.freeze({enabled:false,intervalHours:6,maxCopies:28,maxAgeDays:7,prefix:'bundles-v1/'});
 const commercialPrefix='commercial-v1/bundles-v1/';
 const productionEnvironmentId='5ce2b6d5-82c4-44bd-a59b-7b479b1a91c6';
@@ -69,6 +70,9 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,finalOnl
  const key=crypto.createPublicKey(publicKey);if(key.asymmetricKeyType!=='rsa'||key.asymmetricKeyDetails.modulusLength<3072)throw Error('ENCRYPTED_BACKUP_RSA_3072_REQUIRED');
  const prefix=encryptedBackupPrefix(db,env,key);
  const retentionEnabled=encryptedBackupRetentionEnabled(env);
+ const publishEvidence=env.DB_BACKUP_ENCRYPTED_EVIDENCE_REQUIRED==='true';
+ if(publishEvidence&&(!encryptedEvidenceTarget(env)||finalOnly||!commercial||env.ENCRYPTED_BACKUP_ISOLATE_KEY_GENERATION!=='true'))
+  throw Error('ENCRYPTED_EVIDENCE_WRONG_TARGET');
  const mirrorConfig=r2BackupConfig(env);let running=false,stopped=false;const {client,bucket}=createBackupS3(env);const mirror=mirrorConfig?createBackupS3(mirrorConfig):null;
  const close=()=>{client.destroy();mirror?.client.destroy();};
  const run=async({applyRetention=true}={})=>{if(running||stopped)return {skipped:true};running=true;let root;
@@ -77,6 +81,8 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,finalOnl
    const objectKey=prefix+new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomBytes(8).toString('hex')+'.enc';
    await verifyEncryptedReplica({client,bucket,objectKey,output,downloaded:path.join(root,'downloaded.enc'),proof});
    if(mirror)await verifyEncryptedReplica({...mirror,objectKey,output,downloaded:path.join(root,'r2-downloaded.enc'),proof});
+   // A read-back hash is only verification of the encrypted object, never a restore proof.
+   if(publishEvidence)publishEncryptedReadback({objectKey,...proof});
    // Never delete in either store unless every enabled destination has a verified new copy.
    const deleteExpired=retentionEnabled&&applyRetention;
    const deleted=deleteExpired?await prune(client,bucket,prefix):0;

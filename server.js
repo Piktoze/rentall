@@ -18,6 +18,7 @@ import {isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
 import {backupWrites,createBackupWriteCoordinator} from './modules/backup-write-coordinator.js';
 import {startCoordinatedBackupScheduler} from './ops/coordinated-backup-scheduler.js';
+import {encryptedEvidenceTarget,encryptedEvidencePrefix,readEncryptedEvidence,assessEncryptedEvidence} from './ops/encrypted-backup-readiness.js';
 import {createOnboardingOnly,onboardingOnlyWriteGuard} from './modules/connect-onboarding-only.js';
 import {createConnectPayoutReconciler} from './modules/connect-readiness.js';
 import {installPrivateTestRecipientOnboarding} from './modules/private-test-recipient-onboarding.js';
@@ -1702,6 +1703,16 @@ function databaseBackupStatus(){
   const required=Boolean(runtimeConfig.deployment&&String(process.env.RENTINORBIT_STAGING||'').trim()!=='true');
   const enabled=String(process.env.DB_BACKUP_ENABLED||'').trim().toLowerCase()==='true';
   const maxAgeHours=Math.max(1,Math.min(168,Number(process.env.DB_BACKUP_MAX_AGE_HOURS)||30));
+  if(process.env.DB_BACKUP_ENCRYPTED_EVIDENCE_REQUIRED==='true'){
+    let evidence=assessEncryptedEvidence({});
+    const active=enabled&&encryptedEvidenceTarget(process.env)&&runtimeConfig.database.path==='/data/commercial-v1/commercial.sqlite'&&
+      process.env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED==='true'&&process.env.ENCRYPTED_BACKUP_ISOLATE_KEY_GENERATION==='true';
+    if(active)try{
+      evidence=readEncryptedEvidence({prefix:encryptedEvidencePrefix(process.env.ENCRYPTED_BACKUP_PUBLIC_KEY_PEM),
+        maxAgeHours,minMigrationVersion:REQUIRED_SCHEMA_VERSION});
+    }catch{}
+    return {required,enabled:active,...evidence,maxAgeHours};
+  }
   const defaultEvidence=path.join(path.dirname(runtimeConfig.database.path),'backups','last-verified-backup.json');
   const evidencePath=String(process.env.DB_BACKUP_EVIDENCE_PATH||defaultEvidence);
   let verifiedAt=null,integrity=null,ageHours=null,evidenceValid=false,restoreVerified=false,restoreVerifiedAt=null;

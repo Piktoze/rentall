@@ -24,3 +24,11 @@ node ops/verify-encrypted-backup-restore.mjs --key "$PROOF_OBJECT_KEY" --bytes "
 ```
 
 This is not a change to the launch gate or a production rollout. Do not copy this record into legacy evidence paths or assert gate PASS without an explicit production consumer and a real archive. Four additional tests use a synthetic SQLite database and archive; no production backups were downloaded or restored for these tests.
+
+## Fail-closed application gate candidate (not deployed)
+
+The production service can opt in to encrypted evidence with `DB_BACKUP_ENCRYPTED_EVIDENCE_REQUIRED=true`. Legacy readiness remains unchanged when the switch is absent. The exact Railway target, mounted commercial DB, enabled coordinator and isolated encryption key generation are mandatory for the encrypted path. The scheduler records upload/read-back only, in a private evidence directory outside uploads; it never creates restore evidence. Place the independently generated operator-side JSON in that directory only after a real restore, via an authorized operational handoff. No encryption private key moves off the Mac.
+
+The existing strict semantics are preserved: a fresh read-back and the independent SQLite/manifest restore must identify **the same latest archive** (object, filename, storage, bytes, SHA-256, file count), meet the minimum schema version and have valid timestamps. When the next successful upload changes the latest archive, readiness waits for its own restore; `/healthz` stays a separate basic health signal. This branch is not a decision to loosen the proof standard or to add a hosted private key. Before enabling the switch, agree how to perform repeated independent restores within the operating cadence, or explicitly review a different freshness policy. Never use a manually invented receipt, a locally generated signature, or a stale archive to make the gate green.
+
+Validation here: four synthetic gate cases, plus syntax checks of the scheduler and server. No production config, application or payment changes.
