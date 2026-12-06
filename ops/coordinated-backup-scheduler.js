@@ -48,7 +48,7 @@ export async function verifyEncryptedReplica({client,bucket,objectKey,output,dow
  await downloadBackupObject(client,bucket,objectKey,downloaded);
  if(fs.statSync(downloaded).size!==proof.bytes||await sha256File(downloaded)!==proof.sha256)throw Error('ENCRYPTED_BACKUP_DOWNLOAD_HASH_MISMATCH');
 }
-export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=process.env}){
+export function startCoordinatedBackupScheduler({coordinator,db,uploads,finalOnly=false,env=process.env}){
  const commercial=db?.name==='/data/commercial-v1/commercial.sqlite';
  if(env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED!=='true'){
   if(commercial)console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:false}));
@@ -69,7 +69,7 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=proc
    // Never delete in either store unless every enabled destination has a verified new copy.
    const deleted=applyRetention?await prune(client,bucket,prefix):0;
    const r2Deleted=applyRetention&&mirror?await prune(mirror.client,mirror.bucket,prefix):0;
-   return {ok:true,objectKey,...proof,deleted,r2Verified:Boolean(mirror),r2Deleted};
+   return {ok:true,objectKey,...(finalOnly?{cutoverFinal:true}:{}),...proof,deleted,r2Verified:Boolean(mirror),r2Deleted};
   }finally{try{if(root)fs.rmSync(root,{recursive:true,force:true});}finally{running=false;if(stopped)close();}}
  };
  const tick=options=>run(options).then(r=>console.log(JSON.stringify({type:'coordinated_encrypted_backup',...r,output:undefined}))).catch(e=>console.error(JSON.stringify({type:'coordinated_encrypted_backup',ok:false,code:e.code||'BACKUP_FAILED'})));
@@ -89,7 +89,7 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,env=proc
   };
   reportInventory('railway',{client,bucket});
   if(mirror)reportInventory('r2',mirror);
-  if(env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick,{applyRetention:false});
+  if(finalOnly||env.ENCRYPTED_BACKUP_RUN_ON_START==='true')setImmediate(tick,{applyRetention:false});
  }
- const timer=setInterval(tick,encryptedBackupReviewSettings.intervalHours*3600000);timer.unref?.();return {run,stop(){stopped=true;clearInterval(timer);if(!running)close();}};
+ const timer=finalOnly?null:setInterval(tick,encryptedBackupReviewSettings.intervalHours*3600000);timer?.unref();return {run,stop(){stopped=true;clearInterval(timer);if(!running)close();}};
 }
