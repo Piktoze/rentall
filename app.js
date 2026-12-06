@@ -728,87 +728,15 @@ async function createBookingWithSafeRetry(payload){
   }
 }
 
-const stripeStatusCopy={
-  "lt": [
-    "Stripe paskyra",
-    "Nesukurta",
-    "Sukurta",
-    "Būsena nepatvirtinta",
-    "Reikia peržiūros",
-    "Parengta",
-    "Nepatvirtinta",
-    "Stripe paskyra dar nesukurta.",
-    "Tęskite tapatybės patvirtinimą per Stripe.",
-    "Stripe paskyros būseną reikia patikrinti.",
-    "Banko išmokos parengtos.",
-    "Pervedimai į Stripe balansą parengti. Banko išmokų parengtis nepatvirtinta."
-  ],
-  "en": [
-    "Stripe account",
-    "Not created",
-    "Created",
-    "Status unconfirmed",
-    "Review required",
-    "Ready",
-    "Unconfirmed",
-    "The Stripe account has not been created yet.",
-    "Continue identity verification with Stripe.",
-    "The Stripe account status needs review.",
-    "Bank payouts are ready.",
-    "Transfers to the Stripe balance are ready. Bank payout readiness is unconfirmed."
-  ],
-  "es": [
-    "Cuenta de Stripe",
-    "Sin crear",
-    "Creada",
-    "Estado sin confirmar",
-    "Revisión necesaria",
-    "Listo",
-    "Sin confirmar",
-    "La cuenta de Stripe aún no se ha creado.",
-    "Continúa la verificación de identidad en Stripe.",
-    "Hay que revisar el estado de la cuenta de Stripe.",
-    "Los pagos a la cuenta bancaria están habilitados.",
-    "Las transferencias al saldo de Stripe están habilitadas. Los pagos bancarios aún no se han confirmado."
-  ],
-  "de": [
-    "Stripe-Konto",
-    "Nicht erstellt",
-    "Erstellt",
-    "Status unbestätigt",
-    "Prüfung erforderlich",
-    "Bereit",
-    "Unbestätigt",
-    "Das Stripe-Konto wurde noch nicht erstellt.",
-    "Setze die Identitätsprüfung bei Stripe fort.",
-    "Der Status des Stripe-Kontos muss geprüft werden.",
-    "Bankauszahlungen sind bereit.",
-    "Überweisungen auf das Stripe-Guthaben sind bereit. Bankauszahlungen sind noch nicht bestätigt."
-  ],
-  "ru": [
-    "Аккаунт Stripe",
-    "Не создан",
-    "Создан",
-    "Статус не подтверждён",
-    "Требуется проверка",
-    "Готово",
-    "Не подтверждено",
-    "Аккаунт Stripe ещё не создан.",
-    "Продолжите подтверждение личности в Stripe.",
-    "Статус аккаунта Stripe требует проверки.",
-    "Банковские выплаты готовы.",
-    "Переводы на баланс Stripe готовы. Готовность банковских выплат не подтверждена."
-  ]
-};
-const stripeRetryCopy={"lt":["Galima pakartoti","Ankstesnis bandymas neužbaigtas. Galite saugiai pakartoti registraciją.","Stripe atmetė ankstesnį bandymą dėl platformos leidimų. Pakartokite registraciją, kai RentInOrbit patvirtins, kad leidimai sutvarkyti."],"en":["Retry available","The previous attempt did not finish. You can safely retry onboarding.","Stripe rejected the previous attempt because of platform permissions. Retry once RentInOrbit confirms the permissions are fixed."],"es":["Puedes reintentar","El intento anterior no terminó. Puedes volver a iniciar el registro con seguridad.","Stripe rechazó el intento anterior por los permisos de la plataforma. Reintenta cuando RentInOrbit confirme que se han corregido."],"de":["Erneuter Versuch möglich","Der vorherige Versuch wurde nicht abgeschlossen. Du kannst die Registrierung sicher erneut starten.","Stripe hat den vorherigen Versuch wegen fehlender Plattformberechtigungen abgelehnt. Starte die Registrierung erneut, sobald RentInOrbit die Korrektur bestätigt."],"ru":["Можно повторить","Предыдущая попытка не завершилась. Вы можете безопасно повторить регистрацию.","Stripe отклонил предыдущую попытку из-за прав доступа платформы. Повторите регистрацию после подтверждения RentInOrbit, что права доступа исправлены."]};
+const payoutStatusCopy={"lt":["Išmokų būsena","Tikrinama…","Neaktyvuota","Reikia patvirtinimo","Išmokos parengtos","Šiuo metu nepavyksta patikrinti.","Nuomotojo tipas","Atnaujinti būseną","Išmokos į banką","Pervedimai už nuomą","Patvirtinta","Nepatvirtinta","Būsena bus atnaujinta grįžus iš registracijos. Jei reikia, atnaujinkite ją rankiniu būdu."],"en":["Payout status","Checking…","Not active","Verification needed","Payouts ready","Could not check the status right now.","Lender type","Refresh status","Bank payouts","Rental transfers","Verified","Not verified","Your status refreshes on return from setup. You can also refresh it manually."],"es":["Estado de cobros","Comprobando…","No activo","Verificación necesaria","Cobros preparados","Ahora no se puede comprobar el estado.","Tipo de arrendador","Actualizar estado","Cobros bancarios","Transferencias de alquiler","Verificado","No verificado","El estado se actualiza al volver del registro. También puedes actualizarlo manualmente."],"de":["Auszahlungsstatus","Wird geprüft…","Nicht aktiv","Bestätigung erforderlich","Auszahlungen bereit","Der Status konnte gerade nicht geprüft werden.","Vermietertyp","Status aktualisieren","Bankauszahlungen","Überweisungen aus Vermietungen","Bestätigt","Nicht bestätigt","Bei der Rückkehr wird der Status aktualisiert. Du kannst ihn auch manuell prüfen."],"ru":["Статус выплат","Проверяем…","Не активировано","Требуется подтверждение","Выплаты готовы","Сейчас не удалось проверить статус.","Тип арендодателя","Обновить статус","Выплаты на счёт","Переводы за аренду","Подтверждено","Не подтверждено","Статус обновится после возвращения из формы. Его также можно обновить вручную."]};
 const stripeV1LiveApi='v1_express_sct_live';
 const stripeLocale=()=>String(window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt').slice(0,2);
 const stripeV1Copy={
-  lt:['Atidarysime saugią mūsų mokėjimų partnerio formą. Joje įveskite savo IBAN ir, jei reikės, patvirtinkite tapatybę. Baigę grįšite čia.','Ankstesnę registraciją turime patikrinti. Kol ji tikrinama, antros paskyros nekursime.','Saugios formos nuoroda nebegalioja. Norėdami gauti naują, spauskite „Tęsti patvirtinimą“.','Kad galėtumėte tęsti, patvirtinkite nuomotojo atsakomybės sąlygas.','Nuomos mokėjimai dar neįjungti. Išmokų parengtis nereiškia, kad jau galite priimti mokamus užsakymus.','Patikrinkite, ar saugioje formoje pateikėte visus tapatybės ir banko duomenis. Pateikus duomenis jų patvirtinimas gali užtrukti.'],
-  en:['We’ll open our payments partner’s secure form. Enter your IBAN and verify your identity if asked. You’ll return here when you finish.','Your previous setup needs review. We won’t create another account while it’s being checked.','The secure form link has expired. Select “Continue verification” to get a new link.','Accept the supplier responsibility terms to continue.','Rental payments are not enabled yet. Being ready for payouts does not mean you can accept paid bookings.','Check that you supplied the required identity and bank details in the secure form. Verification may take time after you submit them.'],
-  es:['Abriremos el formulario seguro de nuestro proveedor de pagos. Introduce tu IBAN y verifica tu identidad si se te solicita. Al terminar, volverás aquí.','Debemos revisar tu registro anterior. No crearemos otra cuenta mientras lo revisamos.','El enlace al formulario seguro ha caducado. Selecciona «Continuar la verificación» para obtener uno nuevo.','Acepta las condiciones de responsabilidad del arrendador para continuar.','Los pagos de alquiler aún no están habilitados. Estar listo para recibir cobros no permite aceptar reservas de pago todavía.','Comprueba que has facilitado los datos de identidad y bancarios requeridos. La verificación puede tardar después de enviarlos.'],
-  de:['Wir öffnen das sichere Formular unseres Zahlungspartners. Gib deine IBAN ein und bestätige bei Bedarf deine Identität. Danach kehrst du hierher zurück.','Deine bisherige Einrichtung muss geprüft werden. Bis dahin erstellen wir kein weiteres Konto.','Der Link zum sicheren Formular ist abgelaufen. Wähle „Verifizierung fortsetzen“, um einen neuen Link zu erhalten.','Stimme den Bedingungen zur Verantwortung als Anbieter zu, um fortzufahren.','Mietzahlungen sind noch nicht aktiviert. Die Auszahlungsbereitschaft bedeutet nicht, dass bezahlte Buchungen bereits möglich sind.','Prüfe, ob du die erforderlichen Identitäts- und Bankdaten angegeben hast. Die Prüfung kann nach dem Absenden etwas Zeit dauern.'],
-  ru:['Мы откроем защищённую форму нашего платёжного партнёра. Укажите IBAN и при необходимости подтвердите личность. После этого вы вернётесь сюда.','Предыдущую регистрацию нужно проверить. До окончания проверки мы не будем создавать ещё один аккаунт.','Срок действия ссылки на защищённую форму истёк. Нажмите «Продолжить проверку», чтобы получить новую ссылку.','Для продолжения примите условия ответственности арендодателя.','Оплата аренды ещё не включена. Готовность к выплатам не означает, что можно принимать платные бронирования.','Проверьте, указали ли вы необходимые личные и банковские данные. После отправки проверка может занять время.']
+  lt:['Atidarysime saugią mūsų mokėjimų partnerio formą. Joje įveskite savo IBAN ir, jei reikės, patvirtinkite tapatybę. Baigę grįšite čia.','Ankstesnę registraciją turime patikrinti. Kol ji tikrinama, antros paskyros nekursime.','Saugios formos nuoroda nebegalioja. Norėdami gauti naują, spauskite „Aktyvuoti išmokas“.','Kad galėtumėte tęsti, patvirtinkite nuomotojo atsakomybės sąlygas.','Nuomos mokėjimai dar neįjungti. Išmokų parengtis nereiškia, kad jau galite priimti mokamus užsakymus.','Patikrinkite, ar saugioje formoje pateikėte visus tapatybės ir banko duomenis. Pateikus duomenis jų patvirtinimas gali užtrukti.'],
+  en:['We’ll open our payments partner’s secure form. Enter your IBAN and verify your identity if asked. You’ll return here when you finish.','Your previous setup needs review. We won’t create another account while it’s being checked.','The secure form link has expired. Select “Activate payouts” to get a new link.','Accept the supplier responsibility terms to continue.','Rental payments are not enabled yet. Being ready for payouts does not mean you can accept paid bookings.','Check that you supplied the required identity and bank details in the secure form. Verification may take time after you submit them.'],
+  es:['Abriremos el formulario seguro de nuestro proveedor de pagos. Introduce tu IBAN y verifica tu identidad si se te solicita. Al terminar, volverás aquí.','Debemos revisar tu registro anterior. No crearemos otra cuenta mientras lo revisamos.','El enlace al formulario seguro ha caducado. Selecciona «Activar cobros» para obtener uno nuevo.','Acepta las condiciones de responsabilidad del arrendador para continuar.','Los pagos de alquiler aún no están habilitados. Estar listo para recibir cobros no permite aceptar reservas de pago todavía.','Comprueba que has facilitado los datos de identidad y bancarios requeridos. La verificación puede tardar después de enviarlos.'],
+  de:['Wir öffnen das sichere Formular unseres Zahlungspartners. Gib deine IBAN ein und bestätige bei Bedarf deine Identität. Danach kehrst du hierher zurück.','Deine bisherige Einrichtung muss geprüft werden. Bis dahin erstellen wir kein weiteres Konto.','Der Link zum sicheren Formular ist abgelaufen. Wähle „Auszahlungen aktivieren“, um einen neuen Link zu erhalten.','Stimme den Bedingungen zur Verantwortung als Anbieter zu, um fortzufahren.','Mietzahlungen sind noch nicht aktiviert. Die Auszahlungsbereitschaft bedeutet nicht, dass bezahlte Buchungen bereits möglich sind.','Prüfe, ob du die erforderlichen Identitäts- und Bankdaten angegeben hast. Die Prüfung kann nach dem Absenden etwas Zeit dauern.'],
+  ru:['Мы откроем защищённую форму нашего платёжного партнёра. Укажите IBAN и при необходимости подтвердите личность. После этого вы вернётесь сюда.','Предыдущую регистрацию нужно проверить. До окончания проверки мы не будем создавать ещё один аккаунт.','Срок действия ссылки на защищённую форму истёк. Нажмите «Активировать выплаты», чтобы получить новую ссылку.','Для продолжения примите условия ответственности арендодателя.','Оплата аренды ещё не включена. Готовность к выплатам не означает, что можно принимать платные бронирования.','Проверьте, указали ли вы необходимые личные и банковские данные. После отправки проверка может занять время.']
 };
 const stripeSupplierConsentRequired=code=>['SCT_ONBOARDING_SUPPLIER_CONSENT_REQUIRED','SUPPLIER_ACCOUNT_RISK_REQUIRED'].includes(code);
 const stripeLiveV1Text=()=>stripeV1Copy[stripeLocale()]||stripeV1Copy.lt;
@@ -821,24 +749,11 @@ let stripeStatusLastOwner=null;
 
 function applyStripeLiveStatus(st){
   stripeStatusSnapshot=st;
-  const locale=stripeLocale();
-  const copy=stripeStatusCopy[locale]||stripeStatusCopy.lt;
-  const [accountLabel,notCreated,created,unknown,review,ready,unconfirmed]=copy;
-  const [retryLabel,retryNote,permissionNote]=stripeRetryCopy[locale]||stripeRetryCopy.lt;
+  const copy=payoutStatusCopy[stripeLocale()]||payoutStatusCopy.lt;
+  const [title,checking,inactive,verify,complete,unavailable,lenderType,refresh,bankLabel,transfersLabel,ready,unconfirmed,helpRefresh]=copy;
   const state=st?.state;
-  const retry=state==='retry_available'||state==='retry_after_permission';
   const hasAccount=/^acct_[A-Za-z0-9_]+$/.test(st?.accountId||'')&&state!=='not_created';
   const legacyMigration=state==='migration_required';
-  const legacyCopy={
-    lt:'Reikalinga Stripe paskyros migracija. Šios senos paskyros negalima automatiškai prijungti prie Direct Charges. Kreipkitės į administratorių.',
-    en:'Stripe account migration required. This legacy account cannot automatically join Direct Charges. Contact the administrator.',
-    es:'Se requiere migrar la cuenta de Stripe. Esta cuenta antigua no puede conectarse automáticamente a Direct Charges. Contacta con administración.',
-    de:'Die Stripe-Kontomigration ist erforderlich. Dieses ältere Konto kann nicht automatisch mit Direct Charges verbunden werden. Administrator kontaktieren.',
-    ru:'Требуется перенос аккаунта Stripe. Старый аккаунт нельзя автоматически подключить к Direct Charges. Обратитесь к администратору.'
-  };
-  const legacyLabel={
-    lt:'Reikalinga migracija',en:'Migration required',es:'Se requiere migración',de:'Migration erforderlich',ru:'Требуется перенос'
-  };
   const reviewRequired=state==='reconciliation_required'||legacyMigration||state==='restricted';
   const readyAccount=hasAccount&&!reviewRequired&&st?.demo!==true;
   const identity=readyAccount&&st.detailsSubmitted===true;
@@ -855,31 +770,35 @@ function applyStripeLiveStatus(st){
     setText(id,text);
     document.getElementById(id).className='status '+(done?'confirmed':'pending');
   };
-  setText('stripeAccountLabel',accountLabel);
-  setText('stripeAccountText',hasAccount?created:state==='not_created'?notCreated:reviewRequired?review:retry?retryLabel:unknown);
-  setBadge('stripeStatusBadge',legacyMigration?(legacyLabel[locale]||legacyLabel.en):reviewRequired?review:hasAccount?created:state==='not_created'?notCreated:retry?retryLabel:unknown,hasAccount&&!reviewRequired);
+  setText('rioPayoutTitle',title);
+  setText('rioPayoutLenderType',lenderType);
+  setText('refreshStripeStatusBtn',refresh);
+  setText('rioPayoutBankLabel',bankLabel);
+  setText('rioPayoutTransfersLabel',transfersLabel);
+  setText('rioPayoutRefreshHelp',helpRefresh);
+  setBadge('stripeStatusBadge',!st?checking:fullyReady?complete:hasAccount&&!reviewRequired?verify:inactive,fullyReady);
   setBadge('bankStatusBadge',bankReady?ready:unconfirmed,bankReady);
   setText('stripeIdentityText',identity?ready:unconfirmed);
   setText('stripeBankText',bankReady?ready:unconfirmed);
   setText('stripePayoutText',transfers?ready:unconfirmed);
   document.getElementById('stripeTestPayoutNote').hidden=!testMode;
-  document.getElementById('stripeLastBankPayout').hidden=!(hasAccount&&st?.bankPayoutExecuted===true&&st?.lastBankPayout?.status==='paid');
-  for(const [id,done] of [['Account',hasAccount],['Identity',identity],['Bank',bankReady],['Payout',transfers]]){
+  for(const [id,done] of [['Identity',identity],['Bank',bankReady],['Payout',transfers]]){
     document.getElementById('stripeStep'+id).classList.toggle('done',done);
   }
   const connectButton=document.getElementById('connectStripeBtn');
-  connectButton.textContent=window.rioSelfServiceText(hasAccount?'continueSetup':'activate');
+  connectButton.textContent=window.rioSelfServiceText('activate');
   connectButton.hidden=fullyReady||st?.demo===true;
   connectButton.disabled=legacyMigration||!!stripeOnboardingOwner||reviewRequired||state==='retry_after_permission'||state==='unavailable'||!st;
+  document.getElementById('rioPayoutTypeField').hidden=!st||hasAccount||!['not_created','retry_available','consent_required'].includes(state);
   const notes=stripeLiveV1Text();
-  document.getElementById('rioLiveV1BankIntro').textContent=liveV1?notes[0]:'';
+  document.getElementById('rioLiveV1BankIntro').textContent=notes[0];
   const launchNote=document.getElementById('rioLiveV1BookingGate');
   launchNote.hidden=!(liveV1&&st?.paidBookingEnabled===false);
   launchNote.textContent=launchNote.hidden?'':notes[4];
-  setText('stripeLiveMessage',!st?'':testMode?window.rioSelfServiceText('testMode'):legacyMigration?(legacyCopy[locale]||legacyCopy.en):reviewRequired?(liveV1?notes[1]:copy[9]):state==='consent_required'?notes[3]:stripeOnboardingNotice==='expired'&&hasAccount&&!fullyReady?notes[2]:state==='not_created'?copy[7]
-    :retry?(state==='retry_after_permission'?permissionNote:retryNote)
-    :fullyReady?copy[10]:liveV1&&hasAccount?notes[5]:transfers?copy[11]:hasAccount?(st.currentlyDue?.length
-      ? `${uiText('Stripe still requires:')} ${st.currentlyDue.join(', ')}` : copy[8]) : unknown);
+  const actionMessage=!st||testMode?'':reviewRequired||state==='retry_after_permission'?stripeOnboardingText()[4]:
+    state==='unavailable'?unavailable:state==='consent_required'?notes[3]:
+    stripeOnboardingNotice==='expired'&&!fullyReady?notes[2]:'';
+  setText('stripeLiveMessage',actionMessage);
   window.rioP2Payout?.render(st,stripeStatusOwner());
 }
 document.addEventListener('rentinorbit:auth-ui-updated',()=>{
@@ -1001,12 +920,13 @@ async function mountStripeEmbeddedOnboarding(accountId){
   onboardingHost.scrollIntoView({behavior:'smooth',block:'center'});
 }
 
+const stripeOnboardingText=()=>stripeOnboardingCopy[stripeLocale()]||stripeOnboardingCopy.lt;
 const stripeOnboardingCopy={
-  lt:['Ruošiama Stripe paskyra…','Atidaroma saugi Stripe forma…','Nepavyko atidaryti Stripe registracijos. Pabandykite dar kartą. Jei klaida pasikartos, susisiekite su RentInOrbit.','Ankstesnį Stripe prijungimą reikia patikrinti. Susisiekite su RentInOrbit, kad galėtumėte tęsti.',"Šiuo metu Stripe registracija nepasiekiama. Susisiekite su RentInOrbit."],
-  en:['Preparing your Stripe account…','Opening the secure Stripe form…','Stripe onboarding could not open. Try again. If the error persists, contact RentInOrbit.','Your previous Stripe setup needs review. Contact RentInOrbit to continue.',"Stripe onboarding is currently unavailable. Contact RentInOrbit."],
-  es:['Preparando tu cuenta de Stripe…','Abriendo el formulario seguro de Stripe…','No se pudo abrir el registro de Stripe. Inténtalo de nuevo. Si el error persiste, contacta con RentInOrbit.','Hay que revisar tu configuración anterior de Stripe. Contacta con RentInOrbit para continuar.',"El registro de Stripe no está disponible en este momento. Contacta con RentInOrbit."],
-  de:['Stripe-Konto wird vorbereitet…','Sicheres Stripe-Formular wird geöffnet…','Die Stripe-Registrierung konnte nicht geöffnet werden. Versuche es erneut. Wenn der Fehler erneut auftritt, kontaktiere RentInOrbit.','Deine bisherige Stripe-Einrichtung muss geprüft werden. Kontaktiere RentInOrbit, um fortzufahren.',"Die Stripe-Registrierung ist derzeit nicht verfügbar. Kontaktiere RentInOrbit."],
-  ru:['Подготавливаем аккаунт Stripe…','Открываем защищённую форму Stripe…','Не удалось открыть регистрацию Stripe. Попробуйте ещё раз. Если ошибка повторится, свяжитесь с RentInOrbit.','Предыдущее подключение Stripe требует проверки. Свяжитесь с RentInOrbit, чтобы продолжить.',"Регистрация Stripe сейчас недоступна. Свяжитесь с RentInOrbit."]
+  lt:['Ruošiama išmokų registracija…','Atidaroma saugi forma…','Nepavyko atidaryti registracijos formos. Pabandykite dar kartą. Jei klaida pasikartos, susisiekite su RentInOrbit.','Registracijos dar negalime tęsti. Susisiekite su RentInOrbit, kad galėtumėte tęsti.',"Šiuo metu išmokų registracija nepasiekiama. Susisiekite su RentInOrbit."],
+  en:['Preparing your payout setup…','Opening the secure form…','Payout setup could not open. Try again. If the error persists, contact RentInOrbit.','Payout setup cannot continue yet. Contact RentInOrbit to continue.',"Payout setup is currently unavailable. Contact RentInOrbit."],
+  es:['Preparando tus cobros…','Abriendo el formulario seguro…','No se pudo abrir el registro de cobros. Inténtalo de nuevo. Si el error persiste, contacta con RentInOrbit.','Aún no puedes continuar. Contacta con RentInOrbit para continuar.',"El registro de cobros no está disponible en este momento. Contacta con RentInOrbit."],
+  de:['Auszahlungen werden vorbereitet…','Sicheres Formular wird geöffnet…','Die Einrichtung der Auszahlungen konnte nicht geöffnet werden. Versuche es erneut. Wenn der Fehler erneut auftritt, kontaktiere RentInOrbit.','Die Einrichtung kann noch nicht fortgesetzt werden. Kontaktiere RentInOrbit, um fortzufahren.',"Die Einrichtung der Auszahlungen ist derzeit nicht verfügbar. Kontaktiere RentInOrbit."],
+  ru:['Подготавливаем выплаты…','Открываем защищённую форму…','Не удалось открыть настройку выплат. Попробуйте ещё раз. Если ошибка повторится, свяжитесь с RentInOrbit.','Пока нельзя продолжить настройку выплат. Свяжитесь с RentInOrbit, чтобы продолжить.',"Настройка выплат сейчас недоступна. Свяжитесь с RentInOrbit."]
 };
 
 function navigateToHostedStripe(urlValue){
@@ -1022,7 +942,7 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
   e.preventDefault();
   e.stopImmediatePropagation();
   const msg=document.getElementById('stripeLiveMessage');
-  const copy=stripeOnboardingCopy[stripeLocale()]||stripeOnboardingCopy.lt;
+  const copy=stripeOnboardingText();
   const owner=stripeStatusOwner(),button=e.currentTarget;
   if(!owner||button.disabled||button.hidden||stripeOnboardingOwner)return;
   stripeOnboardingOwner=owner;
@@ -1064,7 +984,7 @@ document.getElementById('connectStripeBtn').addEventListener('click',async(e)=>{
     if(owner!==stripeStatusOwner())return;
     if(/REVIEW|RECONCILIATION_REQUIRED|IMMUTABLE|CONFLICT|PROVIDER_OWNERSHIP|RECONCILIATION_INCOMPLETE/.test(err.code||'')){
       applyStripeLiveStatus({state:'reconciliation_required',connectApi:stripeStatusSnapshot?.connectApi});
-      msg.textContent=stripeStatusSnapshot?.connectApi===stripeV1LiveApi?stripeLiveV1Text()[1]:copy[3];
+      msg.textContent=copy[3];
     }else if(err.code==='SCT_ONBOARDING_PROVIDER_ACCESS_DENIED'){
       applyStripeLiveStatus({state:'retry_after_permission',connectApi:stripeStatusSnapshot?.connectApi});
       msg.textContent=copy[4];
@@ -1092,19 +1012,6 @@ document.getElementById('simulateWebhookBtn').addEventListener('click',async()=>
     result.textContent=`Simulation failed: ${err.message}`;
   }
 });
-
-// Handle Stripe return / refresh query flags.
-(async function handleStripeReturn(){
-  const qs=new URLSearchParams(window.location.search);
-  if(qs.get('stripe')==='return'){
-    setTimeout(refreshLiveStripeStatus,300);
-  }
-  if(qs.get('stripe')==='refresh'){
-    const msg=document.getElementById('stripeLiveMessage');
-    if(msg) msg.textContent='Stripe onboarding link expired or was already used. Generate a new one.';
-  }
-})();
-
 
 // --- V8: Stripe webhook event log ---
 function webhookStatusClass(status){
@@ -6819,17 +6726,17 @@ async function handleCustomerDeepLinkV81(){
     return;
   }
 
-  if(view==='supplier-payouts'){
+  if(view==='supplier-payouts'||['return','refresh'].includes(qs.get('stripe'))){
     // Defer routing until every deferred supplier UI module has registered its listeners.
     await rioSupplierUiReady;
     await refreshServerUser();
     if(!['supplier','admin'].includes(currentServerUser?.role)){showToast('Sign in as the supplier to open payout settings.','error',2600);return;}
     const toggle=document.getElementById('supplierDashboardToggle');
     if(toggle&&toggle.getAttribute('aria-expanded')!=='true')toggle.click();
+    stripeOnboardingNotice=[qs.get('stripe_onboarding'),qs.get('stripe'),qs.get('stripe_dashboard')].includes('refresh')?'expired':null;
     document.dispatchEvent(new CustomEvent('rentinorbit:open-supplier-payouts'));
-    stripeOnboardingNotice=qs.get('stripe_onboarding')==='refresh'?'expired':null;
     await refreshLiveStripeStatus();
-    const clean=new URL(window.location.href);['view','stripe_onboarding'].forEach(k=>clean.searchParams.delete(k));history.replaceState({},document.title,clean.pathname+clean.search+clean.hash);return;
+    const clean=new URL(window.location.href);['view','stripe_onboarding','stripe','stripe_dashboard'].forEach(k=>clean.searchParams.delete(k));history.replaceState({},document.title,clean.pathname+clean.search+clean.hash);return;
   }
   if(view==='my-bookings'){
     const targetBooking=qs.get('booking')||'',payNow=qs.get('pay')==='1';

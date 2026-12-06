@@ -28,6 +28,10 @@
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="/manifest.webmanifest?v=203">
   <link rel="icon" href="/icon-192.svg" type="image/svg+xml">
+<style>
+#rioPayoutSettingsGrid.rio-payout-single { grid-template-columns: minmax(0, 1fr); }
+#supplierPaymentsPanel [hidden] { display: none !important; }
+</style>
 </head>
 <body class="theme-aurora">
 
@@ -795,45 +799,44 @@
         <button class="secondary" id="closePaymentsPanel" data-i18n-text="Close">Close</button>
       </div>
 
-      <div class="payment-settings-grid">
+      <div class="payment-settings-grid" id="rioPayoutSettingsGrid">
         <div class="payment-card connect-card">
           <div class="payment-card-head">
             <div>
               <span class="status-dot pending-dot"></span>
-              <b data-i18n-text="Stripe Connect">Stripe Connect</b>
+              <b id="rioPayoutTitle" data-i18n-skip>Payout status</b>
             </div>
-            <span class="status pending" id="stripeStatusBadge" data-i18n-skip>Not connected</span>
+            <span class="status pending" id="stripeStatusBadge" data-i18n-skip>Checking…</span>
           </div>
-          <p data-i18n-text="Connect your business to receive automatic marketplace payouts.">Connect your business to receive automatic marketplace payouts.</p>
 
           <div class="setup-steps">
-            <div class="setup-step" id="stripeStepAccount"><span>1</span><div><b id="stripeAccountLabel" data-i18n-skip>Stripe account</b><small id="stripeAccountText" data-i18n-skip>—</small></div></div>
-            <div class="setup-step" id="stripeStepIdentity"><span>2</span><div><b id="rioStripeVerificationLabel" data-i18n-text="Business verification">Business verification</b><small id="stripeIdentityText" data-i18n-skip>Not started</small></div></div>
-            <div class="setup-step" id="stripeStepBank"><span>3</span><div><b data-self-service-copy="bankReady">Stripe payouts to your bank</b><small id="stripeBankText" data-i18n-skip>Not connected</small></div></div>
-            <div class="setup-step" id="stripeStepPayout"><span>4</span><div><b data-self-service-copy="transferReady">Transfers to your Stripe balance</b><small id="stripePayoutText" data-i18n-skip>Pending</small></div></div>
+            <div class="setup-step" id="stripeStepIdentity"><span>1</span><div><b id="rioStripeVerificationLabel" data-i18n-text="Business verification">Business verification</b><small id="stripeIdentityText" data-i18n-skip>Not started</small></div></div>
+            <div class="setup-step" id="stripeStepBank"><span>2</span><div><b id="rioPayoutBankLabel" data-i18n-skip>Bank payouts</b><small id="stripeBankText" data-i18n-skip>Not connected</small></div></div>
+            <div class="setup-step" id="stripeStepPayout"><span>3</span><div><b id="rioPayoutTransfersLabel" data-i18n-skip>Rental transfers</b><small id="stripePayoutText" data-i18n-skip>Pending</small></div></div>
           </div>
 
-          <label class="field"><span data-i18n-text="Supplier type">Supplier type</span>
+          <label class="field" id="rioPayoutTypeField" hidden><span id="rioPayoutLenderType" data-i18n-skip>Lender type</span>
             <select id="stripeLegalEntityType">
               <option value="individual" data-i18n-text="Individual">Individual</option>
               <option value="company" data-i18n-text="Company">Company</option>
             </select>
           </label>
           <div class="stripe-action-stack">
-            <button class="primary" id="connectStripeBtn" data-i18n-skip>Activate payouts</button>
+            <button class="primary" id="connectStripeBtn" type="button" disabled data-i18n-skip>Activate payouts</button>
             <button class="secondary" id="openStripeDashboardBtn" hidden disabled data-i18n-text="Open Stripe Dashboard">Open Stripe Dashboard</button>
-            <button class="secondary" id="refreshStripeStatusBtn" data-i18n-text="Refresh Stripe status">Refresh Stripe status</button>
+            <button class="secondary" id="refreshStripeStatusBtn" type="button" data-i18n-skip>Refresh status</button>
           </div>
-          <small class="section-note" data-self-service-copy="stripeNote">Stripe may ask for identity, business and bank details. Enter them only in Stripe.</small>
           <p class="section-note" id="rioLiveV1BankIntro" data-i18n-skip></p>
+          <p class="section-note" id="rioPayoutRefreshHelp" data-i18n-skip></p>
           <p class="section-note" id="rioLiveV1BookingGate" data-i18n-skip hidden></p>
           <div class="stripe-live-message" id="stripeLiveMessage" role="status" data-i18n-skip></div>
+          <p id="stripeTestPayoutNote" hidden data-self-service-copy="testMode"></p>
           <div id="stripeNotificationBanner"></div>
           <div id="stripeEmbeddedOnboarding"></div>
           <div id="stripeAccountManagement"></div>
         </div>
 
-        <div class="payment-card">
+        <div class="payment-card" id="rioPayoutBankCard" hidden>
           <div class="payment-card-head">
             <b data-i18n-text="Bank account">Bank account</b>
             <span class="status pending" id="bankStatusBadge" data-i18n-skip>Pending</span>
@@ -841,8 +844,6 @@
 
           <p data-self-service-copy="bankHelp">Contact support to change your bank account.</p>
           <a class="secondary" href="/help#safety" data-help-section="safety" data-self-service-copy="support">Contact support</a>
-          <p id="stripeLastBankPayout" hidden data-self-service-copy="bankPaid"></p>
-          <p id="stripeTestPayoutNote" hidden data-self-service-copy="testMode"></p>
         </div>
       </div>
 
@@ -1668,7 +1669,7 @@
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
 <script defer src="modules/self-service-copy.js?v=2"></script>
-<script defer src="app.js?v=276"></script>
+<script defer src="app.js?v=277"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
@@ -1698,7 +1699,7 @@
   <script defer src="modules/test-document-downloads.js?v=2"></script>
   <script defer src="modules/supplier-commission-documents-ui.js?v=1"></script>
   <script defer src="modules/issued-commission-documents-ui.js?v=2"></script>
-  <script defer src="modules/p2-payout-guidance.js?v=3"></script>
+  <script defer src="modules/p2-payout-guidance.js?v=4"></script>
   <script defer src="modules/return-completion-ui.js?v=1"></script>
   <script defer src="modules/marketplace-trust-v172.js?v=250"></script>
   <script defer src="modules/supplier-ux-v178.js?v=onboarding-203.4"></script>

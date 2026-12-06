@@ -45,28 +45,27 @@
  const fallback=panel.querySelector('[data-self-service-copy="bankHelp"]');
  const supportLink=fallback?.parentElement?.querySelector('[data-self-service-copy="support"]');
  const box=fallback?.parentElement;if(!box)return;
- box.append(actions,how,state);actions.append(button);button.removeAttribute('data-i18n-text');button.dataset.i18nSkip='';
+ box.append(actions,state);actions.append(button);button.removeAttribute('data-i18n-text');button.dataset.i18nSkip='';
  const steps=panel.querySelector('.connect-card .setup-steps');
  const setupDetails=make('details','payout-disclosure'),setupSummary=make('summary');
  if(steps){
   const actionMessage=panel.querySelector('#stripeLiveMessage');
   if(actionMessage)actionMessage.after(setupDetails);else steps.before(setupDetails);
-  setupDetails.append(setupSummary,steps);
+  setupDetails.append(setupSummary,panel.querySelector('#rioLiveV1BankIntro'),steps,panel.querySelector('#rioPayoutRefreshHelp'));
  }
  const cadence=make('section','dashboard-panel'),freq=make('h4'),interval=make('p'),help=make('p','muted');
  const scheduleDetails=make('details','payout-disclosure'),scheduleSummary=make('summary');
  const history=make('section','dashboard-panel'),historyTitle=make('h4'),historyHelp=make('p','muted'),list=make('ul');
  history.id='rioP2PayoutHistory';history.tabIndex=-1;
  scheduleDetails.append(scheduleSummary,help);
- cadence.append(freq,interval,scheduleDetails);history.append(historyTitle,historyHelp,list);
+ cadence.append(freq,interval);history.append(historyTitle,historyHelp,list);
+ setupDetails.append(how,scheduleDetails);
  box.append(cadence,history);
  const docsNotice=make('p');docsNotice.setAttribute('role','status');panel.append(docsNotice);
  const quick=document.getElementById('supplierFinanceOverview')?.querySelector('.panel-head');
  const documentsButton=make('button','secondary'),historyButton=make('button','secondary');
  for(const b of [documentsButton,historyButton]){b.type='button';b.dataset.i18nSkip='';quick?.append(b);}
  let serial=0,current=null,busy=false,message='',noticeVersion=0;
- let refreshQuery=new URLSearchParams(location.search).get('stripe_dashboard')==='refresh';
- if(refreshQuery){const url=new URL(location.href);url.searchParams.delete('stripe_dashboard');window.history.replaceState({},document.title,url.pathname+url.search+url.hash);}
  const managementMode=(st,owner)=>{
   if(!owner||owner!==currentOwner()||!st||st.demo===true||!/^acct_[A-Za-z0-9]+$/.test(st.accountId||''))return '';
   if(st.connectApi==='v1_express_sct_live'&&st.detailsSubmitted===true&&['needs_information','active'].includes(st.state))return 'live';
@@ -77,23 +76,27 @@
  const intervals=new Set(['manual','daily','weekly','monthly']);
  function draw(){
   const {st,owner}=current||{},mode=managementMode(st,owner);
-  const scope=st&&st.demo!==true&&/^(v2_recipient_sct_(live|test)|v1_express_sct_live)$/.test(st.connectApi||'')&&/^acct_[A-Za-z0-9]+$/.test(st.accountId||'');
+  const scope=owner&&owner===currentOwner()&&st&&st.demo!==true&&/^(v2_recipient_sct_(live|test)|v1_express_sct_live)$/.test(st.connectApi||'')&&/^acct_[A-Za-z0-9]+$/.test(st.accountId||'');
   button.textContent=t(mode==='live'?'liveDashboard':'dashboard');button.hidden=!mode;button.disabled=!mode||busy;
-  if(fallback)fallback.hidden=!!mode||st?.state==='not_created'||st?.state==='needs_information';
-  if(supportLink)supportLink.hidden=!!mode;
+  if(fallback)fallback.hidden=true;
+  if(supportLink)supportLink.hidden=true;
+  how.hidden=!mode;cadence.hidden=!mode;
   how.textContent=t(mode==='live'?'liveBankHow':mode==='test'?'bankHow':st?.state==='not_created'||st?.state==='needs_information'?'setup':'unavailable');
-  state.textContent=t(message||(refreshQuery&&owner?'expired':''));
+  state.textContent=t(message);
   setupSummary.textContent=t('setupDetails');scheduleSummary.textContent=t('scheduleDetails');
   freq.textContent=t('frequency');const value=scope?st.payoutSchedule?.interval:null;
   interval.textContent=t(intervals.has(value)?value:'notVerified');help.textContent=t('schedules');
   historyTitle.textContent=t('history');list.replaceChildren();
   historyHelp.textContent=t('historyUnknown');
   documentsButton.textContent=t('docs');historyButton.textContent=t('payouts');
-  if(!scope)return;
-  const observed=st.connectApi==='v2_recipient_sct_test'&&Array.isArray(st.testPayoutHistory)?st.testPayoutHistory:st.lastBankPayout?[st.lastBankPayout]:null;
-  if(!observed)return;
-  const checked=observed.filter(r=>r?.currency==='eur'&&Number.isSafeInteger(r.amount)&&r.amount>0&&statuses.has(r.status)).slice(0,12);
-  historyHelp.textContent=checked.length?t('notes')+' '+t('recent'):t('noHistory');
+  const observed=scope?(st.connectApi==='v2_recipient_sct_test'&&Array.isArray(st.testPayoutHistory)?st.testPayoutHistory:st.lastBankPayout?[st.lastBankPayout]:null):null;
+  const checked=(observed||[]).filter(r=>r?.currency==='eur'&&Number.isSafeInteger(r.amount)&&r.amount>0&&statuses.has(r.status)).slice(0,12);
+  history.hidden=!(mode||checked.length);
+  historyButton.hidden=history.hidden;
+  box.hidden=history.hidden;
+  box.parentElement.classList.toggle('rio-payout-single',box.hidden);
+  scheduleDetails.hidden=!mode;
+  historyHelp.textContent=checked.length?'':t('noHistory');
   const money=new Intl.NumberFormat(lang()||'en',{style:'currency',currency:'EUR'});
   for(const entry of checked){const li=make('li');li.textContent=money.format(entry.amount/100)+' · '+t(entry.status);list.append(li);}
  }
@@ -106,7 +109,7 @@
  }
  button.addEventListener('click',async()=>{
   const {st,owner}=current||{},mode=managementMode(st,owner);if(busy||!mode)return;
-  const ticket=++serial;busy=true;message='loading';refreshQuery=false;draw();
+  const ticket=++serial;busy=true;message='loading';draw();
   try{
    const res=await fetch('/api/stripe/connect/login-link',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:'{}'});
    const info=await res.json();
