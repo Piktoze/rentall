@@ -572,3 +572,9 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 ### 2026-12-06. Komercinės kopijos atkūrimas operatorės Mac
 
 - Siutės patvirtintas izoliuoto atkūrimo rezultatas **PASS**. Kopija `2026-12-06T04-51-14-313Z-f338e647bfaf796b.enc` (06:51 LT), SHA-256 `a8a274b6cdf417fce0f63e77c23f7f86ba7b57bc687c90bbe2d4d91d41808b1f`. Atkurti 3 failai: SQLite ir 2 įkelti failai. Visos 3 manifesto kontrolinės sumos sutapo, SQLite `PRAGMA integrity_check` grąžino `ok`. Raktas ir atkurti failai liko Mac. Šios kopijos atkūrimo kartoti nereikia. Galutinei migracijai reikalinga nauja koordinuota kopija ir jos šaltinio bei paskirties sutikrinimas.
+
+
+### 2026-12-06. Nauja koordinuota komercinė kopija
+
+- Su operatorės leidimu vieną kartą paleistas esamas šifruotas kopijavimas į privačią Railway saugyklą `rentinorbit-staging-backups`. Staging diegimas `4e80108a` SUCCESS. Naujas objektas `commercial-v1/bundles-v1/2026-12-06T13-51-06-600Z-6737ea02b5fda688.enc` (15:51:06 LT), 3 382 692 baitai, 3 manifesto failai. Šaltinio šifruotos kopijos ir pakartotinai atsisiųsto objekto SHA-256 sutapo: `a04af7ea80ebe08ab7a9f916521aec383a6e8806bccafa888f550a0b2ad7df40`. Žurnale `ok=true`, `deleted=0`, `r2Verified=false`, `r2Deleted=0`. Šio etapo įrodymas yra šifruoto objekto atitiktis, iššifruotos paskirties sutikrinimas dar laukia.
+- `ENCRYPTED_BACKUP_RUN_ON_START=false` grąžinta į staging nepradedant papildomo diegimo. `/healthz` OK, viešas katalogas ir toliau aptarnaujamas, `listingIntakeOnly=true`, `paymentProvider=none`. Production patch tebėra STAGED, perjungimas dar neatliktas. Šis įrašas parengtas perjungimo šakoje, kad vien registro atnaujinimas nesukeltų dar vieno staging diegimo.
