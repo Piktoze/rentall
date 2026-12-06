@@ -2,16 +2,35 @@
 import fs from 'node:fs';
 import path from 'node:path';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
+const projectId='a9cc79be-565a-4b5b-a237-09d91977f68b';
+const serviceId='dc5bb7ad-5e0c-4c52-81b1-4fe9700f7b77';
+const stagingId='ca5aa000-83a9-40b9-b9b6-74b3602f3dde';
+const productionId='5ce2b6d5-82c4-44bd-a59b-7b479b1a91c6';
+
+export function isProductionListingIntake(env){
+ return env.RAILWAY_PROJECT_ID===projectId&&env.RAILWAY_SERVICE_ID===serviceId&&
+  env.RAILWAY_ENVIRONMENT_ID===productionId&&env.RENTINORBIT_STAGING==='false'&&
+  env.RENTINORBIT_LISTING_INTAKE_ONLY==='true'&&
+  ['PRIVATE_TEST_ENABLED','PRIVATE_TEST_REQUIRED','RENTINORBIT_SCT_TEST_RUNTIME',
+   'COMMERCIAL_SCT_RUNTIME_ENABLED','CONNECT_ONBOARDING_ONLY_ENABLED','RENTINORBIT_DEMO_PAYMENTS',
+   'COMMISSION_ISSUANCE_ENABLED','COMMISSION_NUMBERING_ACTIVATION_APPROVED','BACKUP_SCHEDULER_ENABLED',
+   'COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED','CONNECT_ACCOUNTS_V1_GENERAL_ENABLED',
+   'RENTINORBIT_LIVE_WEBHOOK_PREFLIGHT','LISTING_INTAKE_INITIALIZE_APPROVED',
+   'LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED'].every(name=>env[name]==='false')&&
+  ['RENTINORBIT_COMMERCIAL_SANDBOX','RENTINORBIT_PUBLIC_CONNECT_ENABLED',
+   'CONNECT_ACCOUNTS_V1_LIVE_ENABLED','CONNECT_ACCOUNTS_V1_REVIEW_ENABLED'].every(name=>env[name]!=='true')&&
+  [env.STRIPE_MODE,env.STRIPE_SECRET_KEY,env.STRIPE_PUBLISHABLE_KEY].every(value=>!String(value||'').trim());
+}
+
 function listingIntakePaths(env){
- if(env.RENTINORBIT_LISTING_INTAKE_ONLY!=='true'||env.RENTINORBIT_STAGING!=='true'||
- env.RAILWAY_PROJECT_ID!=='a9cc79be-565a-4b5b-a237-09d91977f68b'||
- env.RAILWAY_ENVIRONMENT_ID!=='ca5aa000-83a9-40b9-b9b6-74b3602f3dde'||
- env.RAILWAY_SERVICE_ID!=='dc5bb7ad-5e0c-4c52-81b1-4fe9700f7b77'||
- env.PRIVATE_TEST_ENABLED!=='false'||env.PRIVATE_TEST_REQUIRED!=='false'||
- env.RENTINORBIT_SCT_TEST_RUNTIME!=='false'||env.COMMERCIAL_SCT_RUNTIME_ENABLED!=='false'||
- env.CONNECT_ONBOARDING_ONLY_ENABLED!=='false'||env.RENTINORBIT_DEMO_PAYMENTS!=='false'||
- env.COMMISSION_ISSUANCE_ENABLED!=='false'||env.COMMISSION_NUMBERING_ACTIVATION_APPROVED!=='false'||
- env.BACKUP_SCHEDULER_ENABLED!=='false'||env.STRIPE_MODE!=='test')fail('LISTING_INTAKE_MODE_INVALID');
+ const stagingIntake=env.RENTINORBIT_LISTING_INTAKE_ONLY==='true'&&env.RENTINORBIT_STAGING==='true'&&
+ env.RAILWAY_PROJECT_ID===projectId&&env.RAILWAY_ENVIRONMENT_ID===stagingId&&env.RAILWAY_SERVICE_ID===serviceId&&
+ env.PRIVATE_TEST_ENABLED==='false'&&env.PRIVATE_TEST_REQUIRED==='false'&&
+ env.RENTINORBIT_SCT_TEST_RUNTIME==='false'&&env.COMMERCIAL_SCT_RUNTIME_ENABLED==='false'&&
+ env.CONNECT_ONBOARDING_ONLY_ENABLED==='false'&&env.RENTINORBIT_DEMO_PAYMENTS==='false'&&
+ env.COMMISSION_ISSUANCE_ENABLED==='false'&&env.COMMISSION_NUMBERING_ACTIVATION_APPROVED==='false'&&
+ env.BACKUP_SCHEDULER_ENABLED==='false'&&env.STRIPE_MODE==='test';
+ if(!stagingIntake&&!isProductionListingIntake(env))fail('LISTING_INTAKE_MODE_INVALID');
  const root='/data/commercial-v1',db=path.join(root,'commercial.sqlite'),uploads=path.join(root,'uploads'),markerFile=path.join(root,'.rentinorbit-commercial.json');
  if(env.COMMERCIAL_SCT_STORAGE_ROOT!==root||env.DB_PATH!==db||env.UPLOADS_DIR!==uploads||
  (env.RENTINORBIT_DB_PATH&&env.RENTINORBIT_DB_PATH!==db)||env.DATABASE_URL||
