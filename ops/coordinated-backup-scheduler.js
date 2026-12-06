@@ -5,12 +5,22 @@ import {sha256File} from '../modules/encrypted-backup-bundle.js';
 import {coordinatedEncryptedBackup} from '../modules/coordinated-encrypted-backup.js';
 export const encryptedBackupReviewSettings=Object.freeze({enabled:false,intervalHours:6,maxCopies:28,maxAgeDays:7,prefix:'bundles-v1/'});
 const commercialPrefix='commercial-v1/bundles-v1/';
+const productionEnvironmentId='5ce2b6d5-82c4-44bd-a59b-7b479b1a91c6';
+const productionBackup=env=>env.RAILWAY_ENVIRONMENT_ID===productionEnvironmentId;
+export function encryptedBackupRetentionEnabled(env){
+ const value=env.ENCRYPTED_BACKUP_RETENTION_ENABLED;
+ if(value!==undefined&&value!=='true'&&value!=='false')throw Error('ENCRYPTED_BACKUP_RETENTION_FLAG_INVALID');
+ // Start production in write-and-verify mode. Retention is a separate decision.
+ return productionBackup(env)?value==='true':value!=='false';
+}
 export function encryptedBackupPrefix(db,env,key){
  const commercial=db?.name==='/data/commercial-v1/commercial.sqlite';
+ const production=productionBackup(env);
+ if(production&&(!commercial||env.ENCRYPTED_BACKUP_ISOLATE_KEY_GENERATION!=='true'))throw Error('ENCRYPTED_BACKUP_PRODUCTION_REQUIRES_ISOLATED_COMMERCIAL_DB');
  if(env.ENCRYPTED_BACKUP_ISOLATE_KEY_GENERATION==='true'){
   if(!commercial)throw Error('ENCRYPTED_BACKUP_KEY_GENERATION_REQUIRES_COMMERCIAL_DB');
   const fingerprint=crypto.createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
-  return commercialPrefix+'keys/'+fingerprint+'/';
+  return commercialPrefix+(production?'production/':'')+'keys/'+fingerprint+'/';
  }
  return commercial?commercialPrefix:encryptedBackupReviewSettings.prefix;
 }
@@ -58,6 +68,7 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,finalOnl
  const publicKey=env.ENCRYPTED_BACKUP_PUBLIC_KEY_PEM;if(!publicKey||/PRIVATE KEY/.test(publicKey))throw Error('ENCRYPTED_BACKUP_PUBLIC_KEY_ONLY');
  const key=crypto.createPublicKey(publicKey);if(key.asymmetricKeyType!=='rsa'||key.asymmetricKeyDetails.modulusLength<3072)throw Error('ENCRYPTED_BACKUP_RSA_3072_REQUIRED');
  const prefix=encryptedBackupPrefix(db,env,key);
+ const retentionEnabled=encryptedBackupRetentionEnabled(env);
  const mirrorConfig=r2BackupConfig(env);let running=false,stopped=false;const {client,bucket}=createBackupS3(env);const mirror=mirrorConfig?createBackupS3(mirrorConfig):null;
  const close=()=>{client.destroy();mirror?.client.destroy();};
  const run=async({applyRetention=true}={})=>{if(running||stopped)return {skipped:true};running=true;let root;
@@ -67,8 +78,9 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,finalOnl
    await verifyEncryptedReplica({client,bucket,objectKey,output,downloaded:path.join(root,'downloaded.enc'),proof});
    if(mirror)await verifyEncryptedReplica({...mirror,objectKey,output,downloaded:path.join(root,'r2-downloaded.enc'),proof});
    // Never delete in either store unless every enabled destination has a verified new copy.
-   const deleted=applyRetention?await prune(client,bucket,prefix):0;
-   const r2Deleted=applyRetention&&mirror?await prune(mirror.client,mirror.bucket,prefix):0;
+   const deleteExpired=retentionEnabled&&applyRetention;
+   const deleted=deleteExpired?await prune(client,bucket,prefix):0;
+   const r2Deleted=deleteExpired&&mirror?await prune(mirror.client,mirror.bucket,prefix):0;
    return {ok:true,objectKey,...(finalOnly?{cutoverFinal:true}:{}),...proof,deleted,r2Verified:Boolean(mirror),r2Deleted};
   }finally{try{if(root)fs.rmSync(root,{recursive:true,force:true});}finally{running=false;if(stopped)close();}}
  };
@@ -76,7 +88,7 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,finalOnl
  if(commercial){
   const {intervalHours,maxCopies,maxAgeDays}=encryptedBackupReviewSettings;
   const publicKeySha256=crypto.createHash('sha256').update(key.export({format:'der',type:'spki'})).digest('hex');
-  console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:true,intervalHours,maxCopies,maxAgeDays,prefix,publicKeySha256}));
+  console.log(JSON.stringify({type:'commercial_backup_schedule',enabled:true,intervalHours,maxCopies,maxAgeDays,retentionEnabled,prefix,publicKeySha256}));
   const reportInventory=async (destination,storage)=>{
    try{
     const objects=orderedBackupObjects(await listBackupObjects(storage.client,storage.bucket,prefix),prefix);
@@ -93,3 +105,4 @@ export function startCoordinatedBackupScheduler({coordinator,db,uploads,finalOnl
  }
  const timer=finalOnly?null:setInterval(tick,encryptedBackupReviewSettings.intervalHours*3600000);timer?.unref();return {run,stop(){stopped=true;clearInterval(timer);if(!running)close();}};
 }
+
