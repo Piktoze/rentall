@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
-const core=app.slice(app.indexOf('const stripeStatusCopy='),app.indexOf("document.getElementById('simulateWebhookBtn')"));
+const core=app.slice(app.indexOf('const payoutStatusCopy='),app.indexOf("document.getElementById('simulateWebhookBtn')"));
 const guidance=readFileSync(new URL('./modules/p2-payout-guidance.js',import.meta.url),'utf8');
 class Element {
  constructor(){this.listeners={};this.options=[];this.classList={toggle(){}};this.dataset={};}
@@ -18,7 +18,7 @@ class Element {
 function fixture(){
  const nodes=new Map();
  const find=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
- const fallback=new Element();fallback.parentElement=new Element();fallback.parentElement.querySelector=()=>new Element();
+ const fallback=new Element();fallback.parentElement=new Element();fallback.parentElement.parentElement=new Element();fallback.parentElement.querySelector=()=>new Element();
  find('supplierPaymentsPanel').querySelector=q=>q.includes('bankHelp')?fallback:null;
  find('supplierFinanceOverview').querySelector=()=>null;
  const redirects=[],requests=[];
@@ -35,7 +35,7 @@ function fixture(){
  const press=id=>find(id).listeners.click({preventDefault(){},stopImmediatePropagation(){},currentTarget:find(id)});
  return {find,apply,press,redirects,requests,setOwner:v=>{owner=v;},setLanguage:v=>{language=v;},respond:value=>{response=value;}};
 }
-const v1='v1_express_sct_live',accountId='acct_example',hosted='/api/stripe/connect/hosted-onboarding-link',create='/api/stripe/connect/create-account',login='/api/stripe/connect/login-link';
+const v1='v1_express_sct_live',accountId='acct_Example',hosted='/api/stripe/connect/hosted-onboarding-link',create='/api/stripe/connect/create-account',login='/api/stripe/connect/login-link';
 test('first activation creates then opens hosted v1; continuation renews link without creating again',async()=>{
  const x=fixture();x.apply({state:'not_created',connectApi:v1});
  const button=x.find('connectStripeBtn');
@@ -45,7 +45,7 @@ test('first activation creates then opens hosted v1; continuation renews link wi
  assert.deepEqual(x.requests.map(r=>r[0]),[create,hosted]);
  assert.equal(x.redirects.length,1);
  x.requests.length=0;
- assert.equal(button.textContent,'continueSetup');
+ assert.equal(button.textContent,'activate');
  await x.press('connectStripeBtn');assert.deepEqual(x.requests.map(r=>r[0]),[hosted]);
 });
 test('legacy reconciliation blocks continuation, missing assent uses existing workflow, wrong hosted mode cannot redirect',async()=>{

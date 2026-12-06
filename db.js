@@ -1617,6 +1617,11 @@ const listPublicFullListingsStmt=db.prepare(`
   SELECT data_json FROM rental_listings WHERE ${publicListingFilter}
   ORDER BY created_at DESC, listing_id DESC
 `);
+const getLatestOwnerPublicListingStmt=db.prepare(`
+  SELECT listing_id, owner_email, data_json FROM rental_listings
+  WHERE owner_email=? COLLATE NOCASE AND ${publicListingFilter}
+  ORDER BY created_at DESC, listing_id DESC LIMIT 1
+`);
 const getPublicFullListingStmt=db.prepare(`
   SELECT data_json FROM rental_listings WHERE listing_id=? AND ${publicListingFilter}
 `);
@@ -1769,6 +1774,12 @@ export function getFullRentalListing(listingId){
 
 export function listPublicRentalListings(){
   return listPublicFullListingsStmt.all().map(parseListingRow).filter(Boolean);
+}
+
+export function getLatestOwnerPublicListing(ownerEmail){
+  const row=getLatestOwnerPublicListingStmt.get(String(ownerEmail||''));
+  const listing=parseListingRow(row);
+  return listing?.id===row?.listing_id&&typeof listing?.title==='string'&&listing.title.trim()?{listing,ownerEmail:row.owner_email}:null;
 }
 
 export function getPublicRentalListing(listingId){

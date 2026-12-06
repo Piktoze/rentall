@@ -25,7 +25,7 @@ function fixture(t){
   db.prepare("INSERT INTO supplier_account_risk_evidence_v1 VALUES(?,'rio-supplier-account-risk-lt-v1')").run(u.userId);
  let time=1_800_000_000_000;
  let req=0;
- const provider=new Map(),calls={v1:[],v2:[],lists:[],links:0,dashboard:0,runtime:0};
+ const provider=new Map(),calls={v1:[],v2:[],lists:[],links:0,linkArgs:[],dashboard:0,runtime:0};
  const stripe=createCommercialStripeClient(key);
  stripe.accounts.retrieve=async id=>id?provider.get(id):{id:platform};
  stripe.accounts.list=async params=>{calls.lists.push(['v1',params]);return {data:[],has_more:false};};
@@ -47,14 +47,14 @@ function fixture(t){
  };
  stripe.accounts.listExternalAccounts=async ()=>({has_more:false,data:[{
   object:'bank_account',currency:'eur',default_for_currency:true,status:'new',available_payout_methods:['standard']}]});
- stripe.accountLinks.create=async p=>{calls.links++;return {account:p.account,livemode:true,url:'https://connect.stripe.com/setup/live-mock',expires_at:1800000010};};
+ stripe.accountLinks.create=async p=>{calls.links++;calls.linkArgs.push(p);return {account:p.account,livemode:true,url:'https://connect.stripe.com/setup/live-mock',expires_at:1800000010};};
  stripe.accounts.createLoginLink=async id=>{calls.dashboard++;return {account:id,livemode:true,url:'https://connect.stripe.com/express/live-mock'};};
  stripe.paymentIntents.create=async()=>assert.fail('money operation attempted');
  const runtime={newBookingRecipient(){throw Error('CONNECT_NO_FINANCIAL_BINDING');},
   async registerRecipient(){calls.runtime++;return {onboardingOnly:true};}};
  const env={STRIPE_MODE:'live',STRIPE_SECRET_KEY:key,CONNECT_ONBOARDING_ONLY_ENABLED:'true',
   COMMERCIAL_SCT_RUNTIME_ENABLED:'false',COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:platform,APP_URL:'https://example.test'};
- const service=(general=true,reviewSupplierId=null,extraEnv={})=>createSctSupplierOnboarding({db,stripe,runtime,reviewSupplierId,
+ const service=(general=true,reviewSupplierId=null,extraEnv={},readPublicRentalPath)=>createSctSupplierOnboarding({db,stripe,runtime,reviewSupplierId,readPublicRentalPath,
   now:()=>time,env:{...env,CONNECT_ACCOUNTS_V1_GENERAL_ENABLED:String(general),...extraEnv}});
  return {service,db,stripe,provider,calls,age:ms=>{time+=ms;},
   row:u=>db.prepare('SELECT * FROM sct_supplier_onboarding WHERE user_id=?').get(u.userId)};
@@ -250,4 +250,58 @@ test('verified rekey: future proof, fresh denial, and expired v1 command stay bl
  assert.equal((await verified.status(supplier)).state,'reconciliation_required');
  await assert.rejects(verified.create(supplier,input),/RECONCILIATION_REQUIRED/);
  assert.equal(attempts,2);
+});
+
+test('LIVE v1 prefill uses authenticated email and only a canonical, owned, public listing',async t=>{
+ const f=fixture(t),goodPath='/listing/only-owned-lt/rental-offer';
+ const s=await f.service(true,null,{APP_URL:'https://rentinorbit.com'},u=>({
+  ownerEmail:supplier.email,path:goodPath
+ }));
+ const one=await s.create(supplier,input);
+ assert.equal(f.calls.v1[0].payload.email,supplier.email);
+ assert.deepEqual(f.calls.v1[0].payload.business_profile,{product_description:'Rental of goods through the RentInOrbit marketplace.',url:'https://rentinorbit.com'+goodPath});
+ assert.equal(f.calls.v1[0].payload.individual,undefined);
+ await s.create(another,input);
+ assert.deepEqual(f.calls.v1[1].payload.business_profile,{product_description:'Rental of goods through the RentInOrbit marketplace.'});
+ await s.hostedLink(supplier);
+ assert.equal(f.calls.linkArgs[0].account,one.accountId);
+ assert.deepEqual(f.calls.linkArgs[0].collection_options,{fields:'currently_due'});
+});
+test('LIVE v1 prefill company name requires reviewed company and independently verified matching trader',async t=>{
+ const f=fixture(t);
+ f.db.exec(`CREATE TABLE marketplace_trader_profiles(user_id TEXT PRIMARY KEY,legal_name TEXT,verified_at TEXT);
+ CREATE TABLE accounting_supplier_profiles(supplier_email TEXT PRIMARY KEY,legal_kind TEXT,legal_name TEXT,reviewed INTEGER);`);
+ const trader=f.db.prepare('INSERT INTO marketplace_trader_profiles VALUES(?,?,?)');
+ const accounting=f.db.prepare('INSERT INTO accounting_supplier_profiles VALUES(?,?,?,?)');
+ trader.run(supplier.userId,'Verified Mock Company','2026-01-01');
+ trader.run(another.userId,'Verified Other Trader','2026-01-01');
+ accounting.run(supplier.email,'company','Verified Mock Company',1);
+ accounting.run(another.email,'individual','Verified Other Trader',1);
+ const s=await f.service(true,null,{APP_URL:'https://rentinorbit.com'},()=>null);
+ for(const who of [supplier,another])await s.create(who,{...input,legalEntityType:'company'});
+ assert.deepEqual(f.calls.v1[0].payload.company,{name:'Verified Mock Company'});
+ assert.equal(f.calls.v1[1].payload.company,undefined);
+ assert.ok(f.calls.v1.every(c=>!c.payload.business_profile.url&&!c.payload.business_profile.support_phone));
+});
+test('LIVE v1 prefill changes neither old uncertain command nor linked recipient; safe replay stays frozen',async t=>{
+ const f=fixture(t),provision=f.stripe.accounts.create;
+ let currentPath='/listing/declared-owner/old-listing';
+ const s=await f.service(true,null,{APP_URL:'https://rentinorbit.com'},u=>({ownerEmail:u.email,path:currentPath}));
+ f.stripe.accounts.create=async(payload,options)=>{
+  f.calls.v1.push({payload,options});
+  throw Object.assign(Error('mock timeout'),{statusCode:500});
+ };
+ await assert.rejects(s.create(supplier,input),/mock timeout/);
+ const frozen=f.row(supplier);
+ assert.equal(JSON.parse(frozen.payload).business_profile.url,'https://rentinorbit.com'+currentPath);
+ currentPath='/listing/declared-owner/new-listing';
+ f.stripe.accounts.create=provision;
+ await s.create(supplier,input);
+ const saved=f.row(supplier);
+ assert.equal(saved.payload,frozen.payload);
+ assert.equal(saved.digest,frozen.digest);
+ assert.deepEqual(f.calls.v1[0],f.calls.v1[1]);
+ await s.hostedLink(supplier);
+ await s.create(supplier,input);
+ assert.equal(f.calls.v1.length,2);
 });

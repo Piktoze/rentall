@@ -87,6 +87,7 @@ import {
   listPendingListingReviews,
   decideListingReview,
   listPublicRentalListings,
+  getLatestOwnerPublicListing,
   getPublicRentalListing,
   listOwnerRentalListings,
   archiveOwnerRentalListing,
@@ -506,16 +507,24 @@ function getConnectV1ReviewService(){
  }).then(({v2ReconciliationStatus,reconcileV2ForLiveV1})=>({v2ReconciliationStatus,reconcileV2ForLiveV1})).catch(err=>{connectV1ReviewPromise=null;throw err;});
  return connectV1ReviewPromise;
 }
+function readPublicRentalPathForStripe(owner){
+ // Only the canonical public catalog can supply a supplier-facing product URL.
+ if(PUBLIC_BASE_URL!=='https://rentinorbit.com'||privateTestRequested()||listingIntakeOnly&&!publicListingIntake)return null;
+ const owned=getLatestOwnerPublicListing(owner.email);
+ if(!owned)return null;
+ const path=publicListingPath(safePublicListing(owned.listing));
+ return catalogCanonicalPathIsSafe(path)?{path,ownerEmail:owned.ownerEmail}:null;
+}
 function getSctOnboarding(){
  if(onboardingOnlyEnabled||publicConnectPilot&&(!generalLiveV1Connect||generalLiveV1Connect.registrationOnly)){
-  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,publicCatalog:Boolean(publicConnectPilot),reviewSupplierId:connectV1ReviewOwner,stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
+  if(!sctOnboardingPromise)sctOnboardingPromise=createOnboardingOnly({db,publicCatalog:Boolean(publicConnectPilot),readPublicRentalPath:readPublicRentalPathForStripe,reviewSupplierId:connectV1ReviewOwner,stripe:createCommercialStripeClient(process.env.CONNECT_ONBOARDING_SECRET_KEY),env:{...process.env,CONNECT_ONBOARDING_ONLY_ENABLED:'true',CONNECT_BANK_READBACK_ENABLED:publicConnectPilot?'true':process.env.CONNECT_BANK_READBACK_ENABLED,STRIPE_MODE:'live',STRIPE_SECRET_KEY:process.env.CONNECT_ONBOARDING_SECRET_KEY,COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:process.env.CONNECT_PLATFORM_ACCOUNT_ID}}).catch(e=>{sctOnboardingPromise=null;throw e;});
   return sctOnboardingPromise;
  }
  if(!sctRuntime)throw new Error('SCT_RUNTIME_REQUIRED');
 const live=commercialRuntime?.mode==='live';
  const onboardingKey=live?process.env.CONNECT_ONBOARDING_SECRET_KEY:stripeKey;
  if(live&&(!onboardingKey||onboardingKey===stripeKey))throw Error('COMMERCIAL_SEPARATE_ONBOARDING_KEY_REQUIRED');
- if(!sctOnboardingPromise)sctOnboardingPromise=createSctSupplierOnboarding({db,runtime:sctRuntime,
+ if(!sctOnboardingPromise)sctOnboardingPromise=createSctSupplierOnboarding({db,runtime:sctRuntime,readPublicRentalPath:readPublicRentalPathForStripe,
   env:live?{...process.env,STRIPE_SECRET_KEY:onboardingKey}:process.env,
   stripe:live?createCommercialStripeClient(onboardingKey):createIsolatedStripeTestClient(onboardingKey)}).catch(err=>{sctOnboardingPromise=null;throw err;});
  return sctOnboardingPromise;

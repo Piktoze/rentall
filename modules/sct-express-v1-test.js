@@ -24,10 +24,12 @@ export function createExpressV1Adapter(stripe,origin,{live=false}={}){
   return url.toString();
  }
  return {
-  payload(user,platform,entityType){
+  payload(user,platform,entityType,context){
    return {country:'LT',email:user.email,business_type:entityType,
     controller:{fees:{payer:'application'},losses:{payments:'application'},stripe_dashboard:{type:'express'}},
     capabilities:{transfers:{requested:true}},
+    ...(live&&context?.businessProfile?{business_profile:context.businessProfile}:{}),
+    ...(live&&entityType==='company'&&context?.companyName?{company:{name:context.companyName}}:{}),
     metadata:{rentinorbitUserId:user.user_id,platformAccount:platform,paymentFlow:'separate_charges_and_transfers',rentinorbitOnboardingApi:'v1'}};
   },
   create:(payload,key)=>stripe.accounts.create(payload,{idempotencyKey:key}),
@@ -51,6 +53,7 @@ export function createExpressV1Adapter(stripe,origin,{live=false}={}){
   async link(row){
    if(live)await this.retrieve(row);
    const link=await stripe.accountLinks.create({account:row.account_id,type:'account_onboarding',
+    ...(live?{collection_options:{fields:'currently_due'}}:{}),
     refresh_url:origin+'/?view=supplier-payouts&stripe_onboarding=refresh',
     return_url:origin+'/?view=supplier-payouts&stripe_onboarding=return'});
    if(live&&(link?.livemode!==undefined&&link.livemode!==true||link?.account!==undefined&&link.account!==row.account_id||

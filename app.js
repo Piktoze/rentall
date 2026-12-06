@@ -729,6 +729,7 @@ async function createBookingWithSafeRetry(payload){
 }
 
 const payoutStatusCopy={"lt":["Išmokų būsena","Tikrinama…","Neaktyvuota","Reikia patvirtinimo","Išmokos parengtos","Šiuo metu nepavyksta patikrinti.","Nuomotojo tipas","Atnaujinti būseną","Išmokos į banką","Pervedimai už nuomą","Patvirtinta","Nepatvirtinta","Būsena bus atnaujinta grįžus iš registracijos. Jei reikia, atnaujinkite ją rankiniu būdu."],"en":["Payout status","Checking…","Not active","Verification needed","Payouts ready","Could not check the status right now.","Lender type","Refresh status","Bank payouts","Rental transfers","Verified","Not verified","Your status refreshes on return from setup. You can also refresh it manually."],"es":["Estado de cobros","Comprobando…","No activo","Verificación necesaria","Cobros preparados","Ahora no se puede comprobar el estado.","Tipo de arrendador","Actualizar estado","Cobros bancarios","Transferencias de alquiler","Verificado","No verificado","El estado se actualiza al volver del registro. También puedes actualizarlo manualmente."],"de":["Auszahlungsstatus","Wird geprüft…","Nicht aktiv","Bestätigung erforderlich","Auszahlungen bereit","Der Status konnte gerade nicht geprüft werden.","Vermietertyp","Status aktualisieren","Bankauszahlungen","Überweisungen aus Vermietungen","Bestätigt","Nicht bestätigt","Bei der Rückkehr wird der Status aktualisiert. Du kannst ihn auch manuell prüfen."],"ru":["Статус выплат","Проверяем…","Не активировано","Требуется подтверждение","Выплаты готовы","Сейчас не удалось проверить статус.","Тип арендодателя","Обновить статус","Выплаты на счёт","Переводы за аренду","Подтверждено","Не подтверждено","Статус обновится после возвращения из формы. Его также можно обновить вручную."]};
+const payoutWebsiteHelp={"lt":"Asmeninė svetainė nebūtina. Jei formoje prašoma nuorodos ir siūloma alternatyva, aprašykite, ką nuomojate per RentInOrbit.","en":"You do not need a personal website. If the form asks for one and offers an alternative, describe what you rent out through RentInOrbit.","es":"No necesitas un sitio web propio. Si el formulario lo pide y ofrece una alternativa, explica qué alquilas a través de RentInOrbit.","de":"Eine eigene Website ist nicht nötig. Wenn das Formular danach fragt und eine Alternative anbietet, beschreibe, was du über RentInOrbit vermietest.","ru":"Личный сайт не нужен. Если форма просит ссылку и предлагает альтернативу, опишите, что вы сдаёте в аренду через RentInOrbit."};
 const stripeV1LiveApi='v1_express_sct_live';
 const stripeLocale=()=>String(window.RentInOrbitI18n?.getLanguage?.()||document.documentElement.lang||'lt').slice(0,2);
 const stripeV1Copy={
@@ -775,7 +776,7 @@ function applyStripeLiveStatus(st){
   setText('refreshStripeStatusBtn',refresh);
   setText('rioPayoutBankLabel',bankLabel);
   setText('rioPayoutTransfersLabel',transfersLabel);
-  setText('rioPayoutRefreshHelp',helpRefresh);
+  setText('rioPayoutRefreshHelp',helpRefresh+' '+(payoutWebsiteHelp[stripeLocale()]||payoutWebsiteHelp.lt));
   setBadge('stripeStatusBadge',!st?checking:fullyReady?complete:hasAccount&&!reviewRequired?verify:inactive,fullyReady);
   setBadge('bankStatusBadge',bankReady?ready:unconfirmed,bankReady);
   setText('stripeIdentityText',identity?ready:unconfirmed);
@@ -6150,7 +6151,7 @@ window.addEventListener('appinstalled',()=>{
 
 if('serviceWorker' in navigator){
   window.addEventListener('load',()=>{
-    navigator.serviceWorker.register('/service-worker.js?v=203').catch(err=>{
+    navigator.serviceWorker.register('/service-worker.js?v=204').catch(err=>{
       console.warn('Service worker registration failed',err);
     });
   });

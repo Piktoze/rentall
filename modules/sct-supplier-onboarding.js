@@ -21,7 +21,7 @@ export function isSctOnboardingRetrySafe(createdMs,now){
  const age=now-createdMs;
  return Number.isSafeInteger(createdMs)&&age>=0&&age<29*24*3600000;
 }
-export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewSupplierId=null,now=Date.now}){
+export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewSupplierId=null,readPublicRentalPath,now=Date.now}){
  const live=env.STRIPE_MODE==='live',mode=live?'live':'test';
  if(!runtime||!(live?isCommercialStripeClient(stripe,env.STRIPE_SECRET_KEY):env.STRIPE_MODE==='test'&&isIsolatedStripeTestClient(stripe,env.STRIPE_SECRET_KEY)))fail('SCT_ONBOARDING_TRUSTED_CLIENT_REQUIRED');
  if(live&&env.COMMERCIAL_SCT_RUNTIME_ENABLED!=='true'&&env.CONNECT_ONBOARDING_ONLY_ENABLED!=='true')fail('SCT_ONBOARDING_LIVE_DISABLED');
@@ -42,6 +42,22 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
  const platform=await stripe.accounts.retrieve();
  if(!/^acct_[A-Za-z0-9]+$/.test(platform?.id||'')||(live&&platform.id!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID))fail('SCT_ONBOARDING_PLATFORM_MISMATCH');
  const connectApi='v2_recipient_sct_'+mode;
+ const tableExists=name=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+ function liveV1BusinessContext(u,entityType){
+  // Use only canonical public offer evidence. An absent listing is not an error.
+  const offer=readPublicRentalPath?.(u),path=offer?.path;
+  const url=origin==='https://rentinorbit.com'&&normalizedEmail(offer?.ownerEmail)===normalizedEmail(u.email)&&
+   typeof path==='string'&&/^\/listing\/[a-zA-Z0-9_-]+\/[a-z0-9][a-z0-9-]{0,79}$/.test(path)?origin+path:null;
+  let companyName;
+  // A verified trader alone might trade as an individual. Require the separate reviewed legal entity record and an exact name match.
+  if(entityType==='company'&&tableExists('marketplace_trader_profiles')&&tableExists('accounting_supplier_profiles')){
+   const trader=db.prepare('SELECT legal_name,verified_at FROM marketplace_trader_profiles WHERE user_id=?').get(u.user_id);
+   const company=db.prepare("SELECT legal_name FROM accounting_supplier_profiles WHERE supplier_email=? COLLATE NOCASE AND legal_kind='company' AND reviewed=1").get(u.email);
+   if(trader?.verified_at&&company?.legal_name===trader.legal_name&&typeof trader.legal_name==='string'&&trader.legal_name.trim()&&trader.legal_name.length<=180)
+    companyName=trader.legal_name;
+  }
+  return {businessProfile:{product_description:'Rental of goods through the RentInOrbit marketplace.',...(url?{url}:{})},companyName};
+ }
  const testDashboardEnabled=!live&&env.RENTINORBIT_TEST_EXPRESS_DASHBOARD_LINK_ENABLED==='true';
  const origin=new URL(env.PUBLIC_BASE_URL||env.APP_URL).origin;
  const v1=createExpressV1Adapter(stripe,origin,{live});
@@ -344,16 +360,16 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
     // can never authorize adoption of a subsequently discovered account.
     if(useLiveV1)await inspectRemoteAbsence(u,renew);
     const useV1=useLiveV1||selectedApi==='v1';
-    const payload=useV1?v1.payload(u,platform.id,legalEntityType):{contact_email:u.email,display_name:String(u.business_name||u.display_name||'RentInOrbit supplier').slice(0,120),dashboard:'express',
+    const initialPayload=useV1?null:{contact_email:u.email,display_name:String(u.business_name||u.display_name||'RentInOrbit supplier').slice(0,120),dashboard:'express',
      identity:{country:'LT',entity_type:legalEntityType},configuration:{recipient:{capabilities:{stripe_balance:{stripe_transfers:{requested:true}}}}},
      defaults:{currency:'eur',responsibilities:{fees_collector:'application',losses_collector:'application'}},
      metadata:{rentinorbitUserId:u.user_id,platformAccount:platform.id,paymentFlow:'separate_charges_and_transfers'},include};
-    const serialized=JSON.stringify(payload),key=(useV1?'sct-recipient-accounts-v1:':'sct-recipient:')+mode+':'+platform.id+':'+u.user_id+':v1';
+    const key=(useV1?'sct-recipient-accounts-v1:':'sct-recipient:')+mode+':'+platform.id+':'+u.user_id+':v1';
     db.transaction(()=>{
      renew();
      const current=command(user);
+     const currentOwner=owner(user);
      if(liveV1General){
-      const currentOwner=owner(user);
       verifyGeneralEligibility(currentOwner);
       existingBinding(currentOwner,true);
       if(!current&&ownerReceipt(currentOwner))fail('SCT_ONBOARDING_RECONCILIATION_REQUIRED');
@@ -364,6 +380,9 @@ export async function createSctSupplierOnboarding({db,stripe,env,runtime,reviewS
       if(db.prepare('DELETE FROM sct_supplier_onboarding WHERE user_id=? AND request_key=? AND account_id IS NULL').run(u.user_id,previous.request_key).changes!==1)
        fail('SCT_ONBOARDING_IMMUTABLE_BINDING_CONFLICT');
      }
+     // Never rebuild an existing command; this branch persists a fresh v1 command after ownership/transition checks.
+     const context=useV1&&useLiveV1&&liveV1General?liveV1BusinessContext(currentOwner,legalEntityType):undefined;
+     const serialized=JSON.stringify(useV1?v1.payload(currentOwner,platform.id,legalEntityType,context):initialPayload);
      db.prepare("INSERT INTO sct_supplier_onboarding VALUES(?,?,?,?,?,?,?,?,?,NULL,'uncertain')").run(u.user_id,u.email,mode,platform.id,legalEntityType,serialized,hash(serialized),key,now());
     }).immediate();
     r=command(user);
