@@ -32,6 +32,28 @@ const base={
  LEGAL_TEXTS_REVIEWED:'true'
 };
 const report=liveLaunchReadinessReport(base);
+const closedProduction={
+ ...base,RAILWAY_PROJECT_ID:'a9cc79be-565a-4b5b-a237-09d91977f68b',
+ RAILWAY_ENVIRONMENT_ID:'5ce2b6d5-82c4-44bd-a59b-7b479b1a91c6',
+ RAILWAY_SERVICE_ID:'dc5bb7ad-5e0c-4c52-81b1-4fe9700f7b77',
+ RENTINORBIT_STAGING:'false',RENTINORBIT_LISTING_INTAKE_ONLY:'true',
+ STRIPE_MODE:'',STRIPE_SECRET_KEY:'',STRIPE_PUBLISHABLE_KEY:'',
+ STRIPE_WEBHOOK_SECRET:'',STRIPE_CONNECT_WEBHOOK_SECRET:'',STRIPE_CONNECT_V2_PROVISIONING:'false',
+ ...Object.fromEntries(['PRIVATE_TEST_ENABLED','PRIVATE_TEST_REQUIRED','RENTINORBIT_SCT_TEST_RUNTIME',
+  'COMMERCIAL_SCT_RUNTIME_ENABLED','CONNECT_ONBOARDING_ONLY_ENABLED','RENTINORBIT_DEMO_PAYMENTS',
+  'COMMISSION_ISSUANCE_ENABLED','COMMISSION_NUMBERING_ACTIVATION_APPROVED','BACKUP_SCHEDULER_ENABLED',
+  'COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED','CONNECT_ACCOUNTS_V1_GENERAL_ENABLED',
+  'RENTINORBIT_LIVE_WEBHOOK_PREFLIGHT','LISTING_INTAKE_INITIALIZE_APPROVED',
+  'LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED'].map(name=>[name,'false']))
+};
+assert.doesNotThrow(()=>assertProductionConfig(closedProduction));
+assert.equal(liveLaunchReadinessReport(closedProduction).ready,false);
+for(const flag of ['COMMERCIAL_SCT_RUNTIME_ENABLED','CONNECT_ACCOUNTS_V1_GENERAL_ENABLED',
+ 'COMMISSION_ISSUANCE_ENABLED','LISTING_INTAKE_INITIALIZE_APPROVED','RENTINORBIT_PUBLIC_CONNECT_ENABLED']){
+ assert.throws(()=>assertProductionConfig({...closedProduction,[flag]:'true'}),{code:'PRODUCTION_CONFIG_INVALID'});
+}
+assert.throws(()=>assertProductionConfig({...closedProduction,RESEND_API_KEY:''}),{code:'PRODUCTION_CONFIG_INVALID'});
+assert.throws(()=>assertProductionConfig({...closedProduction,RAILWAY_ENVIRONMENT_ID:'wrong'}),{code:'PRODUCTION_CONFIG_INVALID'});
 assert.equal(report.ready,false,'LIVE stays blocked until deferred supplier transfers are implemented');
 assert.deepEqual(report.blocking,['deferred_supplier_transfer_implemented']);
 assert.ok(report.externalVerificationRequired.includes('platform_charges_enabled'));
