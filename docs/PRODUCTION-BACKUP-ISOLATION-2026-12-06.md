@@ -14,3 +14,13 @@ Baseline: production closed preview commit eb4b55bdbcaaed294b65300b54815108c74a4
 
 - The frozen staging catalog rejects Stripe's POST before the existing nonfinancial webhook observer can run. Don't replay LIVE events to it or reopen staging writes. First compare each exact LIVE Workbench destination signing secret with the corresponding production candidate in memory, recording only match/no-match. A match is separate from signed LIVE delivery; never create a financial event to obtain evidence.
 - Preserve the 15/85 model and leave deposits, commission numbering/issuance and legal launch declarations unchanged until the evidence for each exists. The 30% individual-activity deduction is an expense accounting method, not proof of how RentInOrbit must document its commission ([VMI duties](https://www.vmi.lt/evmi/kokios-yra-pareigos-vykdant-individuali%C4%85-veikl%C4%85-)). Independently confirm the operator disclosures, privacy retention, trader checks or documented applicability/exemption under DSA Article 29, and complaint/ADR information ([EU regulation](https://eur-lex.europa.eu/eli/reg/2022/2065)).
+
+## Operator-side scheduled restore evidence
+
+After the first real scheduled archive has a verified upload/read-back, run the verifier **only on the authorized Mac** with private bucket read access and the existing private key. Use Node.js 22.13+ (tested with Node.js 24 here); the verifier is not a Railway runtime component. Supply the exact object key, byte count and SHA-256 from the successful scheduler record. The tool fetches the object into a fresh private temporary directory, validates the encrypted bytes, verifies the full archive manifest, checks SQLite read-only and removes all temporary data. Only the exact-archive evidence JSON is emitted, never the key or restored contents. The previously restored bootstrap archive is not in this scheduled prefix and is not retested.
+
+```sh
+node ops/verify-encrypted-backup-restore.mjs --key "$PROOF_OBJECT_KEY" --bytes "$PROOF_BYTES" --sha256 "$PROOF_SHA256" --private-key "$LOCAL_PRIVATE_KEY"
+```
+
+This is not a change to the launch gate or a production rollout. Do not copy this record into legacy evidence paths or assert gate PASS without an explicit production consumer and a real archive. Four additional tests use a synthetic SQLite database and archive; no production backups were downloaded or restored for these tests.
