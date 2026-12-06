@@ -14,6 +14,7 @@ import {installSupplierCommissionDocuments} from './modules/supplier-commission-
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
 import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
+import {isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
 import {backupWrites,createBackupWriteCoordinator} from './modules/backup-write-coordinator.js';
 import {startCoordinatedBackupScheduler} from './ops/coordinated-backup-scheduler.js';
@@ -5467,13 +5468,15 @@ if(sctRuntime&&!catalogOnly&&!listingIntakeOnly){
   sctWorkerTimer=setInterval(sweep,30000);sctWorkerTimer.unref?.();
   setTimeout(sweep,1500).unref?.();
 }
+const productionIntakePreview=isProductionListingIntake(process.env);
 let emailWorkerPromise=null;
 function runEmailWorker(){
+  if(productionIntakePreview)return Promise.resolve();
   if(emailWorkerPromise)return emailWorkerPromise;
   emailWorkerPromise=backupWrites.writer(()=>processTransactionalEmailOutbox()).finally(()=>{emailWorkerPromise=null});
   return emailWorkerPromise;
 }
-if(!frozenCatalog&&(listingIntakeOnly||!catalogOnly)&&process.env.EMAIL_WORKER_ENABLED==='true'&&(!listingIntakeOnly||String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend')){
+if(!frozenCatalog&&!productionIntakePreview&&(listingIntakeOnly||!catalogOnly)&&process.env.EMAIL_WORKER_ENABLED==='true'&&(!listingIntakeOnly||String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend')){
   for(const review of listPendingListingReviews()){
     const listing=review.listing;
     if(review.listingId!=='80a63b77-e54d-4940-a624-c3712e27e79b'||!review.revision)continue;
