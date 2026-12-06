@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import {privateTestRequested,privateTestSettings,assertPrivatePath} from './modules/private-test-mode.js';
+import {liveV1GeneralConnectConfig} from './modules/public-connect-pilot.js';
 import {isProductionListingIntake} from './modules/listing-intake-storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -100,6 +101,16 @@ export function stripeModeFor(secret){
   return 'unknown';
 }
 
+function liveV1ConnectReady(env){
+  if(env.STRIPE_MODE!=='live'||env.CONNECT_ONBOARDING_SECRET_KEY===env.STRIPE_SECRET_KEY)return false;
+  try{
+    const connect=liveV1GeneralConnectConfig(env);
+    return Boolean(connect&&!connect.registrationOnly);
+  }catch{
+    return false;
+  }
+}
+
 export function productionConfigReport(env=process.env){
   const production=String(env.NODE_ENV||'')==='production';
   const deployment=isDeploymentEnvironment(env);
@@ -142,7 +153,8 @@ export function productionConfigReport(env=process.env){
     {id:'stripe_publishable',required:stripeRequired,ready:new RegExp(`^pk_${stripeMode}_[A-Za-z0-9_\\-]{12,}$`).test(publishable)},
     {id:'stripe_webhook',required:stripeRequired,ready:/^whsec_[A-Za-z0-9_\-]{12,}$/.test(webhookSecret)},
     {id:'stripe_connect_webhook',required:stripeRequired,ready:/^whsec_[A-Za-z0-9_\-]{12,}$/.test(connectWebhookSecret)},
-    {id:'connect_v2',required:stripeRequired,ready:String(env.STRIPE_CONNECT_V2_PROVISIONING||'')==='true'},
+    {id:'connect_v1',required:stripeRequired&&stripeMode==='live',ready:liveV1ConnectReady(env)},
+    {id:'connect_v2',required:stripeRequired&&stripeMode!=='live',ready:env.STRIPE_CONNECT_V2_PROVISIONING==='true'},
     {id:'email_provider',required:integrationRequired,ready:emailProvider==='resend'},
     {id:'email_from',required:integrationRequired,ready:validEmail(emailFrom)},
     {id:'email_api_key',required:integrationRequired,ready:emailProvider==='resend'&&/^re_[A-Za-z0-9_\-]{8,}$/.test(String(env.RESEND_API_KEY||''))},
@@ -178,14 +190,22 @@ export function liveLaunchReadinessReport(env=process.env){
   const publishable=value('STRIPE_PUBLISHABLE_KEY',env);
   const checks=[
     {id:'production_configuration',ready:config.ready&&config.production&&config.deployment&&!config.staging},
-    // Remove this blocker only when the deferred transfer flow is wired and verified.
-    {id:'deferred_supplier_transfer_implemented',ready:false},
+    {id:'deferred_supplier_transfer',ready:env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'&&
+      env.COMMERCIAL_SCT_POLICY_VERSION==='sct-a-15-85-v1'&&env.SCT_STRIPE_FEE_PAYER==='platform'&&
+      env.COMMERCIAL_SCT_STORAGE_ROOT==='/data/commercial-v1'&&
+      resolveDatabaseConfig(env).path==='/data/commercial-v1/commercial.sqlite'&&
+      resolveUploadsConfig(env).directory==='/data/commercial-v1/uploads'&&
+      env.COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED==='true'&&
+      env.RENTINORBIT_LIVE_WEBHOOK_PREFLIGHT==='false'&&env.RENTINORBIT_PUBLIC_LISTING_INTAKE==='false'&&
+      env.PRIVATE_TEST_REQUIRED!=='true'&&env.RENTINORBIT_PUBLIC_CONNECT_ENABLED!=='true'},
+    {id:'commission_issuance',ready:env.COMMISSION_ISSUANCE_ENABLED==='true'&&
+      env.COMMISSION_ACCOUNTING_REVIEWED==='true'},
     {id:'stripe_live_mode',ready:value('STRIPE_MODE',env).toLowerCase()==='live'},
     {id:'stripe_live_secret',ready:/^[sr]k_live_[A-Za-z0-9_\\-]{12,}$/.test(secret)},
     {id:'stripe_live_publishable',ready:/^pk_live_[A-Za-z0-9_\\-]{12,}$/.test(publishable)},
     {id:'stripe_webhook_signing',ready:/^whsec_[A-Za-z0-9_\\-]{12,}$/.test(value('STRIPE_WEBHOOK_SECRET',env))},
     {id:'stripe_connect_webhook_signing',ready:/^whsec_[A-Za-z0-9_\\-]{12,}$/.test(value('STRIPE_CONNECT_WEBHOOK_SECRET',env))},
-    {id:'stripe_connect_v2',ready:value('STRIPE_CONNECT_V2_PROVISIONING',env)==='true'},
+    {id:'stripe_connect_v1',ready:liveV1ConnectReady(env)},
     {id:'legal_launch_prerequisites',ready:legalLaunchReadinessReport(env).ready}
   ];
   const blocking=checks.filter(c=>!c.ready).map(c=>c.id);
