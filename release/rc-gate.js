@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 // listing intake out of build-time child processes, including production-mode HTTP fixtures.
 process.env.RENTINORBIT_LISTING_INTAKE_ONLY='false';
 delete process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE;
+delete process.env.RENTINORBIT_COMMERCIAL_CUTOVER_FREEZE;
 delete process.env.RENTINORBIT_PUBLIC_CONNECT_PILOT;
 delete process.env.RENTINORBIT_PUBLIC_CONNECT_ENABLED;
 delete process.env.CONNECT_ONBOARDING_SECRET_KEY;
