@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import {privateTestRequested,privateTestSettings,assertPrivatePath} from './modules/private-test-mode.js';
+import {isProductionListingIntake} from './modules/listing-intake-storage.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -105,6 +106,7 @@ export function productionConfigReport(env=process.env){
   const staging=isStagingEnvironment(env);
   const privateTest=privateTestRequested(env);
   const integrationRequired=deployment&&(!staging||privateTest);
+  const stripeRequired=integrationRequired&&!isProductionListingIntake(env);
   const railway=Boolean(env.RAILWAY_ENVIRONMENT_ID||env.RAILWAY_PROJECT_ID||env.RAILWAY_SERVICE_ID);
   const dbConfig=resolveDatabaseConfig(env);
   const uploadsConfig=resolveUploadsConfig(env);
@@ -135,12 +137,12 @@ export function productionConfigReport(env=process.env){
     {id:'database_volume_configured',required:deployment&&!privateTest,ready:dbConfig.ok&&Boolean(dbConfig.volumeRoot)},
     {id:'database_on_volume',required:deployment&&!privateTest,ready:dbConfig.ok&&Boolean(dbConfig.volumeRoot)&&inside(dbConfig.path,dbConfig.volumeRoot)},
     {id:'uploads_on_volume',required:deployment&&!privateTest,ready:Boolean(uploadsConfig.volumeRoot)&&inside(uploadsConfig.directory,uploadsConfig.volumeRoot)},
-    {id:'stripe_mode',required:integrationRequired,ready:['test','live'].includes(stripeMode)},
-    {id:'stripe_secret',required:integrationRequired,ready:/^[sr]k_(?:test|live)_[A-Za-z0-9_\-]{12,}$/.test(stripeSecret)&&detectedStripeMode===stripeMode},
-    {id:'stripe_publishable',required:integrationRequired,ready:new RegExp(`^pk_${stripeMode}_[A-Za-z0-9_\\-]{12,}$`).test(publishable)},
-    {id:'stripe_webhook',required:integrationRequired,ready:/^whsec_[A-Za-z0-9_\-]{12,}$/.test(webhookSecret)},
-    {id:'stripe_connect_webhook',required:integrationRequired,ready:/^whsec_[A-Za-z0-9_\-]{12,}$/.test(connectWebhookSecret)},
-    {id:'connect_v2',required:integrationRequired,ready:String(env.STRIPE_CONNECT_V2_PROVISIONING||'')==='true'},
+    {id:'stripe_mode',required:stripeRequired,ready:['test','live'].includes(stripeMode)},
+    {id:'stripe_secret',required:stripeRequired,ready:/^[sr]k_(?:test|live)_[A-Za-z0-9_\-]{12,}$/.test(stripeSecret)&&detectedStripeMode===stripeMode},
+    {id:'stripe_publishable',required:stripeRequired,ready:new RegExp(`^pk_${stripeMode}_[A-Za-z0-9_\\-]{12,}$`).test(publishable)},
+    {id:'stripe_webhook',required:stripeRequired,ready:/^whsec_[A-Za-z0-9_\-]{12,}$/.test(webhookSecret)},
+    {id:'stripe_connect_webhook',required:stripeRequired,ready:/^whsec_[A-Za-z0-9_\-]{12,}$/.test(connectWebhookSecret)},
+    {id:'connect_v2',required:stripeRequired,ready:String(env.STRIPE_CONNECT_V2_PROVISIONING||'')==='true'},
     {id:'email_provider',required:integrationRequired,ready:emailProvider==='resend'},
     {id:'email_from',required:integrationRequired,ready:validEmail(emailFrom)},
     {id:'email_api_key',required:integrationRequired,ready:emailProvider==='resend'&&/^re_[A-Za-z0-9_\-]{8,}$/.test(String(env.RESEND_API_KEY||''))},
