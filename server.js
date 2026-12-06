@@ -28,6 +28,7 @@ import {installSctOnboardingRoutes} from './modules/sct-onboarding-routes.js';
 import {connectV1PilotSupplierId,connectV1ReviewConfig,resolveConnectV1ReviewSupplier,connectV1PilotHasReceipt,connectV1ReviewRoute,installConnectV1ReviewRoutes} from './modules/connect-v1-review-routes.js';
 import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js';
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
+import {assertLiveCommercialTrader,LIVE_TRADER_REQUIRED} from './modules/commercial-live-trader-gate.js';
 import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
 import {createCommercialStripeClient} from './modules/commercial-sct-client.js';
 import {createIsolatedStripeTestClient} from './modules/isolated-stripe-test-client.js';
@@ -3222,6 +3223,7 @@ app.post('/api/payments/deposit-intent', simpleRateLimit({windowMs:60000,max:12,
       res.set('Cache-Control','private, no-store');
       return res.json(await commercialRuntime.authorizeDeposit(bookingId));
     }
+    if(commercialRuntime?.mode==='live')return res.status(409).json({code:'COMMERCIAL_SCT_ENROLLMENT_REQUIRED',error:'Šiam užsakymui mokėjimai dar neįjungti.'});
     const sctGuard=assessLegacyDirectChargeOperation(db,bookingId);
     if(sctGuard.blocked)return res.status(409).json({code:sctGuard.blocked,error:'SCT deposit requires separate authorization'});
     if(hasStripeRentalDisputeHold(db,bookingId))
@@ -3247,7 +3249,8 @@ app.post('/api/payments/deposit-intent', simpleRateLimit({windowMs:60000,max:12,
     const depositStatus=intent.status==='requires_capture'?'authorized':'authorization_pending';
     setRentalSecurityDepositProviderState(bookingId,{paymentIntentId:intent.id,providerStatus:intent.status,depositStatus});
     res.json({clientSecret:intent.client_secret,paymentIntentId:intent.id,stripeAccountId:connection.stripeAccountId,status:intent.status,depositStatus,amount:amount/100,currency:'eur'});
-  }catch(err){console.warn('Deposit authorization failed',err.message);res.status(400).json({error:process.env.NODE_ENV==='production'?'Unable to prepare security deposit':err.message});}
+  }catch(err){if(err.code===LIVE_TRADER_REQUIRED)return res.status(409).json({code:err.code,error:err.message});
+    console.warn('Deposit authorization failed',err.message);res.status(400).json({error:process.env.NODE_ENV==='production'?'Unable to prepare security deposit':err.message});}
 });
 
 async function processExpiredBookings(){
@@ -3318,6 +3321,7 @@ app.post('/api/payments/create-intent', simpleRateLimit({windowMs:60000,max:20,k
       }
       return res.json(intent);
     }
+    if(commercialRuntime?.mode==='live')return res.status(409).json({code:'COMMERCIAL_SCT_ENROLLMENT_REQUIRED',error:'Šiam užsakymui mokėjimai dar neįjungti.'});
     const sctGuard=assessLegacyDirectChargeOperation(db,bookingId);
     if(sctGuard.blocked)return res.status(409).json({code:sctGuard.blocked,error:'SCT booking requires separate payment flow'});
     if(hasStripeRentalDisputeHold(db,bookingId))
@@ -3407,6 +3411,7 @@ app.post('/api/payments/create-intent', simpleRateLimit({windowMs:60000,max:20,k
       supplierAmount:supplierAmount/100
     });
   }catch(err){
+    if(err.code===LIVE_TRADER_REQUIRED)return res.status(409).json({code:err.code,error:err.message});
     console.warn('Payment intent creation failed',err.message);
     res.status(400).json({error:process.env.NODE_ENV==='production'?'Unable to prepare payment':err.message});
   }
@@ -3694,6 +3699,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
     if(sctRuntime){
       if(!authenticatedUser) return res.status(401).json({error:'SCT requires an authenticated renter'});
       if(authoritativePrice.securityDeposit!==0&&!commercialRuntime?.depositEnabled)return res.status(409).json({code:'SCT_TEST_DEPOSIT_REQUIRES_SEPARATE_FLOW'});
+      if(commercialRuntime?.mode==='live')assertLiveCommercialTrader(db,listingForBooking.ownerEmail);
       sctRuntime.newBookingRecipient(listingForBooking.ownerEmail);
     }
     const commercialFullRefund=Boolean(commercialRuntime)&&!(process.env.NODE_ENV==='test'&&process.env.COMMERCIAL_CANCELLATION_REHEARSAL==='true');
@@ -3854,7 +3860,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
 
     res.json({...result,price:authoritativePrice,agreement});
   } catch (err) {
-    if(err.code==='LISTING_RISK_RECONFIRMATION_REQUIRED')return res.status(409).json({code:err.code,error:err.message});
+    if(err.code===LIVE_TRADER_REQUIRED||err.code==='LISTING_RISK_RECONFIRMATION_REQUIRED')return res.status(409).json({code:err.code,error:err.message});
     if (err.code === 'INSUFFICIENT_AVAILABILITY') {
       return res.status(409).json({
         error: err.message,
@@ -4490,7 +4496,7 @@ app.post('/api/rentals/bookings/:bookingId/transfer-confirm',
     const currentBooking=getRentalBookingById(id);
     if(req.body?.purpose==='pickup'&&commercialRuntime?.owned(id)&&Number(currentBooking?.securityDepositAmount)>0){
       if(!currentBooking.securityDepositPaymentIntentId)return res.status(409).json({code:'SCT_DEPOSIT_HANDOVER_BLOCKED'});
-      const authorization=await commercialRuntime.authorizeDeposit(id);
+      const authorization=await commercialRuntime.authorizeDeposit(id,{verifyExistingOnly:true});
       if(authorization.depositStatus!=='authorized')return res.status(409).json({code:'SCT_DEPOSIT_HANDOVER_BLOCKED'});
     }
     const result=verifyAndConsumeRentalTransferCode(id,req.body?.purpose,req.body?.code,{

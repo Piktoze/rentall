@@ -23,6 +23,13 @@ const {createCommercialSctRuntime}=await import('./modules/commercial-sct-runtim
 after(()=>{d.closeDatabase();fs.rmSync(root,{recursive:true,force:true});});
 const owner='express-v1-owner@example.test', renter='express-v1-renter@example.test';
 d.createAppUser({email:owner,password:'SyntheticOwnerPasswordOnly',role:'supplier'});
+// Synthetic, properly reviewed trader; Stripe-only readiness is not enough for LIVE checkout.
+const gateOwner=d.db.prepare('SELECT user_id FROM app_users WHERE email=?').get(owner).user_id;
+d.createAppUser({email:'commercial-reviewer@example.test',password:'OfflineTestPassword123',role:'admin'});
+const gateReviewer=d.db.prepare("SELECT user_id FROM app_users WHERE email='commercial-reviewer@example.test'").get().user_id;
+d.declareSupplierTraderStatus(gateOwner,'trader');
+const gateProfile=d.saveMarketplaceTraderProfile(gateOwner,{legalName:'Synthetic test trader',contactAddress:'Mock address LT',contactPhone:'+37060000000',contactEmail:owner,euComplianceCertified:true});
+d.reviewMarketplaceTraderProfile({userId:gateOwner,reviewerUserId:gateReviewer,decision:'approved',submittedAt:gateProfile.submittedAt,evidenceReference:'offline test evidence',reviewNote:'synthetic test review',identityChecked:true,contactChecked:true,registryChecked:true,paymentAccountChecked:true});
 d.createAppUser({email:renter,password:'SyntheticRenterPasswordOnly',role:'customer'});
 d.upsertRentalListing({listingId:'express-v1-item',ownerEmail:owner,title:'Synthetic Express v1 item',totalQuantity:100});
 const uid=d.db.prepare('SELECT user_id FROM app_users WHERE email=?').get(owner).user_id;

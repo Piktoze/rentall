@@ -11,6 +11,7 @@ import {isIsolatedStripeTestClient} from './isolated-stripe-test-client.js';
 import {isCommercialStripeClient} from './commercial-sct-client.js';
 import {installCommercialBindings,reserveCommercialBinding,bindCommercialPaymentIntent,getCommercialBinding} from './commercial-sct-bindings.js';
 import {planCommercialPaymentIntent,verifyCommercialPaymentIntent,reconcileCommercialPayment,inspectCommercialRecipient} from './commercial-sct-policy.js';
+import {assertLiveCommercialTrader} from './commercial-live-trader-gate.js';
 import {LIVE_EXPRESS_V1_CONNECT_API as LIVE_EXPRESS_V1,readLiveExpressRecipientReadiness} from './connect-readiness.js';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const idOf=v=>typeof v==='string'?v:v?.id;
@@ -206,12 +207,19 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   bookingRecipient(bound,{expected:mapping});
   return mapping;
  }
+ function assertPaidBookingTrader(bound){
+  if(!live)return;
+  const mapped=bookingRecipient(bound);
+  assertListingOwner(bound.listingId,mapped.email);
+  assertLiveCommercialTrader(db,mapped.email);
+ }
  // Called ONLY inside the transaction that inserts a brand-new booking.
  function enrollNewBooking(id,email){
   if(!db.inTransaction)fail('COMMERCIAL_NEW_BOOKING_TRANSACTION_REQUIRED');
   const b=row(id),r=newBookingRecipient(email);
   if(!b||!Number.isFinite(Date.parse(b.created_at))||Math.abs(now()-Date.parse(b.created_at))>30000)fail('COMMERCIAL_FRESH_BOOKING_REQUIRED');
-  if(r.connect_api===LIVE_EXPRESS_V1)assertListingOwner(b.listing_id,r.email);
+  if(live||r.connect_api===LIVE_EXPRESS_V1)assertListingOwner(b.listing_id,r.email);
+  if(live)assertLiveCommercialTrader(db,r.email);
   if(!b||b.status!=='pending'||b.payment_status!=='unpaid'||b.stripe_payment_intent_id||
    (!depositEnabled&&Number(b.security_deposit_amount||0)!==0)||owned(id))fail('SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED');
   const cents=Math.round(b.order_value*100);
@@ -232,18 +240,21 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  // The TEST path has its own intent and idempotency key. The rent binding
  // continues to hold only the rent amount and its original fee snapshot.
- async function authorizeDeposit(id){
+ async function authorizeDeposit(id,{verifyExistingOnly=false}={}){
   if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const b=binding(id), booking=row(id);
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
   const canAuthorize=current=>current?.status==='confirmed'&&['unpaid','requires_payment_method','paid'].includes(current.payment_status)&&
    Math.round(Number(current.security_deposit_amount)*100)===amount&&!held(id);
   if(!Number.isSafeInteger(amount)||amount<50||!canAuthorize(booking))fail('SCT_DEPOSIT_NOT_READY');
+  if(!verifyExistingOnly)assertPaidBookingTrader(b);
   if(live)await bookingRecipientReady(b,{liveV1Only:true});
+  if(!verifyExistingOnly)assertPaidBookingTrader(b);
   const currentBeforeAuthorize=row(id);
   if(!canAuthorize(currentBeforeAuthorize))fail('SCT_DEPOSIT_NOT_READY');
   const metadata={purpose:'sct_security_deposit',bookingId:id,platformAccount:b.platformAccount};
   const known=currentBeforeAuthorize.security_deposit_payment_intent_id;
+  if(verifyExistingOnly&&!known)fail('SCT_DEPOSIT_HANDOVER_BLOCKED');
   const payload={amount,currency:'eur',capture_method:'manual',payment_method_types:['card'],metadata};
   if(!known){
    const fingerprint=digest(JSON.stringify(payload));
@@ -271,7 +282,8 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    WHERE booking_id=? AND (security_deposit_payment_intent_id IS NULL OR security_deposit_payment_intent_id=?)`)
    .run(intent.id,intent.status,authorized?'authorized':'authorization_pending',id,intent.id);
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
-  return {paymentIntentId:intent.id,clientSecret:intent.client_secret,amount:amount/100,currency:'eur',status:intent.status,depositStatus:authorized?'authorized':'authorization_pending'};
+  if(!verifyExistingOnly)assertPaidBookingTrader(b);
+  return {paymentIntentId:intent.id,...(verifyExistingOnly?{}:{clientSecret:intent.client_secret}),amount:amount/100,currency:'eur',status:intent.status,depositStatus:authorized?'authorized':'authorization_pending'};
  }
  async function releaseDeposit(id,{reconcileOnly=false}={}){
   if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
@@ -431,6 +443,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  async function createPayment(id,{sandboxPaymentCustomer}={}){
   validateLocal(id,'payment');const b=binding(id);
+  assertPaidBookingTrader(b);
   if(depositEnabled&&Number(row(id).security_deposit_amount)>0){
    const deposit=await authorizeDeposit(id);
    if(deposit.depositStatus!=='authorized'){
@@ -441,16 +454,21 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   }
   if(b.paymentIntentId){
    if(live)await bookingRecipientReady(b,{liveV1Only:true});
-   return savePayment(id,await stripe.paymentIntents.retrieve(b.paymentIntentId));
+   const intent=await stripe.paymentIntents.retrieve(b.paymentIntentId);
+   assertPaidBookingTrader(b);
+   return savePayment(id,intent);
   }
   await bookingRecipientReady(b);
+  assertPaidBookingTrader(b);
   const plan=planCommercialPaymentIntent(snapshot(id),live);if(plan.blocked)fail(plan.blocked);
   const includeCustomer=!live&&env.RENTINORBIT_CARD_WALLET_TEST_ENABLED==='true'&&
    /^cus_[A-Za-z0-9]+$/.test(sandboxPaymentCustomer||'');
   const payload=includeCustomer?{...plan.paymentIntent,customer:sandboxPaymentCustomer}:plan.paymentIntent;
   const key=claim(id,'payment',payload);
   const pi=await stripe.paymentIntents.create(payload,{idempotencyKey:key});
-  return savePayment(id,await stripe.paymentIntents.retrieve(pi.id));
+  const saved=savePayment(id,await stripe.paymentIntents.retrieve(pi.id));
+  assertPaidBookingTrader(b);
+  return saved;
  }
  async function proof(id,expectedRefund){const p=await reconcileCommercialPayment({stripe,stripeMode:mode,binding:binding(id),expectedRefund,allowSandbox:!live});
   if(p.blocked)fail(p.blocked);return p;}
@@ -646,9 +664,13 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   // Recheck holds after asynchronous reads and immediately before the same-key request.
   validateLocal(id,kind);
   if(mapped)bookingRecipient(b,{expected:mapped});
+  if(kind==='payment')assertPaidBookingTrader(b);
   const object=await stripe[collection].create(payload,{idempotencyKey:c.command_key});
   const verified=await stripe[collection].retrieve(object.id);
-  return kind==='payment'?savePayment(id,verified):finish(id,kind,verified);
+  if(kind!=='payment')return finish(id,kind,verified);
+  const saved=savePayment(id,verified);
+  assertPaidBookingTrader(b);
+  return saved;
  }
  function setHold(id,reason){binding(id);if(typeof reason!=='string'||reason.trim().length<3)fail('SCT_HOLD_REASON_REQUIRED');
   db.prepare('UPDATE commercial_sct_enrollments SET hold_reason=? WHERE booking_id=?').run(reason.slice(0,500),id);return {held:true};}

@@ -17,6 +17,13 @@ const env={NODE_ENV:'test',STRIPE_MODE:'live',PRIVATE_TEST_ENABLED:'false',COMME
 let seq=0;
 const supplier='sct-supplier@example.test',customer='sct-renter@example.test';
 d.createAppUser({email:supplier,password:'SyntheticPassword123',role:'supplier'});
+// Synthetic, properly reviewed trader; Stripe-only readiness is not enough for LIVE checkout.
+const gateOwner=d.db.prepare('SELECT user_id FROM app_users WHERE email=?').get(supplier).user_id;
+d.createAppUser({email:'commercial-reviewer@example.test',password:'OfflineTestPassword123',role:'admin'});
+const gateReviewer=d.db.prepare("SELECT user_id FROM app_users WHERE email='commercial-reviewer@example.test'").get().user_id;
+d.declareSupplierTraderStatus(gateOwner,'trader');
+const gateProfile=d.saveMarketplaceTraderProfile(gateOwner,{legalName:'Synthetic test trader',contactAddress:'Mock address LT',contactPhone:'+37060000000',contactEmail:supplier,euComplianceCertified:true});
+d.reviewMarketplaceTraderProfile({userId:gateOwner,reviewerUserId:gateReviewer,decision:'approved',submittedAt:gateProfile.submittedAt,evidenceReference:'offline test evidence',reviewNote:'synthetic test review',identityChecked:true,contactChecked:true,registryChecked:true,paymentAccountChecked:true});
 d.createAppUser({email:customer,password:'SyntheticPassword123',role:'customer'});
 d.upsertRentalListing({listingId:'sct-runtime-item',ownerEmail:supplier,title:'SCT synthetic item',totalQuantity:100});
 const account={id:'acct_runtimeTest',livemode:true,identity:{country:'LT',entity_type:'individual'},dashboard:'express',
