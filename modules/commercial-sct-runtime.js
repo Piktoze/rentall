@@ -8,7 +8,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
 import {assertPlatformCostConfiguration,calculatePlatformCostSplit,PLATFORM_COST_POLICY} from './platform-cost-policy.js';
 import {isIsolatedStripeTestClient} from './isolated-stripe-test-client.js';
-import {isCommercialStripeClient} from './commercial-sct-client.js';
+import {createCommercialStripeClient,isCommercialStripeClient} from './commercial-sct-client.js';
 import {installCommercialBindings,reserveCommercialBinding,bindCommercialPaymentIntent,getCommercialBinding} from './commercial-sct-bindings.js';
 import {planCommercialPaymentIntent,verifyCommercialPaymentIntent,reconcileCommercialPayment,inspectCommercialRecipient} from './commercial-sct-policy.js';
 import {assertLiveCommercialTrader} from './commercial-live-trader-gate.js';
@@ -56,6 +56,13 @@ async function openRuntime(options,live){
  if(db.prepare(`SELECT 1 FROM rental_bookings b WHERE COALESCE(b.stripe_payment_intent_id,'')!='' ${enrolled?'AND NOT EXISTS (SELECT 1 FROM commercial_sct_enrollments e WHERE e.booking_id=b.booking_id)':''} LIMIT 1`).get())fail('COMMERCIAL_HISTORICAL_FINANCIAL_DATA');
  // Read-only account identity check before installing tables or authorizing financial work.
  const account=await stripe.accounts.retrieve();
+ if(live&&env.NODE_ENV==='production'){
+  const connectKey=env.CONNECT_ONBOARDING_SECRET_KEY;
+  if(!/^rk_live_[A-Za-z0-9_-]{12,}$/.test(connectKey||'')||connectKey===env.STRIPE_SECRET_KEY||
+     env.CONNECT_PLATFORM_ACCOUNT_ID!==expected)fail('COMMERCIAL_SEPARATE_ONBOARDING_KEY_REQUIRED');
+  const connectAccount=await createCommercialStripeClient(connectKey).accounts.retrieve();
+  if(connectAccount?.id!==expected)fail('COMMERCIAL_LIVE_CONNECT_PLATFORM_MISMATCH');
+ }
  const liveDeposit=live&&env.COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED==='true';
  if((!live||liveDeposit)&&(await stripe.balance.retrieve()).livemode!==live)
   fail(live?'COMMERCIAL_LIVE_DEPOSIT_MODE_MISMATCH':'COMMERCIAL_SANDBOX_MODE_MISMATCH');
