@@ -2887,8 +2887,17 @@ function availabilityClass(day){
   return window.rentinorbitAvailabilityClass?.(day)||'free';
 }
 
+let availabilityRequestSequence=0;
+function listingBookingActionAllowed(listingId,disclosure){
+  return disclosure?.listingId===String(listingId)&&disclosure.bookingActionAvailable===true
+    &&!document.body.classList.contains('catalog-only')&&!document.body.classList.contains('listing-intake-only');
+}
 async function openAvailabilityCalendar(listingId){
-  if(document.body.classList.contains('catalog-only'))return;
+  const request=++availabilityRequestSequence;
+  if(document.body.classList.contains('catalog-only')||document.body.classList.contains('listing-intake-only'))return;
+  const disclosure=await apiJson('/api/listings/'+encodeURIComponent(listingId)+'/trader-disclosure').catch(()=>null);
+  if(request!==availabilityRequestSequence)return;
+  if(!listingBookingActionAllowed(listingId,disclosure))return openListingDetail(listingId);
   return window.rentinorbitOpenAvailabilityV145?.(listingId);
 }
 
@@ -3601,14 +3610,22 @@ async function rioRefreshCheckoutTraderDisclosure(){
   notice.textContent='Nepavyko patikrinti nuomotojo statuso. Rezervacijos pateikti negalima.';
  }
 }
+let listingDetailRequestSequence=0;
 async function openListingDetail(listingId){
   const listing=loadUniversalListings().find(l=>String(l.id)===String(listingId)); if(!listing) return;
+  const request=++listingDetailRequestSequence;
+  ++availabilityRequestSequence;
+  for(const id of ['detailRentBtn','detailAvailabilityBtn']){
+    const button=document.getElementById(id);
+    if(button)button.disabled=true;
+  }
   let reviewData={reviews:[],summary:{reviewCount:0,averageRating:null}};
   let supplierTrust={verifiedSupplier:false};
   let authoritativeTrader={status:'undeclared',verified:false,publicIdentity:null};
   try{authoritativeTrader=await apiJson('/api/listings/'+encodeURIComponent(listingId)+'/trader-disclosure')}catch{}
   try{reviewData=await apiJson(`/api/rentals/reviews?listingId=${encodeURIComponent(listingId)}`)}catch{}
   try{supplierTrust=await apiJson(`/api/listings/${encodeURIComponent(listingId)}/reputation`)}catch{}
+  if(request!==listingDetailRequestSequence)return;
   const ctx=getCurrentSearchContext(),preview=calculateListingPreview(listing,ctx);
   const rating=reviewData.summary?.averageRating,reviewCount=reviewData.summary?.reviewCount||0;
   const location=[listing.city,listing.country].filter(Boolean).join(', ');
@@ -3623,7 +3640,7 @@ async function openListingDetail(listingId){
   const supplierName=listing.ownerName||listing.company||'RentInOrbit supplier';
   const supplierVerified=authoritativeTrader?.verified===true;
   const responseLabel=listing.bookingMode==='instant'?uiText('Instant Book'):`${uiText('Usually responds within')} ${Number(listing.supplierResponseHours||4)} ${uiText('active hours')}`;
-  const catalogueBrowseOnly=document.body.classList.contains('listing-intake-only')||document.body.classList.contains('catalog-only');
+  const catalogueBrowseOnly=!listingBookingActionAllowed(listingId,authoritativeTrader);
   const catalogueBookingNote={
     lt:'Dabar galite peržiūrėti skelbimą. Rezervacijos dar neįjungtos.',
     en:'You can view this listing. Bookings are not available yet.',
@@ -3661,7 +3678,13 @@ async function openListingDetail(listingId){
   document.getElementById('detailAvailabilityBtn')?.addEventListener('click',proceed);document.getElementById('detailRentBtn')?.addEventListener('click',proceed);
   const modal=document.getElementById('listingDetailModal');modal.classList.add('open');modal.setAttribute('aria-hidden','false');setTimeout(()=>(document.getElementById('detailRentBtn')||document.getElementById('closeListingDetailModal'))?.focus(),0);
 }
-document.getElementById('closeListingDetailModal')?.addEventListener('click',()=>{const modal=document.getElementById('listingDetailModal');modal.classList.remove('open');modal.setAttribute('aria-hidden','true')});
+document.getElementById('closeListingDetailModal')?.addEventListener('click',()=>{
+  ++listingDetailRequestSequence;
+  ++availabilityRequestSequence;
+  const modal=document.getElementById('listingDetailModal');
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden','true');
+});
 
 const v27RenderListings=renderUniversalListings;
 renderUniversalListings=function(items=loadUniversalListings()){

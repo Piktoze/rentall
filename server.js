@@ -29,6 +29,7 @@ import {connectV1PilotSupplierId,connectV1ReviewConfig,resolveConnectV1ReviewSup
 import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js';
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
 import {assertLiveCommercialTrader,LIVE_TRADER_REQUIRED} from './modules/commercial-live-trader-gate.js';
+import {listingBookingActionAvailable} from './modules/public-commercial-booking.js';
 import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
 import {createCommercialStripeClient} from './modules/commercial-sct-client.js';
 import {createIsolatedStripeTestClient} from './modules/isolated-stripe-test-client.js';
@@ -1492,6 +1493,11 @@ function pageShell({req,title,description,body,canonicalPath}){
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeEmailHtml(title)}</title><meta name="description" content="${escapeEmailHtml(description)}"><link rel="canonical" href="${escapeEmailHtml(canonical)}"><meta property="og:title" content="${escapeEmailHtml(title)}"><meta property="og:description" content="${escapeEmailHtml(description)}"><meta property="og:url" content="${escapeEmailHtml(canonical)}"><meta property="og:type" content="website"><link rel="stylesheet" href="/styles.css?v=225"><link rel="stylesheet" href="/light-premium-v161.css?v=226"><link rel="stylesheet" href="/brand-v193.css?v=225"></head><body class="theme-aurora legal-shell"><header class="topbar legal-topbar"><div class="container nav"><a class="brand legal-brand brand-logo" href="/" aria-label="RentInOrbit"><img src="/assets/brand/rentinorbit-logo-horizontal-dark-web.png?v=203" alt="RentInOrbit" width="248" height="66"></a><nav class="navlinks"><a href="/">${c.marketplace}</a><a href="/help?lang=${lang}">${c.help}</a><div class="legal-lang-switch" aria-label="Language">${langLinks}</div></nav></div></header><main class="section legal-main"><div class="container">${body}</div></main><footer><div class="container footer-grid"><div><b>RentInOrbit</b><p>${c.tagline}</p></div><div><a href="/help?lang=${lang}">${c.help}</a><a href="/fees?lang=${lang}">${c.fees}</a><a href="/terms?lang=${lang}">${c.terms}</a><a href="/contract-withdrawal?lang=${lang}">${withdrawalCopy[lang][0]}</a></div><div><a href="/privacy?lang=${lang}">${c.privacy}</a><a href="/cookies?lang=${lang}">${c.cookies}</a><small>RentInOrbit · ${c.marketplace}</small></div></div></footer></body></html>`;
 }
 
+function publicBookingActionAvailable(listing){
+  return listingBookingActionAvailable({db,listing,catalogOnly,listingIntakeOnly,onboardingOnly:onboardingOnlyEnabled,
+    providerMode:stripeMode,commercialRuntime,readListingRisk:approvedListingRiskEvidence});
+}
+
 app.get('/listing/:listingId/:slug?',(req,res)=>{
   const stored=getPublicRentalListing(req.params.listingId);
   if(!stored)return res.status(404).send('Listing not found');
@@ -1511,7 +1517,7 @@ app.get('/listing/:listingId/:slug?',(req,res)=>{
   }
   if(indexingCanonical)markPublicCatalogHtml(req,res,canonicalPath);
 
-  const body=`<article class="seo-listing-page"><div class="eyebrow">${seoCopy.eyebrow}</div><h1>${escapeEmailHtml(listing.title)}</h1>${share}<p class="hero-copy">${escapeEmailHtml(listing.description||seoCopy.fallbackDescription)}</p>${image?`<img src="${escapeEmailHtml(image)}" alt="${escapeEmailHtml(listing.title)}" style="width:min(720px,100%);max-height:480px;object-fit:cover;border-radius:22px;border:1px solid #dde4de">`:''}<div class="v92-facts" style="margin:24px 0"><div><span>${seoCopy.location}</span><b>${escapeEmailHtml(location||seoCopy.seeListing)}</b></div><div><span>${seoCopy.dailyPrice}</span><b>€${Number(listing.priceDay||0).toFixed(2)}</b></div><div><span>${seoCopy.available}</span><b>${Number(listing.quantity||1)}</b></div><div><span>${seoCopy.fulfilment}</span><b>${listing.deliveryEnabled?seoCopy.delivery:seoCopy.pickup}</b></div></div><p><a class="primary" href="/?listing=${encodeURIComponent(listing.id)}">${(catalogOnly||listingIntakeOnly)?seoCopy.seeListing:seoCopy.cta}</a></p>${catalogOnly?`<p lang="lt">${catalogNotice}</p>`:''}</article>`;
+  const body=`<article class="seo-listing-page"><div class="eyebrow">${seoCopy.eyebrow}</div><h1>${escapeEmailHtml(listing.title)}</h1>${share}<p class="hero-copy">${escapeEmailHtml(listing.description||seoCopy.fallbackDescription)}</p>${image?`<img src="${escapeEmailHtml(image)}" alt="${escapeEmailHtml(listing.title)}" style="width:min(720px,100%);max-height:480px;object-fit:cover;border-radius:22px;border:1px solid #dde4de">`:''}<div class="v92-facts" style="margin:24px 0"><div><span>${seoCopy.location}</span><b>${escapeEmailHtml(location||seoCopy.seeListing)}</b></div><div><span>${seoCopy.dailyPrice}</span><b>€${Number(listing.priceDay||0).toFixed(2)}</b></div><div><span>${seoCopy.available}</span><b>${Number(listing.quantity||1)}</b></div><div><span>${seoCopy.fulfilment}</span><b>${listing.deliveryEnabled?seoCopy.delivery:seoCopy.pickup}</b></div></div><p><a class="primary" href="/?listing=${encodeURIComponent(listing.id)}">${publicBookingActionAvailable(stored)?seoCopy.cta:seoCopy.seeListing}</a></p>${catalogOnly?`<p lang="lt">${catalogNotice}</p>`:''}</article>`;
   let html=pageShell({req,title,description,body,canonicalPath});
   const socialImage=image||absoluteAsset(origin,'/assets/brand/rentinorbit-logo-horizontal-dark-web.png');
   const socialAlt=image?listing.title:'RentInOrbit';
@@ -2738,7 +2744,7 @@ app.get('/api/listings/:listingId/trader-disclosure',
  const trader=getSupplierTraderDisclosure(listing.ownerEmail);
  res.set('Cache-Control','no-store');
  res.json({listingId:String(listing.id),status:trader.status,verified:trader.verified,
-  publicIdentity:publicTraderIdentity(listing.ownerEmail)});
+  publicIdentity:publicTraderIdentity(listing.ownerEmail),bookingActionAvailable:publicBookingActionAvailable(listing)});
 });
 
 app.get('/api/supplier/trader-status',requireRole('supplier','admin'),(req,res)=>{
