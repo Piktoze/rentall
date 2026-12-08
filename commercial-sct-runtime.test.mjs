@@ -467,3 +467,46 @@ test('expired, canceled and unknown deposit authorizations cannot create a captu
  assert.equal(captures,0);
  assert.equal(d.db.prepare('SELECT COUNT(*) AS count FROM commercial_sct_deposit_claims WHERE booking_id=?').get(id).count,0);
 });
+
+test('provider dispute evidence keeps the original financial hold across duplicate and terminal events',async()=>{
+ const f=await fixture(),id=await booking(f);
+ await f.service.createPayment(id);f.paid(id);await f.service.settle(id);
+ f.service.setHold(id,'Existing reconciliation required');
+ const dispute={id:'dp_distinctSynthetic',payment_intent:f.pis[0].id,charge:f.charges[0].id,currency:'eur',amount:10000,status:'under_review',livemode:true};
+ f.stripe.disputes.retrieve=async()=>dispute;
+ const opened={id:'evt_openDistinct',type:'charge.dispute.created',livemode:true,data:{object:dispute}};
+ await f.service.handleVerifiedEvent(opened);
+ dispute.status='won';
+ const closed={...opened,id:'evt_closeDistinct',type:'charge.dispute.closed'};
+ await f.service.handleVerifiedEvent(closed);
+ await f.service.handleVerifiedEvent(closed);
+ assert.equal(d.db.prepare('SELECT hold_reason FROM commercial_sct_enrollments WHERE booking_id=?').get(id).hold_reason,'Existing reconciliation required');
+ assert.deepEqual(d.db.prepare('SELECT provider_status AS status FROM commercial_sct_dispute_evidence WHERE booking_id=? ORDER BY rowid').all(id),[{status:'under_review'},{status:'won'}]);
+ assert.equal(f.calls.transfer,0);
+});
+
+test('explicitly approved LIVE-shaped partial cancellation reconciles refund and allocates remaining commission once offline',async()=>{
+ const f=await fixture('platform',{COMMERCIAL_SCT_LIVE_PARTIAL_CANCELLATION_APPROVED:'true',COMMISSION_ACCOUNTING_REVIEWED:'true'});
+ const id=await booking(f);
+ d.db.prepare("INSERT OR IGNORE INTO commission_series VALUES(?,0,'synthetic_test_only')").run(new Date().getUTCFullYear());
+ await f.service.createPayment(id);f.paid(id);await f.service.settle(id);
+ await f.service.refund(id,5000);
+ assert.equal(d.db.prepare('SELECT payment_status FROM rental_bookings WHERE booking_id=?').get(id).payment_status,'partially_refunded');
+ await f.service.sweep();
+ await f.service.sweep();
+ assert.equal(f.calls.refund,1);
+ assert.equal(f.calls.transfer,1);
+ assert.equal(f.transfers[0].amount,4250);
+ assert.deepEqual(d.db.prepare("SELECT amount_cents FROM commission_documents WHERE booking_id=? AND kind='invoice'").all(id),[{amount_cents:750}]);
+});
+
+test('LIVE-shaped partial cancellation requires approval and an accounting series before a provider refund',async()=>{
+ for(const approved of [false,true]){
+  const f=await fixture('platform',approved?{COMMERCIAL_SCT_LIVE_PARTIAL_CANCELLATION_APPROVED:'true',COMMISSION_ACCOUNTING_REVIEWED:'true'}:{});
+  const id=await booking(f);
+  await f.service.createPayment(id);f.paid(id);await f.service.settle(id);
+  d.db.prepare('DELETE FROM commission_series WHERE year=?').run(new Date().getUTCFullYear());
+  await assert.rejects(f.service.refund(id,5000),{code:approved?'SCT_CANCELLATION_ACCOUNTING_NOT_READY':'SCT_FULL_REFUND_ONLY'});
+  assert.equal(f.calls.refund,0);
+ }
+});

@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 export const commissionSeriesYear=date=>Number(new Intl.DateTimeFormat('en',{timeZone:'Europe/Vilnius',year:'numeric'}).format(date));
 // New commercial enrollments only. No legacy invoices/orders are adopted.
-export function createCommissionCompletion({db,env={},depositSettlementEnabled=false,damageCompletion=()=>null,now=()=>new Date()}){
+export function createCommissionCompletion({db,env={},depositSettlementEnabled=false,damageCompletion=()=>null,cancellationDecision=()=>null,now=()=>new Date()}){
  if(env.NODE_ENV==='test'&&db.name!==':memory:'&&!path.resolve(db.name).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('COMMISSION_TEST_STORE_REQUIRED');
  db.exec(`CREATE TABLE IF NOT EXISTS commission_return_acceptance(booking_id TEXT NOT NULL,party TEXT NOT NULL CHECK(party IN ('customer','supplier')),user_id TEXT NOT NULL,accepted_at TEXT NOT NULL,PRIMARY KEY(booking_id,party));
  CREATE TABLE IF NOT EXISTS commission_documents(document_id INTEGER PRIMARY KEY,booking_id TEXT NOT NULL,kind TEXT NOT NULL,source_id INTEGER,amount_cents INTEGER NOT NULL,number TEXT UNIQUE,issued_at TEXT NOT NULL,snapshot TEXT NOT NULL);
@@ -38,7 +38,9 @@ export function createCommissionCompletion({db,env={},depositSettlementEnabled=f
    const profile=db.prepare("SELECT 1 FROM sqlite_master WHERE name='supplier_business_profiles'").get()?db.prepare('SELECT * FROM supplier_business_profiles WHERE supplier_email=? COLLATE NOCASE').get(owner):null;
    if(!profile||profile.reviewed!==1||!['company','individual'].includes(profile.legal_kind))fail('PRIVATE_SUPPLIER_COMPANY_RENTER_BLOCKED');
   }
-  if(cancellation&&(process.env.NODE_ENV!=='test'||env.NODE_ENV!=='test'||env.COMMERCIAL_CANCELLATION_REHEARSAL!=='true'))fail('COMMISSION_CANCELLATION_NOT_APPROVED');
+  const cancellationAllowed=process.env.NODE_ENV==='test'&&env.NODE_ENV==='test'&&env.COMMERCIAL_CANCELLATION_REHEARSAL==='true'||
+   env.STRIPE_MODE==='live'&&env.COMMERCIAL_SCT_LIVE_PARTIAL_CANCELLATION_APPROVED==='true'&&env.COMMISSION_ACCOUNTING_REVIEWED==='true';
+  if(cancellation&&!cancellationAllowed)fail('COMMISSION_CANCELLATION_NOT_APPROVED');
   if(cancellation&&(b.status!=='cancelled'||b.hold_reason||Number(b.security_deposit_amount||0)!==0))fail('COMMISSION_COMPLETION_NOT_READY');
   const releasedDeposit=depositSettlementEnabled&&b.stripe_mode===(env.STRIPE_MODE==='live'?'live':'test')&&
    b.security_deposit_status==='released'&&b.security_deposit_provider_status==='canceled'&&Boolean(b.security_deposit_payment_intent_id);
@@ -48,7 +50,7 @@ export function createCommissionCompletion({db,env={},depositSettlementEnabled=f
   for(const table of damaged?['stripe_rental_disputes']:['rental_disputes','stripe_rental_disputes'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=?`).get(id))fail('COMMISSION_UNRESOLVED_DISPUTE');
   if(env.COMMISSION_ISSUANCE_ENABLED!=='true')fail('COMMISSION_ISSUANCE_NOT_APPROVED');
   if(env.NODE_ENV!=='test'&&env.COMMISSION_ACCOUNTING_REVIEWED!=='true')fail('COMMISSION_ACCOUNTING_REVIEW_REQUIRED');
-  const decision=cancellation?db.prepare('SELECT refund_cents,requested_ms FROM commercial_cancellation_rehearsals WHERE booking_id=?').get(id):null;
+  const decision=cancellation?cancellationDecision(id):null;
   if(cancellation&&!decision)fail('COMMISSION_CANCELLATION_DECISION_REQUIRED');
   const split=decision?previewCancellationSplit(b.amount_cents,decision.refund_cents,b.commission_bps):null;
   const feeCents=split?.platformCommissionCents??b.fee_cents;

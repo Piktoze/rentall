@@ -1,7 +1,7 @@
 import {zonedLocalToUtc} from './supplier-response-clock-v187.js';
 import {createDamageSettlement} from './commercial-sct-damage-settlement.js';
 import {previewCancellationSplit} from './commercial-cancellation-preview.js';
-import {createCommissionCompletion} from './commission-completion.js';
+import {commissionSeriesYear,createCommissionCompletion} from './commission-completion.js';
 // Prepared commercial SCT execution. Disabled until a separately approved cutover.
 // Based on the verified TEST state machine; independent LIVE tables, bindings and proof policy.
 import {createCommercialWebhookHandler} from './commercial-sct-webhooks.js';
@@ -91,7 +91,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const mode=live?'live':'test';
  const currentV2Api='v2_recipient_sct_'+mode;
  installCommercialBindings(db,mode);
- const commission=createCommissionCompletion({db,env,depositSettlementEnabled:depositEnabled,damageCompletion,now:()=>new Date(now())});
+ const commission=createCommissionCompletion({db,env,depositSettlementEnabled:depositEnabled,damageCompletion,cancellationDecision:id=>cancellation(id),now:()=>new Date(now())});
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_recipients(
   email TEXT PRIMARY KEY COLLATE NOCASE,account_id TEXT NOT NULL UNIQUE,entity_type TEXT NOT NULL,
   connect_api TEXT NOT NULL DEFAULT '${currentV2Api}');
@@ -107,9 +107,12 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  if(!db.prepare('PRAGMA table_info(commercial_sct_recipients)').all().some(column=>column.name==='connect_api'))
   db.exec(`ALTER TABLE commercial_sct_recipients ADD COLUMN connect_api TEXT NOT NULL DEFAULT '${currentV2Api}'`);
  const rehearsal=process.env.NODE_ENV==='test'&&env.NODE_ENV==='test'&&env.COMMERCIAL_CANCELLATION_REHEARSAL==='true';
- if(rehearsal)db.exec(`CREATE TABLE IF NOT EXISTS commercial_cancellation_rehearsals(
+ const cancellationTable=rehearsal?'commercial_cancellation_rehearsals':'commercial_sct_cancellations';
+ const partialCancellationApproved=rehearsal||live&&env.COMMERCIAL_SCT_LIVE_PARTIAL_CANCELLATION_APPROVED==='true'&&
+  env.COMMISSION_ACCOUNTING_REVIEWED==='true'&&env.COMMISSION_ISSUANCE_ENABLED==='true';
+ db.exec(`CREATE TABLE IF NOT EXISTS ${cancellationTable}(
   booking_id TEXT PRIMARY KEY, refund_cents INTEGER NOT NULL, requested_ms INTEGER NOT NULL)`);
- const cancellation=id=>rehearsal?db.prepare('SELECT * FROM commercial_cancellation_rehearsals WHERE booking_id=?').get(id):null;
+ const cancellation=id=>db.prepare(`SELECT * FROM ${cancellationTable} WHERE booking_id=?`).get(id);
  const owned=id=>!!db.prepare('SELECT 1 FROM commercial_sct_enrollments WHERE booking_id=?').get(id);
  const row=id=>db.prepare('SELECT * FROM rental_bookings WHERE booking_id=?').get(id);
  const enrollment=id=>db.prepare('SELECT * FROM commercial_sct_enrollments WHERE booking_id=?').get(id);
@@ -430,7 +433,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(kind==='payment'&&(b.status!=='confirmed'||!['unpaid','requires_payment_method'].includes(b.payment_status)))fail('SCT_PAYMENT_NOT_READY');
   if(kind==='payment'&&db.prepare("SELECT 1 FROM commercial_sct_commands WHERE booking_id=? AND kind!='payment'").get(id))fail('SCT_CONFLICTING_FINANCIAL_COMMAND');
   const cancelled=kind==='transfer'&&cancellation(id)&&b.status==='cancelled';
-  if(cancelled&&(!['paid','refunded'].includes(b.payment_status)||Number(b.security_deposit_amount||0)!==0))fail('SCT_CANCELLATION_NOT_READY');
+  if(cancelled&&(!partialCancellationApproved||!['paid','refunded','partially_refunded'].includes(b.payment_status)||Number(b.security_deposit_amount||0)!==0))fail('SCT_CANCELLATION_NOT_READY');
   if(kind==='transfer'&&!cancelled&&!damaged&&!commission.readiness(id).bothAccepted)fail('COMMISSION_BOTH_RETURN_ACCEPTANCES_REQUIRED');
   if(kind==='transfer'&&!cancelled&&(b.status!=='returned'||!Number.isFinite(Date.parse(b.returned_at))||Date.parse(b.returned_at)>now()||
    b.payment_status!=='paid'||b.stripe_refund_id||(!damaged&&(b.return_condition!=='good'||
@@ -590,8 +593,8 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     .run(object.id,object.amount/100,id);
    if(kind==='refund'&&cancellation(id)){
     const split=previewCancellationSplit(binding(id).amountCents,object.amount,binding(id).commissionBps);
-    db.prepare("UPDATE rental_bookings SET platform_fee_amount=?,supplier_amount=?,payout_status=? WHERE booking_id=?")
-     .run(split.platformCommissionCents/100,split.supplierCents/100,split.retainedCents?'not_ready':'cancelled',id);
+    db.prepare("UPDATE rental_bookings SET platform_fee_amount=?,supplier_amount=?,payout_status=?,payment_status=? WHERE booking_id=?")
+     .run(split.platformCommissionCents/100,split.supplierCents/100,split.retainedCents?'not_ready':'cancelled',!rehearsal&&split.retainedCents?'partially_refunded':'refunded',id);
    }
    if(kind==='transfer'&&live&&env.COMMISSION_DOCUMENT_DELIVERY_ENABLED==='true')onCommissionReady({bookingId:id});
    if(kind==='refund')onRefundSettled({bookingId:id,paymentIntentId:wanted.metadata.paymentIntentId,amountCents:object.amount});
@@ -600,16 +603,31 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  async function refund(id,amountCents){
   validateLocal(id,'refund');const b=binding(id);
-  if(rehearsal&&Number(row(id).security_deposit_amount||0)!==0)fail('SCT_CANCELLATION_NOT_READY');
-  if(row(id).payment_status!=='paid'||(!rehearsal&&amountCents!==b.amountCents))fail('SCT_FULL_REFUND_ONLY');
-  const split=rehearsal?previewCancellationSplit(b.amountCents,amountCents,b.commissionBps):null;
+  const partial=amountCents!==b.amountCents;
+  if((rehearsal||partial)&&Number(row(id).security_deposit_amount||0)!==0)fail('SCT_CANCELLATION_NOT_READY');
+  if(row(id).payment_status!=='paid'||(partial&&!partialCancellationApproved))fail('SCT_FULL_REFUND_ONLY');
+  const checkPartialAccounting=()=>{
+   if(!partial||rehearsal)return;
+   if(!Number.isSafeInteger(amountCents)||amountCents<0||amountCents>b.amountCents||
+      !db.prepare('SELECT 1 FROM commission_series WHERE year=?').get(commissionSeriesYear(new Date(now())))||
+      db.prepare('SELECT 1 FROM commission_documents WHERE booking_id=? LIMIT 1').get(id))fail('SCT_CANCELLATION_ACCOUNTING_NOT_READY');
+   if(env.NODE_ENV!=='test'){
+    const owner=db.prepare('SELECT l.owner_email FROM rental_bookings b JOIN rental_listings l USING(listing_id) WHERE b.booking_id=?').get(id);
+    const billing=db.prepare("SELECT 1 FROM sqlite_master WHERE name='supplier_business_profiles'").get()&&
+     db.prepare('SELECT legal_name,business_address,reviewed FROM supplier_business_profiles WHERE supplier_email=? COLLATE NOCASE').get(owner?.owner_email);
+    if(!billing?.legal_name||!billing?.business_address||billing.reviewed!==1)fail('SCT_CANCELLATION_ACCOUNTING_NOT_READY');
+   }
+  };
+  checkPartialAccounting();
+  const split=rehearsal||partial?previewCancellationSplit(b.amountCents,amountCents,b.commissionBps):null;
   const p=await proof(id),payload={charge:p.chargeId,amount:amountCents,reason:'requested_by_customer',
    metadata:{platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,costPolicy:'sct-a-15-85-v1',bookingId:id,paymentIntentId:b.paymentIntentId,purpose:amountCents===b.amountCents?'sct_rental_full_refund':'sct_rental_partial_refund'}};
   const key=db.transaction(()=>{
    if(!split)return claim(id,'refund',payload);
    validateLocal(id,'refund');
    if(cancellation(id))fail('SCT_COMMAND_RECONCILIATION_REQUIRED');
-   db.prepare('INSERT INTO commercial_cancellation_rehearsals VALUES(?,?,?)').run(id,amountCents,now());
+   checkPartialAccounting();
+   db.prepare(`INSERT INTO ${cancellationTable} VALUES(?,?,?)`).run(id,amountCents,now());
    if(amountCents)return claim(id,'refund',payload);
    db.prepare("UPDATE rental_bookings SET status='cancelled',refund_amount=0,payout_status='not_ready' WHERE booking_id=?").run(id);
    return null;
@@ -685,6 +703,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(c.payload_digest!==digest(c.payload_json))fail('COMMERCIAL_COMMAND_PAYLOAD_CHANGED');
   const elapsed=now()-c.created_ms;
   if(!Number.isSafeInteger(elapsed)||elapsed<0||elapsed>=23*3600000)fail('COMMERCIAL_RETRY_WINDOW_EXPIRED');
+  if(kind==='refund'&&cancellation(id)&&!partialCancellationApproved)fail('SCT_CANCELLATION_NOT_APPROVED');
   validateLocal(id,kind);
   const payload=JSON.parse(c.payload_json),collection=kind==='payment'?'paymentIntents':kind==='refund'?'refunds':'transfers';
   const found=(await completeList(args=>stripe[collection].list(args))).filter(x=>x.metadata?.bookingId===id&&x.metadata?.purpose===payload.metadata.purpose);
@@ -725,8 +744,24 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   assertPaidBookingTrader(b);
   return saved;
  }
- function setHold(id,reason){binding(id);if(typeof reason!=='string'||reason.trim().length<3)fail('SCT_HOLD_REASON_REQUIRED');
-  db.prepare('UPDATE commercial_sct_enrollments SET hold_reason=? WHERE booking_id=?').run(reason.slice(0,500),id);return {held:true};}
+ db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_hold_evidence(
+  booking_id TEXT NOT NULL, reason TEXT NOT NULL, recorded_ms INTEGER NOT NULL,
+  PRIMARY KEY(booking_id,reason));
+ CREATE TABLE IF NOT EXISTS commercial_sct_dispute_evidence(
+  event_id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, dispute_id TEXT NOT NULL, provider_status TEXT NOT NULL,
+  recorded_ms INTEGER NOT NULL)`);
+ function setHold(id,reason,{eventId,disputeId,providerStatus}={}){
+  binding(id);if(typeof reason!=='string'||reason.trim().length<3)fail('SCT_HOLD_REASON_REQUIRED');
+  const message=reason.trim().slice(0,500);
+  return db.transaction(()=>{
+   db.prepare('INSERT OR IGNORE INTO commercial_sct_hold_evidence VALUES(?,?,?)').run(id,message,now());
+   if(eventId&&disputeId&&typeof providerStatus==='string'){
+    db.prepare('INSERT OR IGNORE INTO commercial_sct_dispute_evidence VALUES(?,?,?,?,?)').run(eventId,id,disputeId,providerStatus,now());
+   }
+   db.prepare('UPDATE commercial_sct_enrollments SET hold_reason=COALESCE(hold_reason,?) WHERE booking_id=?').run(message,id);
+   return {held:true};
+  }).immediate();
+ }
  db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_worker_checks(booking_id TEXT NOT NULL,kind TEXT NOT NULL,checked_ms INTEGER NOT NULL,PRIMARY KEY(booking_id,kind))');
  const workerResult=r=>Object.fromEntries(['status','providerId','amountCents','bankPayoutVerified'].filter(k=>r[k]!==undefined).map(k=>[k,r[k]]));
  let sweeping=false;
@@ -799,9 +834,12 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'damage_transfer',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(id,now());}
    }
    for(const b of db.prepare(`SELECT b.booking_id FROM rental_bookings b JOIN commercial_sct_enrollments e USING(booking_id) LEFT JOIN commercial_sct_worker_checks w ON w.booking_id=b.booking_id AND w.kind='eligible_transfer'
-    WHERE b.status='returned' AND b.payment_status='paid' AND NOT EXISTS
-     (SELECT 1 FROM commercial_sct_commands c WHERE c.booking_id=b.booking_id AND c.kind!='payment')
-    ORDER BY COALESCE(w.checked_ms,0),b.returned_at,b.booking_id LIMIT 10`).all()){
+    WHERE ((b.status='returned' AND b.payment_status='paid') OR
+      (? AND b.status='cancelled' AND EXISTS (SELECT 1 FROM ${cancellationTable} c
+       JOIN commercial_sct_bindings p USING(booking_id) WHERE c.booking_id=b.booking_id AND c.refund_cents<p.amount_cents)))
+     AND NOT EXISTS (SELECT 1 FROM commercial_sct_commands c WHERE c.booking_id=b.booking_id
+      AND c.kind!='payment' AND NOT (b.status='cancelled' AND c.kind='refund' AND c.status='done'))
+    ORDER BY COALESCE(w.checked_ms,0),b.returned_at,b.booking_id LIMIT 10`).all(partialCancellationApproved?1:0)){
     try{results.push({bookingId:b.booking_id,...workerResult(await transfer(b.booking_id))});}
     catch(e){results.push({bookingId:b.booking_id,blocked:e.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'eligible_transfer',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(b.booking_id,now());}

@@ -78,7 +78,8 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
        intent.metadata?.platformAccount!==platformAccount||!Number.isSafeInteger(dispute.amount)||
        dispute.amount<=0||dispute.amount>intent.amount_received)fail('COMMERCIAL_DISPUTE_READBACK_MISMATCH');
     runtime.damage?.adjustment(event.id,bookingId,'dispute',dispute.id,dispute.amount,dispute.status);
-    runtime.setHold(bookingId,'Stripe deposit dispute '+dispute.id+' requires ledger reconciliation');
+    runtime.setHold(bookingId,'Stripe deposit dispute '+dispute.id+' requires ledger reconciliation',
+     {eventId:event.id,disputeId:dispute.id,providerStatus:dispute.status});
     return {handled:true};
    }
   }
@@ -111,7 +112,8 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
      oid(charge.payment_intent)!==intentId||charge.id!==oid(dispute.charge)||
      binding.platform_account!==platformAccount)fail('COMMERCIAL_DISPUTE_READBACK_MISMATCH');
     // Even closed/won disputes retain the hold until an independently reviewed ledger reconciliation.
-    runtime.setHold(bookingId,'Stripe dispute '+dispute.id+' requires ledger reconciliation');
+    runtime.setHold(bookingId,'Stripe dispute '+dispute.id+' requires ledger reconciliation',
+     {eventId:event.id,disputeId:dispute.id,providerStatus:dispute.status});
    }else if(event.type==='payment_intent.payment_failed'){
     // Neither a failed webhook nor a failed attempt proves the absence of a later payment.
     // Keep the unpaid intent reusable; no cancellation or refund is inferred here.
