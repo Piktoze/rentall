@@ -279,6 +279,18 @@ if (webhookPreflight&&!standaloneLiveV1WebhookRequested) {
   app.post('/api/stripe/webhook', express.raw({type:'application/json', limit:'256kb'}), webhookPreflight);
 }
 
+const productionRecoveryProbes=[];
+if(!frozenCatalog&&process.env.RENTINORBIT_PRODUCTION_RECOVERY_PROBE==='true'){
+ const router=express.Router();
+ router.use(express.json({limit:'2kb'}));
+ for(const role of ['customer','supplier']){
+  const probe=installIsolatedRecoveryProbe({app:router,env:process.env,productionRole:role,
+   deliver:deliverTransactionalEmail,limit:simpleRateLimit({windowMs:900000,max:10,keyPrefix:'production-recovery-'+role})});
+  productionRecoveryProbes.push(probe);
+ }
+ const paths=new Set(productionRecoveryProbes.flatMap(({prefix})=>[prefix,prefix+'/client.js',prefix+'/consume',prefix+'/status']));
+ app.use((req,res,next)=>paths.has(req.path)?router(req,res,next):next());
+}
 app.use(listingIntakeAccess(process.env,{send:deliverTransactionalEmail,limit:simpleRateLimit({windowMs:600000,max:20,keyPrefix:'listing-invite'})}));
 
 const guardOnboardingPilot=onboardingPilotAccess();
@@ -5490,6 +5502,7 @@ const recoveryProbe=frozenCatalog?null:installIsolatedRecoveryProbe({app,env:pro
  limit:simpleRateLimit({windowMs:900000,max:10,keyPrefix:'isolated-recovery-consume'})});
 const server=app.listen(port,runtimeConfig.host, () => {
   if(recoveryProbe)void recoveryProbe.send();
+  for(const probe of productionRecoveryProbes)void probe.send();
   try{const review=stagingCapacityReview();if(review)console.log(JSON.stringify(review));}catch(e){console.warn(JSON.stringify({type:'staging_volume_capacity_review',readOnly:true,errorCode:e.code||'CAPACITY_UNAVAILABLE'}));}
   const database=checkDatabase();
   const config=productionConfigReport();
