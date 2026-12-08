@@ -7892,3 +7892,23 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     }finally{manage.disabled=false;}
   });
 }
+
+document.getElementById('stripeDisputeSettlementForm')?.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.currentTarget;
+  const message=document.getElementById('stripeDisputeSettlementStatus');
+  const button=form.querySelector('button');
+  const data=new FormData(form);
+  button.disabled=true;
+  message.textContent='Tikrinami Stripe duomenys…';
+  try{
+    const bookingId=encodeURIComponent(String(data.get('bookingId')).trim());
+    const result=await apiJson('/api/admin/sct-commercial/bookings/'+bookingId+'/settle-dispute',{
+     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:data.get('note')})
+    });
+    const outcome=result.outcome==='won'?'Ginčas laimėtas.':'Ginčas pralaimėtas.';
+    message.textContent=outcome+(result.credit_number?' Kreditinis dokumentas '+result.credit_number+'.':'');
+  }catch{
+    message.textContent='Ginčo užbaigti nepavyko. Patikrinkite rezervaciją, Stripe balanso įrašus ir išmokos koregavimą.';
+  }finally{button.disabled=false;}
+});

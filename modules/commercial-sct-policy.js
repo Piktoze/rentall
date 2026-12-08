@@ -135,8 +135,13 @@ export function verifyCommercialPaymentEvidence(binding,evidence,live=true){
     r.id===expected.id && r.amount===expected.amount && r.currency==='eur' &&
     r.livemode===live && r.status==='succeeded' && objectId(r.charge)===charge.id &&
     objectId(r.payment_intent)===intent.id) : refunds.data.length===0;
-  if(charge.refunded!==false||charge.disputed!==false||
-     charge.amount_refunded!==(expected?.amount??0)||!matches||disputes.data.length!==0)
+  const won=evidence.approvedWonDispute;
+  const disputeClear=won?disputes.data.length===1&&disputes.data.every(dispute=>
+    dispute.id===won&&dispute.status==='won'&&dispute.livemode===live&&
+    objectId(dispute.charge)===charge.id&&objectId(dispute.payment_intent)===intent.id):
+    charge.disputed===false&&disputes.data.length===0;
+  if(charge.refunded!==false||!disputeClear||
+     charge.amount_refunded!==(expected?.amount??0)||!matches)
     return {blocked:'refund_or_dispute_hold'};
   // Even a transfer to another account or an external manual transfer must
   // be reviewed before starting the rental or creating another transfer.
@@ -165,7 +170,7 @@ export function verifyCommercialPaymentEvidence(binding,evidence,live=true){
     feeCents:binding.feeCents,supplierCents:binding.amountCents-binding.feeCents};
 }
 
-export async function reconcileCommercialPayment({stripe,stripeMode,binding,expectedRefund,verifiedDamageTransfer,allowSandbox=false}={}){
+export async function reconcileCommercialPayment({stripe,stripeMode,binding,expectedRefund,verifiedDamageTransfer,approvedWonDispute,allowSandbox=false}={}){
   const live=stripeMode==='live';
   if((!live&&!(allowSandbox&&stripeMode==='test'))||!stripe?.paymentIntents?.retrieve||
      !stripe?.charges?.retrieve||!stripe?.refunds?.list||
@@ -188,7 +193,7 @@ export async function reconcileCommercialPayment({stripe,stripeMode,binding,expe
     ]);
     if(platformTransfers.blocked)return platformTransfers;
     return verifyCommercialPaymentEvidence(binding,{
-      intent,charge,refunds,disputes,transfers,platformTransfers,expectedRefund,verifiedDamageTransfer,
+      intent,charge,refunds,disputes,transfers,platformTransfers,expectedRefund,verifiedDamageTransfer,approvedWonDispute,
     },live);
   }catch{
     return {blocked:'provider_reconciliation_unavailable'};

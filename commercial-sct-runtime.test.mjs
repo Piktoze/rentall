@@ -578,3 +578,51 @@ test('accounting reconciliation credits only provider-proven post-invoice refund
  assert.equal(f.calls.refund,0);
  assert.equal(f.calls.transfer,1);
 });
+
+for(const outcome of ['won','lost']){
+ test('admin settles a '+outcome+' full dispute with verified balance and payout',async()=>{
+  const f=await fixture(),id=await booking(f);
+  await f.service.createPayment(id);f.paid(id);await f.service.settle(id);returned(id);
+  await f.service.transfer(id);
+  const charge=f.charges[0],intent=f.pis[0], transfer=f.transfers[0];
+  const dispute={id:'du_terminalFixture',payment_intent:intent.id,charge:charge.id,currency:'eur',
+   amount:10000,status:outcome,livemode:true,
+   balance_transactions:[{id:'txn_Withdrawal',currency:'eur',amount:-10000,fee:1500,net:-11500,status:'available'}]};
+  if(outcome==='won')dispute.balance_transactions.push({id:'txn_Restored',currency:'eur',amount:10000,fee:0,net:10000,status:'available'});
+  f.stripe.disputes.retrieve=async()=>dispute;
+  f.stripe.disputes.list=async()=>({data:[dispute],has_more:false});
+  await f.service.handleVerifiedEvent({id:'evt_adjustment'+outcome,type:'charge.dispute.closed',livemode:true,data:{object:dispute}});
+  transfer.amount_reversed=0;
+  const review={actorId:'synthetic-admin',note:'Verified provider ledger entries'};
+  if(outcome==='lost'){
+   await assert.rejects(f.service.settleDispute(id,review),{code:'SCT_DISPUTE_TRANSFER_PROOF_REQUIRED'});
+   assert.ok(d.db.prepare('SELECT hold_reason FROM commercial_sct_enrollments WHERE booking_id=?').get(id).hold_reason);
+   Object.assign(transfer,{reversed:true,amount_reversed:8500});
+  }
+  const settlement=await f.service.settleDispute(id,review);
+  assert.equal(settlement.outcome,outcome);
+  assert.equal(settlement.actor_id,review.actorId);
+  assert.deepEqual(await f.service.settleDispute(id,review),settlement);
+  assert.equal(d.db.prepare('SELECT hold_reason FROM commercial_sct_enrollments WHERE booking_id=?').get(id).hold_reason,null);
+  assert.equal(d.db.prepare("SELECT COALESCE(SUM(amount_cents),0) n FROM commission_documents WHERE booking_id=? AND kind='credit'").get(id).n,outcome==='lost'?1500:0);
+  assert.equal(f.calls.transfer,1);
+  assert.equal(f.calls.refund,0);
+ });
+}
+
+test('verified won dispute permits the first payout through the normal transfer path',async()=>{
+ const f=await fixture(),id=await booking(f);
+ await f.service.createPayment(id);f.paid(id);await f.service.settle(id);returned(id);
+ const charge=f.charges[0],intent=f.pis[0];
+ const dispute={id:'du_beforePayout',payment_intent:intent.id,charge:charge.id,currency:'eur',
+  amount:10000,status:'won',livemode:true,balance_transactions:[
+   {id:'txn_Withdraw',currency:'eur',amount:-10000,fee:0,net:-10000,status:'available'},
+   {id:'txn_Return',currency:'eur',amount:10000,fee:0,net:10000,status:'available'}]};
+ f.stripe.disputes.retrieve=async()=>dispute;
+ f.stripe.disputes.list=async()=>({data:[dispute],has_more:false});
+ charge.disputed=true;
+ await f.service.handleVerifiedEvent({id:'evt_beforePayout',type:'charge.dispute.closed',livemode:true,data:{object:dispute}});
+ await f.service.settleDispute(id,{actorId:'synthetic-admin',note:'Verified reinstated principal'});
+ await f.service.transfer(id);
+ assert.equal(f.calls.transfer,1);
+});

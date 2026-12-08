@@ -121,6 +121,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(b&&b.platformAccount!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID)fail('COMMERCIAL_PLATFORM_BINDING_CONFLICT');if(!owned(id)||!b)fail('SCT_NEW_BOOKING_REQUIRED');return b;};
  function held(id,{allowResolvedRentalDisputes=false}={}){
   if(enrollment(id)?.hold_reason) return true;
+  if(db.prepare("SELECT 1 FROM commercial_sct_dispute_settlements WHERE booking_id=? AND outcome='lost'").get(id))return true;
   const supplier=db.prepare(`SELECT s.status FROM rental_bookings b JOIN rental_listings l USING(listing_id)
    JOIN supplier_onboarding s ON s.email=l.owner_email COLLATE NOCASE WHERE b.booking_id=?`).get(id);
   if(supplier?.status==='suspended')return true;
@@ -544,7 +545,9 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   assertPaidBookingTrader(b);
   return saved;
  }
- async function proof(id,expectedRefund,verifiedDamageTransfer){const p=await reconcileCommercialPayment({stripe,stripeMode:mode,binding:binding(id),expectedRefund,verifiedDamageTransfer,allowSandbox:!live});
+ async function proof(id,expectedRefund,verifiedDamageTransfer){
+  const approvedWonDispute=db.prepare("SELECT dispute_id FROM commercial_sct_dispute_settlements WHERE booking_id=? AND outcome='won'").get(id)?.dispute_id;
+  const p=await reconcileCommercialPayment({stripe,stripeMode:mode,binding:binding(id),expectedRefund,verifiedDamageTransfer,approvedWonDispute,allowSandbox:!live});
   if(p.blocked)fail(p.blocked);return p;}
  async function settle(id){
   const b=row(id);binding(id);
@@ -622,6 +625,82 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    if(kind==='transfer'&&live&&env.COMMISSION_DOCUMENT_DELIVERY_ENABLED==='true')onCommissionReady({bookingId:id});
    if(kind==='refund')onRefundSettled({bookingId:id,paymentIntentId:wanted.metadata.paymentIntentId,amountCents:object.amount});
    return {status:kind==='transfer'?'transferred':'refunded',providerId:object.id,amountCents:object.amount,bankPayoutVerified:false};
+  }).immediate();
+ }
+ // The settlement records provider truth without making a Stripe write.
+ db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_dispute_settlements(
+  booking_id TEXT PRIMARY KEY, dispute_id TEXT NOT NULL, outcome TEXT NOT NULL,
+  actor_id TEXT NOT NULL, review_note TEXT NOT NULL, settled_ms INTEGER NOT NULL,
+  transfer_id TEXT, reversed_cents INTEGER NOT NULL, credit_number TEXT)`);
+ async function settleDispute(id,{actorId,note}={}){
+  if(typeof actorId!=='string'||!actorId||typeof note!=='string'||note.trim().length<8||note.length>500)
+   fail('SCT_DISPUTE_REVIEW_REQUIRED');
+  const bound=binding(id), booking=row(id), hold=enrollment(id)?.hold_reason;
+  const evidenceVersion=()=>db.prepare('SELECT COUNT(*) n FROM commercial_sct_dispute_evidence WHERE booking_id=?').get(id).n;
+  const initialEvidenceVersion=evidenceVersion();
+  const prior=db.prepare('SELECT * FROM commercial_sct_dispute_settlements WHERE booking_id=?').get(id);
+  if(prior)return prior;
+  if(!hold||Number(booking.security_deposit_amount||0)!==0||cancellation(id)||command(id,'refund'))
+   fail('SCT_DISPUTE_COMPLEX_REVIEW_REQUIRED');
+  const intent=await stripe.paymentIntents.retrieve(bound.paymentIntentId);
+  const chargeId=idOf(intent?.latest_charge);
+  if(!intent||intent.id!==bound.paymentIntentId||intent.status!=='succeeded'||intent.amount_received!==bound.amountCents||
+     verifyCommercialPaymentIntent(snapshot(id),intent,live).blocked||!/^ch_[A-Za-z0-9]+$/.test(chargeId||''))
+   fail('SCT_DISPUTE_PAYMENT_PROOF_REQUIRED');
+  const [charge,refunds,disputes]=await Promise.all([
+   stripe.charges.retrieve(chargeId),
+   completeList(args=>stripe.refunds.list({...args,charge:chargeId})),
+   completeList(args=>stripe.disputes.list({...args,charge:chargeId}))
+  ]);
+  if(!charge||charge.id!==chargeId||charge.livemode!==live||charge.currency!=='eur'||
+     idOf(charge.payment_intent)!==intent.id||charge.paid!==true||charge.captured!==true||
+     charge.amount_captured!==bound.amountCents||charge.amount_refunded!==0||refunds.length||disputes.length!==1)
+   fail('SCT_DISPUTE_COMPLEX_REVIEW_REQUIRED');
+  const dispute=await stripe.disputes.retrieve(disputes[0].id);
+  if(!/^du_[A-Za-z0-9_]+$/.test(dispute?.id??'')||dispute.id!==disputes[0].id||dispute.livemode!==live||
+     idOf(dispute.charge)!==chargeId||idOf(dispute.payment_intent)!==intent.id||dispute.currency!=='eur'||
+     dispute.amount!==bound.amountCents||!['won','lost'].includes(dispute.status)||
+     hold!=='Stripe dispute '+dispute.id+' requires ledger reconciliation')
+   fail('SCT_DISPUTE_TERMINAL_PROOF_REQUIRED');
+  const lost=dispute.status==='lost', entries=dispute.balance_transactions;
+  if(!Array.isArray(entries)||!entries.length||new Set(entries.map(entry=>entry?.id)).size!==entries.length||
+     entries.some(entry=>!/^txn_[A-Za-z0-9]+$/.test(entry?.id??'')||entry.currency!=='eur'||
+      entry.status!=='available'||![entry.amount,entry.fee,entry.net].every(Number.isSafeInteger)||entry.amount-entry.fee!==entry.net)||
+     entries.reduce((sum,entry)=>sum+Math.min(0,entry.amount),0)!==-dispute.amount||
+     entries.reduce((sum,entry)=>sum+Math.max(0,entry.amount),0)!==(lost?0:dispute.amount))
+   fail('SCT_DISPUTE_BALANCE_PROOF_REQUIRED');
+  const transfer=command(id,'transfer');
+  const matchingTransfers=(await completeList(args=>stripe.transfers.list(args)))
+   .filter(item=>idOf(item.source_transaction)===chargeId||item.transfer_group===id);
+  if(matchingTransfers.length!==(transfer?1:0)||matchingTransfers.some(item=>item.id!==transfer?.provider_id))
+   fail('SCT_DISPUTE_TRANSFER_PROOF_REQUIRED');
+  let reversed=0;
+  if(transfer){
+   if(transfer.status!=='done'||!/^tr_[A-Za-z0-9]+$/.test(transfer.provider_id||'')||
+      transfer.payload_digest!==digest(transfer.payload_json))fail('SCT_DISPUTE_TRANSFER_PROOF_REQUIRED');
+   const expected=JSON.parse(transfer.payload_json), actual=await stripe.transfers.retrieve(transfer.provider_id);
+   if(actual?.id!==transfer.provider_id||actual.livemode!==live||actual.currency!=='eur'||actual.amount!==expected.amount||
+      actual.transfer_group!==id||idOf(actual.destination)!==bound.destination||idOf(actual.source_transaction)!==chargeId||
+      actual.amount_reversed!==(lost?actual.amount:0)||actual.reversed!==lost)
+    fail('SCT_DISPUTE_TRANSFER_PROOF_REQUIRED');
+   reversed=actual.amount_reversed;
+  }
+  return db.transaction(()=>{
+   const existing=db.prepare('SELECT * FROM commercial_sct_dispute_settlements WHERE booking_id=?').get(id);
+   if(existing)return existing;
+   if(evidenceVersion()!==initialEvidenceVersion||enrollment(id)?.hold_reason!==hold||binding(id).paymentIntentId!==intent.id||command(id,'refund')||
+      JSON.stringify(command(id,'transfer'))!==JSON.stringify(transfer)||
+      db.prepare('SELECT 1 FROM commercial_sct_hold_evidence WHERE booking_id=? AND reason<>?').get(id,hold)||
+      db.prepare('SELECT 1 FROM commercial_sct_dispute_evidence WHERE booking_id=? AND dispute_id<>?').get(id,dispute.id))
+    fail('SCT_DISPUTE_REVIEW_CHANGED');
+   const invoice=db.prepare("SELECT document_id FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id);
+   if(transfer&&!invoice)fail('COMMISSION_INVOICE_REQUIRED');
+   const credit=lost&&invoice?commission.creditForRemainingGross(invoice.document_id,0,'dispute:'+dispute.id):null;
+   if(lost)db.prepare("UPDATE rental_bookings SET payout_status='cancelled',payout_amount=0,supplier_amount=0,platform_fee_amount=0 WHERE booking_id=?").run(id);
+   db.prepare('INSERT INTO commercial_sct_dispute_settlements VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(id,dispute.id,dispute.status,actorId,note.trim(),now(),transfer?.provider_id??null,reversed,credit?.number??null);
+   db.prepare('UPDATE commercial_sct_enrollments SET hold_reason=NULL WHERE booking_id=? AND hold_reason=?').run(id,hold);
+   return db.prepare('SELECT * FROM commercial_sct_dispute_settlements WHERE booking_id=?').get(id);
   }).immediate();
  }
  async function reconcileRefundCredit(id){
@@ -905,7 +984,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,depositEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,reconcileRefundCredit,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,owned,depositEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,reconcileRefundCredit,settleDispute,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }
