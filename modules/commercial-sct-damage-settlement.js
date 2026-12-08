@@ -13,7 +13,7 @@ export function createDamageSettlement({db,stripe,platformAccount,live=false,now
   db.prepare('INSERT OR IGNORE INTO commercial_sct_damage_adjustments VALUES(?,?,?,?,?,?,?)')
    .run(eventId,bookingId,kind,providerId,amount,status,now());
  }
- async function settle({bookingId,intentId,destination,amount,authorizedAmount,eligible}){
+ async function settle({bookingId,intentId,destination,amount,authorizedAmount,eligible,verifyOnly=false}){
   if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(authorizedAmount)||amount<1||amount>authorizedAmount)
    fail('SCT_DAMAGE_AMOUNT_INVALID');
   const check=()=>{
@@ -61,6 +61,7 @@ export function createDamageSettlement({db,stripe,platformAccount,live=false,now
    if(found.data.length!==1||verify(found.data[0]).id!==existing.transfer_id)fail('SCT_DAMAGE_TRANSFER_CONFLICT');
    return {status:'damage_transferred',duplicate:true};
   }
+  if(verifyOnly)fail('SCT_DAMAGE_TRANSFER_RECONCILIATION_REQUIRED');
   if(!existing&&found.data.length)fail('SCT_DAMAGE_UNTRACKED_TRANSFER');
   let posted=found.data[0];
   if(!existing){

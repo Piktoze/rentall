@@ -3232,7 +3232,15 @@ app.post('/api/admin/stripe/connect/v2-capability-sync', requireRole('admin'), a
   }
 });
 
-app.post('/api/payments/deposit-intent', simpleRateLimit({windowMs:60000,max:12,keyPrefix:'deposit-payment'}), requireStripe, async (req,res)=>{
+function requireCheckoutEnabled(req,res,next){
+ if(catalogOnly||listingIntakeOnly||onboardingOnlyRequested()||
+    (stripeMode==='live'&&commercialRuntime?.mode!=='live')){
+  return res.status(503).json({code:'COMMERCIAL_PAYMENTS_DISABLED'});
+ }
+ return next();
+}
+
+app.post('/api/payments/deposit-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:12,keyPrefix:'deposit-payment'}), requireStripe, async (req,res)=>{
   try{
     const {bookingId,accessToken}=req.body||{}; if(!bookingId)return res.status(400).json({error:'bookingId is required'});
     const booking=getRentalBookingById(bookingId); if(!booking)return res.status(404).json({error:'Booking not found'});
@@ -3318,7 +3326,7 @@ const BOOKING_EXPIRY_SWEEP_MS=Math.max(60000,Number(process.env.BOOKING_EXPIRY_S
 const bookingExpiryTimer=(catalogOnly||listingIntakeOnly)?null:setInterval(()=>backupWrites.writer(()=>processExpiredBookings()).catch(err=>console.warn('Booking expiry sweep failed',err.message)),BOOKING_EXPIRY_SWEEP_MS);
 bookingExpiryTimer?.unref?.();
 
-app.post('/api/payments/create-intent', simpleRateLimit({windowMs:60000,max:20,keyPrefix:'payment'}), async (req,res)=>{
+app.post('/api/payments/create-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:20,keyPrefix:'payment'}), async (req,res)=>{
   try{
     await processExpiredBookings();
     const {bookingId,paymentToken}=req.body||{};
@@ -3438,7 +3446,7 @@ app.post('/api/payments/create-intent', simpleRateLimit({windowMs:60000,max:20,k
   }
 });
 
-app.post('/api/payments/demo/confirm', simpleRateLimit({windowMs:60000,max:30,keyPrefix:'demo-payment'}), async (req,res)=>{
+app.post('/api/payments/demo/confirm', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:30,keyPrefix:'demo-payment'}), async (req,res)=>{
   try{
     if(!demoPaymentsEnabled) return res.status(404).json({error:'Demo payments are disabled'});
     const {bookingId,paymentToken,outcome='succeeded'}=req.body||{};
@@ -5101,7 +5109,7 @@ app.post('/api/admin/bookings/:bookingId/deposit/release', requireRole('admin'),
   }catch(err){res.status(400).json({error:process.env.NODE_ENV==='production'?'Unable to release security deposit':err.message});}
 });
 
-app.post('/api/admin/bookings/:bookingId/deposit/capture', requireRole('admin'), simpleRateLimit({windowMs:60000,max:10,keyPrefix:'deposit-capture'}), requireStripe, async (req,res)=>{
+app.post('/api/admin/bookings/:bookingId/deposit/capture', requireCheckoutEnabled, requireRole('admin'), simpleRateLimit({windowMs:60000,max:10,keyPrefix:'deposit-capture'}), requireStripe, async (req,res)=>{
   try{
     const booking=getRentalBookingById(req.params.bookingId);
     if(!booking)return res.status(404).json({error:'Booking not found'});

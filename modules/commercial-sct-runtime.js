@@ -1,3 +1,4 @@
+import {zonedLocalToUtc} from './supplier-response-clock-v187.js';
 import {createDamageSettlement} from './commercial-sct-damage-settlement.js';
 import {previewCancellationSplit} from './commercial-cancellation-preview.js';
 import {createCommissionCompletion} from './commission-completion.js';
@@ -18,6 +19,14 @@ const idOf=v=>typeof v==='string'?v:v?.id;
 const digest=value=>createHash('sha256').update(value).digest('hex');
 export const COMMERCIAL_SANDBOX_PLATFORM='acct_1UT4JCLM72MR015z';
 export const COMMERCIAL_SANDBOX_RECIPIENT='acct_1UdAsYLM72k4RDTw';
+
+export function commercialRentalEnd(date){
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return NaN;
+ const midnight=new Date(date+'T00:00:00Z');
+ if(!Number.isFinite(+midnight)||midnight.toISOString().slice(0,10)!==date)return NaN;
+ const [year,month,day]=date.split('-').map(Number);
+ return +zonedLocalToUtc({year,month,day,hour:23,minute:59,second:59},'Europe/Vilnius');
+}
 
 export function createCommercialSctRuntime(options){
  return openRuntime(options,true);
@@ -82,7 +91,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const mode=live?'live':'test';
  const currentV2Api='v2_recipient_sct_'+mode;
  installCommercialBindings(db,mode);
- const commission=createCommissionCompletion({db,env,depositSettlementEnabled:depositEnabled,now:()=>new Date(now())});
+ const commission=createCommissionCompletion({db,env,depositSettlementEnabled:depositEnabled,damageCompletion,now:()=>new Date(now())});
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_recipients(
   email TEXT PRIMARY KEY COLLATE NOCASE,account_id TEXT NOT NULL UNIQUE,entity_type TEXT NOT NULL,
   connect_api TEXT NOT NULL DEFAULT '${currentV2Api}');
@@ -279,7 +288,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
      !['requires_payment_method','requires_confirmation','requires_action','processing','requires_capture'].includes(intent.status))
    fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
   const deadline=intent.latest_charge?.payment_method_details?.card?.capture_before;
-  const plannedEnd=Date.parse(booking.end_date+'T21:59:59Z');
+  const plannedEnd=commercialRentalEnd(booking.end_date);
   const authorized=intent.status==='requires_capture'&&intent.amount_capturable===amount&&
     intent.amount_received===0&&Number.isSafeInteger(deadline)&&Number.isFinite(plannedEnd)&&
     deadline*1000>Math.max(now(),plannedEnd);
@@ -361,7 +370,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    saved=command.get(id);
    if(saved.intent_id!==intentId||saved.amount!==amount||saved.reason!==reason||
       now()<saved.created_ms||now()-saved.created_ms>=23*3600000)fail('SCT_DEPOSIT_CLAIM_CONFLICT');
-   if(!eligible())fail('SCT_DEPOSIT_CLAIM_NOT_READY');
+   if(!eligible()||deadline*1000<=now())fail('SCT_DEPOSIT_CAPTURE_NOT_READY');
    await stripe.paymentIntents.capture(intentId,{amount_to_capture:amount},
     {idempotencyKey:`booking:${id}:sct-security-deposit-capture:v1`});
    intent=await read();
@@ -380,9 +389,31 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  function snapshot(id){const b=binding(id);return {...b,paymentIntentId:null,status:'confirmed',paymentStatus:'unpaid',
   paymentFlow:'separate_charges_and_transfers',financialHold:false,listingApproved:true,supplierEligible:true};}
+ function damageCompletion(id){
+  if(!damage||held(id,{allowResolvedRentalDisputes:true}))return null;
+  const booking=row(id), posted=damage.get(id);
+  if(!booking||!['damaged','missing'].includes(booking.return_condition)||
+     booking.status!=='returned'||booking.security_deposit_status!=='captured'||
+     booking.security_deposit_provider_status!=='succeeded'||posted?.destination!==binding(id).destination||
+     !posted.transfer_id||db.prepare('SELECT 1 FROM commercial_sct_damage_adjustments WHERE booking_id=? LIMIT 1').get(id))return null;
+  const claim=db.prepare("SELECT * FROM commercial_sct_deposit_claims WHERE booking_id=? AND status='done'").get(id);
+  if(!claim||claim.intent_id!==booking.security_deposit_payment_intent_id||claim.amount!==posted.amount_cents)return null;
+  const disputes=db.prepare("SELECT 1 FROM sqlite_master WHERE name='rental_disputes'").get()
+   ?db.prepare('SELECT resolved_at FROM rental_disputes WHERE booking_id=?').all(id):[];
+  const times=[booking.returned_at,booking.security_deposit_resolved_at,...disputes.map(d=>d.resolved_at)].map(Date.parse);
+  if(times.some(time=>!Number.isFinite(time)||time<=0||time>now()))return null;
+  return {claim,posted,completedAt:Math.max(...times)};
+ }
+ async function verifyDamageCompletion(id,completion){
+  const booking=row(id), bound=binding(id), {claim}=completion;
+  await damage.settle({bookingId:id,intentId:claim.intent_id,destination:bound.destination,amount:claim.amount,
+   authorizedAmount:Math.round(Number(booking.security_deposit_amount)*100),verifyOnly:true,
+   eligible:()=>Boolean(damageCompletion(id))});
+ }
  function validateLocal(id,kind){
   binding(id);const b=row(id),e=enrollment(id);
-  if(!b||held(id)||e.deadline_ms<=now())fail('SCT_FINANCIAL_HOLD');
+  const damaged=kind==='transfer'&&damageCompletion(id);
+  if(!b||held(id,{allowResolvedRentalDisputes:Boolean(damaged)})||e.deadline_ms<=now())fail('SCT_FINANCIAL_HOLD');
   if(kind==='payment'){
    const listing=db.prepare('SELECT * FROM rental_listings WHERE listing_id=?').get(b.listing_id);
    const mapped=newBookingRecipient(listing?.owner_email);
@@ -392,10 +423,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(kind==='payment'&&db.prepare("SELECT 1 FROM commercial_sct_commands WHERE booking_id=? AND kind!='payment'").get(id))fail('SCT_CONFLICTING_FINANCIAL_COMMAND');
   const cancelled=kind==='transfer'&&cancellation(id)&&b.status==='cancelled';
   if(cancelled&&(!['paid','refunded'].includes(b.payment_status)||Number(b.security_deposit_amount||0)!==0))fail('SCT_CANCELLATION_NOT_READY');
-  if(kind==='transfer'&&!cancelled&&!commission.readiness(id).bothAccepted)fail('COMMISSION_BOTH_RETURN_ACCEPTANCES_REQUIRED');
+  if(kind==='transfer'&&!cancelled&&!damaged&&!commission.readiness(id).bothAccepted)fail('COMMISSION_BOTH_RETURN_ACCEPTANCES_REQUIRED');
   if(kind==='transfer'&&!cancelled&&(b.status!=='returned'||!Number.isFinite(Date.parse(b.returned_at))||Date.parse(b.returned_at)>now()||
-   b.return_condition!=='good'||b.payment_status!=='paid'||b.stripe_refund_id||
-   (Number(b.security_deposit_amount||0)!==0&&(!depositEnabled||b.security_deposit_status!=='released'))))fail('SCT_RETURN_NOT_RELEASABLE');
+   b.payment_status!=='paid'||b.stripe_refund_id||(!damaged&&(b.return_condition!=='good'||
+   (Number(b.security_deposit_amount||0)!==0&&(!depositEnabled||b.security_deposit_status!=='released'))))))fail('SCT_RETURN_NOT_RELEASABLE');
   if(['refund','cancel'].includes(kind)&&(!['pending','confirmed'].includes(b.status)||b.returned_at||b.stripe_refund_id))fail('SCT_CANCELLATION_NOT_READY');
   if(kind!=='payment'){
    const other=db.prepare("SELECT kind FROM commercial_sct_commands WHERE booking_id=? AND kind NOT IN ('payment',?)").get(id,kind);
@@ -479,7 +510,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   assertPaidBookingTrader(b);
   return saved;
  }
- async function proof(id,expectedRefund){const p=await reconcileCommercialPayment({stripe,stripeMode:mode,binding:binding(id),expectedRefund,allowSandbox:!live});
+ async function proof(id,expectedRefund,verifiedDamageTransfer){const p=await reconcileCommercialPayment({stripe,stripeMode:mode,binding:binding(id),expectedRefund,verifiedDamageTransfer,allowSandbox:!live});
   if(p.blocked)fail(p.blocked);return p;}
  async function settle(id){
   const b=row(id);binding(id);
@@ -499,8 +530,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(split&&!split.retainedCents)fail('SCT_CANCELLATION_NO_RETAINED_AMOUNT');
   const refundCommand=c?.refund_cents?command(id,'refund'):null;
   if(c?.refund_cents&&refundCommand?.status!=='done')fail('SCT_REFUND_NOT_SETTLED');
-  const p=await proof(id,refundCommand?{id:refundCommand.provider_id,amount:c.refund_cents}:undefined);
   const mapped=await bookingRecipientReady(b);
+  const damaged=damageCompletion(id);
+  if(damaged)await verifyDamageCompletion(id,damaged);
+  const p=await proof(id,refundCommand?{id:refundCommand.provider_id,amount:c.refund_cents}:undefined,damaged?.posted);
   const charge=await stripe.charges.retrieve(p.chargeId,{expand:['balance_transaction']});
   if(charge.id!==p.chargeId||charge.livemode!==live||idOf(charge.payment_intent)!==p.paymentIntentId)fail('SCT_CHARGE_READBACK_MISMATCH');
   const txn=typeof charge.balance_transaction==='object'?charge.balance_transaction:
@@ -517,6 +550,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   // Invoice and transfer intent are committed atomically before provider I/O.
   const key=db.transaction(()=>{
    bookingRecipient(b,{expected:mapped});
+   if(damageCompletion(id)?.completedAt!==damaged?.completedAt)fail('SCT_DAMAGE_TRANSFER_ON_HOLD');
    commission.invoice(id,{cancellation:!!split});
    const transferKey=claim(id,'transfer',payload);
    db.prepare('UPDATE commercial_sct_enrollments SET processor_fee_cents=?,supplier_transfer_cents=? WHERE booking_id=?').run(txn.fee,amount,id);
@@ -658,7 +692,9 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    const split=cancel?previewCancellationSplit(b.amountCents,cancel.refund_cents,b.commissionBps):null;
    const settledRefund=kind==='transfer'&&split?.refundCents?command(id,'refund'):null;
    if(kind==='transfer'&&split?.refundCents&&settledRefund?.status!=='done')fail('SCT_REFUND_NOT_SETTLED');
-   const p=await proof(id,settledRefund?{id:settledRefund.provider_id,amount:split.refundCents}:undefined);
+   const damaged=kind==='transfer'?damageCompletion(id):null;
+   if(damaged)await verifyDamageCompletion(id,damaged);
+   const p=await proof(id,settledRefund?{id:settledRefund.provider_id,amount:split.refundCents}:undefined,damaged?.posted);
    const expectedAmount=kind==='transfer'?(split?.supplierCents??p.supplierCents):(split?.refundCents??p.amountCents);
    if(payload.currency&&payload.currency!=='eur'||payload.amount!==expectedAmount||
     payload.metadata.platformAccount!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID||payload.metadata.paymentIntentId!==p.paymentIntentId||

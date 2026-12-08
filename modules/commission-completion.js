@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 export const commissionSeriesYear=date=>Number(new Intl.DateTimeFormat('en',{timeZone:'Europe/Vilnius',year:'numeric'}).format(date));
 // New commercial enrollments only. No legacy invoices/orders are adopted.
-export function createCommissionCompletion({db,env={},depositSettlementEnabled=false,now=()=>new Date()}){
+export function createCommissionCompletion({db,env={},depositSettlementEnabled=false,damageCompletion=()=>null,now=()=>new Date()}){
  if(env.NODE_ENV==='test'&&db.name!==':memory:'&&!path.resolve(db.name).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('COMMISSION_TEST_STORE_REQUIRED');
  db.exec(`CREATE TABLE IF NOT EXISTS commission_return_acceptance(booking_id TEXT NOT NULL,party TEXT NOT NULL CHECK(party IN ('customer','supplier')),user_id TEXT NOT NULL,accepted_at TEXT NOT NULL,PRIMARY KEY(booking_id,party));
  CREATE TABLE IF NOT EXISTS commission_documents(document_id INTEGER PRIMARY KEY,booking_id TEXT NOT NULL,kind TEXT NOT NULL,source_id INTEGER,amount_cents INTEGER NOT NULL,number TEXT UNIQUE,issued_at TEXT NOT NULL,snapshot TEXT NOT NULL);
@@ -43,8 +43,9 @@ export function createCommissionCompletion({db,env={},depositSettlementEnabled=f
   const releasedDeposit=depositSettlementEnabled&&b.stripe_mode===(env.STRIPE_MODE==='live'?'live':'test')&&
    b.security_deposit_status==='released'&&b.security_deposit_provider_status==='canceled'&&Boolean(b.security_deposit_payment_intent_id);
   const returnReadiness=readiness(id);
-  if(!cancellation&&(!returnReadiness.bothAccepted||b.status!=='returned'||b.return_condition!=='good'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||(Number(b.security_deposit_amount||0)!==0&&!releasedDeposit)))fail('COMMISSION_COMPLETION_NOT_READY');
-  for(const table of ['rental_disputes','stripe_rental_disputes'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=?`).get(id))fail('COMMISSION_UNRESOLVED_DISPUTE');
+  const damaged=!cancellation&&damageCompletion(id);
+  if(!cancellation&&(b.status!=='returned'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||(!damaged&&(!returnReadiness.bothAccepted||b.return_condition!=='good'||(Number(b.security_deposit_amount||0)!==0&&!releasedDeposit)))))fail('COMMISSION_COMPLETION_NOT_READY');
+  for(const table of damaged?['stripe_rental_disputes']:['rental_disputes','stripe_rental_disputes'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=?`).get(id))fail('COMMISSION_UNRESOLVED_DISPUTE');
   if(env.COMMISSION_ISSUANCE_ENABLED!=='true')fail('COMMISSION_ISSUANCE_NOT_APPROVED');
   if(env.NODE_ENV!=='test'&&env.COMMISSION_ACCOUNTING_REVIEWED!=='true')fail('COMMISSION_ACCOUNTING_REVIEW_REQUIRED');
   const decision=cancellation?db.prepare('SELECT refund_cents,requested_ms FROM commercial_cancellation_rehearsals WHERE booking_id=?').get(id):null;
@@ -58,7 +59,7 @@ export function createCommissionCompletion({db,env={},depositSettlementEnabled=f
   const recipientUserId=db.prepare('SELECT user_id FROM app_users WHERE email=? COLLATE NOCASE').get(ownerEmail)?.user_id;
   if(!recipientUserId)fail('COMMISSION_RECIPIENT_ACCOUNT_REQUIRED');
   const date=now();
-  const completionTimes=decision?[decision.requested_ms]:returnReadiness.parties.map(({accepted_at})=>Date.parse(accepted_at));
+  const completionTimes=decision?[decision.requested_ms]:damaged?[damaged.completedAt]:returnReadiness.parties.map(({accepted_at})=>Date.parse(accepted_at));
   if(completionTimes.some(time=>!Number.isFinite(time)||time<=0||time>date.getTime()))fail('COMMISSION_SERVICE_DATE_INVALID');
   const serviceCompletedAt=new Date(Math.max(...completionTimes)).toISOString();
   const n=number(date),snapshot=JSON.stringify({bookingId:id,recipientUserId,issuer:'Ieva Piktožė',activityCertificate:'751612',issuerAddress:'Paryžiaus Komunos g. 10-30, Klaipėda, 91151 Klaipėdos m. sav., Lietuva',recipientEmail:ownerEmail,recipientName:billing?.legal_name||null,recipientAddress:billing?.business_address||null,recipientRegistration:billing?.registration_number||null,description:'RentInOrbit tarpininkavimo paslauga',quantity:1,currency:'EUR',kind:'platform_commission',grossRentalCents:b.amount_cents,commissionCents:feeCents,commissionBps:b.commission_bps??PLATFORM_COST_POLICY.commissionBps,feePayer:'platform',vatStatus:'not_vat_registered',serviceCompletedAt,returnAcceptances:returnReadiness.parties,...(split?{settlement:'cancellation',refundCents:split.refundCents,commissionBaseCents:split.retainedCents}:{})});

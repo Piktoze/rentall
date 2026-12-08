@@ -148,6 +148,13 @@ export function verifyCommercialPaymentEvidence(binding,evidence,live=true){
   // charge, group and booking metadata to detect transfers outside the group.
   const sourceUsed=platformTransfers.data.some(t=>{
     const source=objectId(t?.source_transaction);
+    const damage=evidence.verifiedDamageTransfer;
+    if(damage&&id(damage.transfer_id,'tr_')&&t.id===damage.transfer_id&&
+       source===damage.charge_id&&source!==charge.id&&t.transfer_group==='damage:'+binding.id&&
+       t.metadata?.purpose==='sct_damage_compensation'&&t.metadata?.bookingId===binding.id&&
+       t.metadata?.platformAccount===binding.platformAccount&&t.livemode===live&&
+       t.currency==='eur'&&t.amount===damage.amount_cents&&t.amount_reversed===0&&t.reversed===false&&
+       objectId(t.destination)===binding.destination)return false;
     return source===charge.id || t?.transfer_group===binding.id ||
       t?.metadata?.bookingId===binding.id ||
       t?.metadata?.paymentIntentId===intent.id;
@@ -158,7 +165,7 @@ export function verifyCommercialPaymentEvidence(binding,evidence,live=true){
     feeCents:binding.feeCents,supplierCents:binding.amountCents-binding.feeCents};
 }
 
-export async function reconcileCommercialPayment({stripe,stripeMode,binding,expectedRefund,allowSandbox=false}={}){
+export async function reconcileCommercialPayment({stripe,stripeMode,binding,expectedRefund,verifiedDamageTransfer,allowSandbox=false}={}){
   const live=stripeMode==='live';
   if((!live&&!(allowSandbox&&stripeMode==='test'))||!stripe?.paymentIntents?.retrieve||
      !stripe?.charges?.retrieve||!stripe?.refunds?.list||
@@ -181,7 +188,7 @@ export async function reconcileCommercialPayment({stripe,stripeMode,binding,expe
     ]);
     if(platformTransfers.blocked)return platformTransfers;
     return verifyCommercialPaymentEvidence(binding,{
-      intent,charge,refunds,disputes,transfers,platformTransfers,expectedRefund,
+      intent,charge,refunds,disputes,transfers,platformTransfers,expectedRefund,verifiedDamageTransfer,
     },live);
   }catch{
     return {blocked:'provider_reconciliation_unavailable'};

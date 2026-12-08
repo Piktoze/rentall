@@ -398,3 +398,51 @@ test('LIVE commission for returned deposit booking requires provider-confirmed r
  assert.equal(document.amount_cents,1500);
  assert.equal(f.service.commission.invoice(id).number,document.number);
 });
+
+test('verified damage compensation permits the separate rental transfer and commission only once',async()=>{
+ const f=await fixture('platform',{COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'});
+ const id=await booking(f,undefined,100);
+ f.pis.push({id:'pi_damageProof',livemode:true,currency:'eur',status:'succeeded',capture_method:'manual',
+  amount:10000,amount_received:3000,amount_capturable:0,latest_charge:'ch_damageProof',
+  metadata:{purpose:'sct_security_deposit',bookingId:id,platformAccount:'acct_commercialPlatform'}});
+ f.charges.push({id:'ch_damageProof',livemode:true,payment_intent:'pi_damageProof',currency:'eur',amount_captured:3000,
+  amount_refunded:0,captured:true,paid:true,disputed:false,
+  balance_transaction:{currency:'eur',amount:3000,fee:90,net:2910,status:'available'}});
+ const damageTransfer={id:'tr_damageProof',livemode:true,currency:'eur',amount:3000,amount_reversed:0,reversed:false,
+  source_transaction:'ch_damageProof',destination:account.id,transfer_group:'damage:'+id,
+  metadata:{purpose:'sct_damage_compensation',bookingId:id,platformAccount:'acct_commercialPlatform',depositPaymentIntentId:'pi_damageProof'}};
+ await f.service.createPayment(id).catch(e=>{assert.equal(e.code,'SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');});
+ // Bind the synthetic rental intent through the normal checkout after supplying valid authorization.
+ const auth=f.pis.find(p=>p.metadata?.purpose==='sct_security_deposit'&&p.id!=='pi_damageProof');
+ Object.assign(auth,{status:'requires_capture',amount_capturable:10000,amount_received:0,
+  latest_charge:{payment_method_details:{card:{capture_before:Date.parse('2100-01-01')/1000}}}});
+ await f.service.createPayment(id);
+ const rental=f.pis.find(p=>p.metadata?.bookingId===id&&p.metadata?.purpose!=='sct_security_deposit');
+ assert.ok(rental);
+ Object.assign(rental,{status:'succeeded',amount_received:rental.amount,latest_charge:'ch_damageRental'});
+ f.charges.push({id:'ch_damageRental',livemode:true,payment_intent:rental.id,status:'succeeded',paid:true,captured:true,
+  amount:10000,amount_captured:10000,amount_refunded:0,refunded:false,disputed:false,currency:'eur',balance_transaction:'txn_runtime'});
+ await f.service.settle(id);
+ returned(id);
+ const timestamp=new Date().toISOString();
+ d.db.prepare("UPDATE rental_bookings SET return_condition='damaged',security_deposit_payment_intent_id='pi_damageProof',security_deposit_status='captured',security_deposit_provider_status='succeeded',security_deposit_resolved_at=? WHERE booking_id=?").run(timestamp,id);
+ d.db.prepare("INSERT INTO commercial_sct_deposit_claims VALUES(?,?,?,?,?,'done')").run(id,'pi_damageProof',3000,'Documented synthetic damage',Date.now());
+ await assert.rejects(f.service.transfer(id),{code:'SCT_RETURN_NOT_RELEASABLE'});
+ f.transfers.push(damageTransfer);
+ d.db.prepare('INSERT INTO commercial_sct_damage_transfers VALUES(?,?,?,?,?,?,?)').run(id,'ch_damageProof',account.id,3000,90,damageTransfer.id,Date.now());
+ const dispute=d.createRentalDispute({bookingId:id,reason:'Synthetic damage review'});
+ await assert.rejects(f.service.transfer(id),{code:'SCT_FINANCIAL_HOLD'});
+ const resolved=d.resolveRentalDispute(dispute.disputeId,'Synthetic damage decision upheld');
+ assert.equal(resolved.status,'resolved');
+ damageTransfer.amount_reversed=100;
+ await assert.rejects(f.service.transfer(id),{code:'SCT_DAMAGE_TRANSFER_MISMATCH'});
+ damageTransfer.amount_reversed=0;
+ await f.service.transfer(id);
+ assert.equal(f.calls.transfer,1);
+ assert.equal(f.transfers.at(-1).amount,8500);
+ const invoice=d.db.prepare("SELECT amount_cents,snapshot FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id);
+ assert.equal(invoice.amount_cents,1500);
+ assert.equal(JSON.parse(invoice.snapshot).serviceCompletedAt,resolved.resolvedAt);
+ await assert.rejects(f.service.transfer(id));
+ assert.equal(f.calls.transfer,1);
+});

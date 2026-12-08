@@ -1,9 +1,9 @@
 import Stripe from 'stripe';
 
 const platformEvents = new Set([
-  'payment_intent.succeeded', 'payment_intent.payment_failed',
+  'payment_intent.succeeded', 'payment_intent.payment_failed', 'payment_intent.canceled',
   'refund.created', 'refund.updated', 'refund.failed',
-  'charge.dispute.created', 'charge.dispute.updated', 'charge.dispute.closed'
+  'charge.dispute.created', 'charge.dispute.updated', 'charge.dispute.closed', 'transfer.reversed'
 ]);
 const connectEvents = new Set([
   'account.updated', 'account.external_account.updated', 'payout.paid', 'payout.failed'

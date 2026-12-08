@@ -22,7 +22,7 @@ function zonedParts(date,timeZone){
   const bag={}; for(const p of parts)if(p.type!=='literal')bag[p.type]=Number(p.value);
   return {year:bag.year,month:bag.month,day:bag.day,hour:bag.hour,minute:bag.minute,second:bag.second||0};
 }
-function zonedLocalToUtc(parts,timeZone){
+export function zonedLocalToUtc(parts,timeZone){
   const target=Date.UTC(parts.year,parts.month-1,parts.day,parts.hour||0,parts.minute||0,parts.second||0);
   let guess=target;
   for(let i=0;i<3;i++){
