@@ -879,3 +879,10 @@ Patvirtinimų įrodymai: PR #6 komentarai 7526391284 ir 7526525198. Naujo atsarg
 
 - Peržiūrai parengta 30 įrašų ir 30 vizualų su originaliu logotipu. Facebook esamos datos nepakeistos; 14 variantų rezerviniai, 16 siūlomi vėlesniam laikui. Instagram kalendoriaus patikra nepatvirtinta. Jokios publikacijos ir mokamos reklamos.
 - Atrinkti 65 Facebook grupių kandidatai. Grupės paskirtis ar aktyvumas savaime nesuteikia leidimo skelbti. Naudoti tik faktiniam skelbimo tipui ir verslo puslapiui patvirtintas grupes; nekviesti nuomotojų ar neskelbti platformos reklamos remiantis vien leidimu skelbti konkretų daiktą. Grupės ir kontaktai viešame registre neskelbiami.
+
+### 2026-12-08 23:54 LT — Stripe techninis patikslinimas dėl LIVE Connect v2 rakto
+
+- Stripe pagalba atskyrė iškvietimų teises pagal kontekstą. `GET /v1/account` be `Stripe-Account` antraštės skaito platformos paskyrą; platformos `Accounts: Write` apima šios pačios paskyros skaitymą.
+- `GET /v1/accounts/{id}` ir `GET /v1/accounts/{id}/external_accounts` skaito prijungtos paskyros duomenis net be antraštės; pagal Stripe, tam reikalinga atskira prijungtų paskyrų `Connect → Accounts: Read` teisė. Su `Stripe-Account` antrašte platformos teisė į prijungtos paskyros teisę nevirsta. Stripe nurodė neplatinti mokėjimų ar pervedimų teisių, jei rakto redaktorius šios parinkties nerodo.
+- `GET /v2/core/accounts/{id}` reikalinga atskira `Accounts v2 → Read` teisė; jos nepakeičia v1 `Accounts: Read` ar `Write`. [Stripe API raktų dokumentacija](https://docs.stripe.com/keys) · [Stripe Accounts v2 dokumentacija](https://docs.stripe.com/connect/accounts-v2).
+- Perduota Work vertinimui. Tai Stripe pagalbos išaiškinimas, ne rakto teisių, LIVE bandymo ar Lietuvos privačių nuomotojų be IV tinkamumo patvirtinimas. Jokie nustatymai, raktai ar mokėjimų vartai nepakeisti.
