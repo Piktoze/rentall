@@ -683,3 +683,24 @@ test('admin reconciles a canceled late-return authorization without Stripe write
  await f.service.transfer(id);
  assert.equal(f.calls.transfer,1);
 });
+
+test('two post-invoice refunds credit only the incremental difference and a later dispute blocks further reconciliation',async()=>{
+ const f=await fixture(),id=await booking(f);
+ await f.service.createPayment(id);f.paid(id);await f.service.settle(id);returned(id);
+ await f.service.transfer(id);
+ const charge=f.charges[0],intent=f.pis[0];
+ function providerRefund(suffix,amount){
+  f.refunds.push({id:'re_cumulative'+suffix,livemode:true,currency:'eur',charge:charge.id,payment_intent:intent.id,amount,status:'succeeded'});
+  charge.amount_refunded+=amount;
+ }
+ providerRefund('First',2500);
+ assert.equal((await f.service.reconcileRefundCredit(id)).amountCents,375);
+ providerRefund('Second',1000);
+ assert.equal((await f.service.reconcileRefundCredit(id)).amountCents,150);
+ assert.equal((await f.service.reconcileRefundCredit(id)).amountCents,150);
+ f.stripe.disputes.list=async()=>({data:[{id:'du_afterCredit'}],has_more:false});
+ await assert.rejects(f.service.reconcileRefundCredit(id),{code:'SCT_CREDIT_REFUND_PROOF_REQUIRED'});
+ assert.deepEqual(d.db.prepare("SELECT COUNT(*) AS count,SUM(amount_cents) AS total FROM commission_documents WHERE booking_id=? AND kind='credit'").get(id),{count:2,total:525});
+ assert.equal(f.calls.refund,0);
+ assert.equal(f.calls.transfer,1);
+});
