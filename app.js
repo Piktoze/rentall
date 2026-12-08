@@ -7930,3 +7930,22 @@ document.getElementById('stripeDisputeSettlementForm')?.addEventListener('submit
     message.textContent=stripeDisputeText().error;
   }finally{button.disabled=false;}
 });
+
+document.getElementById('lateReturnReviewForm')?.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.currentTarget;
+  const data=new FormData(form);
+  const button=form.querySelector('button');
+  const status=document.getElementById('lateReturnReviewStatus');
+  button.disabled=true;
+  status.textContent='';
+  try{
+    const id=encodeURIComponent(String(data.get('bookingId')).trim());
+    const result=await apiJson('/api/admin/bookings/'+id+'/escalate-late-return',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:data.get('note')})
+    });
+    status.textContent='Ginčas užregistruotas. '+result.disputeId;
+  }catch{
+    status.textContent='Ginčo užregistruoti nepavyko. Patikrinkite rezervacijos terminą ir atvirus ginčus.';
+  }finally{button.disabled=false;}
+});

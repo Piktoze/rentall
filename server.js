@@ -32,6 +32,7 @@ import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js'
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
 import {assertLiveCommercialTrader,LIVE_TRADER_REQUIRED} from './modules/commercial-live-trader-gate.js';
 import {listingBookingActionAvailable} from './modules/public-commercial-booking.js';
+import {notifyLateRentalReturns,rentalReturnOverdue} from './modules/late-rental-return.js';
 import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
 import {createCommercialStripeClient} from './modules/commercial-sct-client.js';
 import {createIsolatedStripeTestClient} from './modules/isolated-stripe-test-client.js';
@@ -5162,6 +5163,20 @@ app.post('/api/admin/bookings/:bookingId/deposit/capture', requireCheckoutEnable
   }
 });
 
+app.post('/api/admin/bookings/:id/escalate-late-return',requireRole('admin'),
+ simpleRateLimit({windowMs:60000,max:10,keyPrefix:'admin-late-return'}),(req,res)=>{
+  const note=typeof req.body?.note==='string'?req.body.note.trim():'';
+  if(note.length<8||note.length>1000)return res.status(400).json({code:'LATE_RETURN_REVIEW_NOTE_REQUIRED'});
+  try{
+   const dispute=db.transaction(()=>{
+    const booking=getRentalBookingById(req.params.id);
+    if(!rentalReturnOverdue(booking))throw Object.assign(new Error(),{code:'RETURN_NOT_OVERDUE'});
+    return createRentalDispute({bookingId:booking.bookingId,openedBy:'admin',
+     reason:'Daiktas negrąžintas laiku',details:note+' [admin '+req.appUser.userId+']'});
+   }).immediate();
+   res.set('Cache-Control','no-store').json({disputeId:dispute.disputeId});
+  }catch(err){res.status(409).json({code:err.code||'LATE_RETURN_REVIEW_FAILED'});}
+});
 app.get('/api/admin/disputes', requireRole('admin'), (req,res)=>{
   try{ res.json({disputes:listRentalDisputes()}); }
   catch(err){ res.status(400).json({error:err.message}); }
@@ -5482,6 +5497,14 @@ const server=app.listen(port,runtimeConfig.host, () => {
 const encryptedBackupScheduler=startCoordinatedBackupScheduler({coordinator:frozenCatalog?createBackupWriteCoordinator():backupWrites,db:frozenCatalog?.source||db,uploads:frozenCatalog?runtimeConfig.uploadsDir:uploadsDir,finalOnly:Boolean(frozenCatalog),env:process.env});
 let emailWorkerTimer=null;
 let sctWorkerTimer=null;
+let lateReturnTimer=null;
+if(!frozenCatalog&&!catalogOnly&&!listingIntakeOnly){
+  const checkLateReturns=()=>backupWrites.writer(()=>notifyLateRentalReturns({db,notify:createRentalNotification}))
+    .catch(error=>console.warn(JSON.stringify({type:'late_return_check_failed',error:safeOperationalError(error)})));
+  lateReturnTimer=setInterval(checkLateReturns,60000);
+  lateReturnTimer.unref?.();
+}
+
 if(sctRuntime&&!catalogOnly&&!listingIntakeOnly){
   const sweep=()=>backupWrites.writer(()=>sctRuntime.sweep()).then(result=>console.log(JSON.stringify({type:commercialRuntime?'sct_commercial_sweep':'sct_test_sweep',...result})))
     .catch(error=>console.warn(JSON.stringify({type:'sct_test_sweep_failed',error:safeOperationalError(error)})));
@@ -5520,6 +5543,7 @@ function gracefulShutdown(signal){
   encryptedBackupScheduler?.stop();
   clearInterval(bookingExpiryTimer);
   if(sctWorkerTimer)clearInterval(sctWorkerTimer);
+  if(lateReturnTimer)clearInterval(lateReturnTimer);
   if(emailWorkerTimer)clearInterval(emailWorkerTimer);
   if(!server.listening){try{closeDatabase()}catch{}process.exit(process.exitCode||1);return}
   server.close(async err=>{
