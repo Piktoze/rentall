@@ -5,6 +5,12 @@ import {fileURLToPath} from 'node:url';
 const projectRoot=fileURLToPath(new URL('../',import.meta.url));
 const base='/api/supplier/issued-commission-documents',numberPattern=/^RIO-\d{4}-\d{6}$/;
 const testNumberPattern=/^TEST-RIO-\d{4}-\d{6}$/;
+const vilniusDateFormatter=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Vilnius',year:'numeric',month:'2-digit',day:'2-digit'});
+export function formatCommissionVilniusDate(value){
+ const parts=vilniusDateFormatter.formatToParts(new Date(value));
+ const part=type=>parts.find(p=>p.type===type).value;
+ return `${part('year')}-${part('month')}-${part('day')}`;
+}
 const norm=v=>String(v||'').trim().toLowerCase();
 const object=s=>{try{const v=JSON.parse(s);return v&&typeof v==='object'&&!Array.isArray(v)?v:null;}catch{return null;}};
 export const issuedDeliveryEnabled=env=>env.COMMISSION_DOCUMENT_DELIVERY_ENABLED==='true'&&env.PRIVATE_TEST_ENABLED!=='true';
@@ -62,7 +68,7 @@ export async function renderCommissionPdfLayout(d){
  pdf.image(path.join(projectRoot,'assets/brand/rentinorbit-logo-horizontal-dark-web.png'),left,49,{fit:[156,52]});
  const titleEnd=text(title,left+width-295,51,295,{size:19,bold:true,align:'right'});
  const numberEnd=text(d.number,left+width-240,titleEnd+5,240,{size:11,color:accent,bold:true,align:'right'});
- let y=text(d.issuedAt?'Išrašymo data '+d.issuedAt.slice(0,10):'',left+width-240,numberEnd+4,240,{color:muted,align:'right'})+22;
+ let y=text(d.issuedAt?'Išrašymo data '+formatCommissionVilniusDate(d.issuedAt):'',left+width-240,numberEnd+4,240,{color:muted,align:'right'})+22;
  rule(y);
  if(d.syntheticPreview)y=text('TEST PAVYZDYS · NEGALIOJA APSKAITAI',left,y+13,width,{size:9,color:accent,bold:true})+8;
  y+=26;
@@ -78,7 +84,7 @@ export async function renderCommissionPdfLayout(d){
   party(left+column+gap,'KLIENTAS',s.recipientName,s.recipientAddress,s.recipientRegistration?'Registracijos Nr. '+s.recipientRegistration:null)
  )+30;
  if(credit&&d.originalNumber)y=text('Pirminė sąskaita '+d.originalNumber,left,y,width,{color:muted})+9;
- else if(s.serviceCompletedAt)y=text('Paslaugos data '+s.serviceCompletedAt.slice(0,10),left,y,width,{color:muted})+9;
+ else if(s.serviceCompletedAt)y=text('Paslaugos data '+formatCommissionVilniusDate(s.serviceCompletedAt),left,y,width,{color:muted})+9;
  const cells=[
   {x:left+10,w:width-264,label:'PASLAUGA',align:'left'},
   {x:right-244,w:48,label:'KIEKIS',align:'right'},
