@@ -117,7 +117,8 @@ export function productionConfigReport(env=process.env){
   const staging=isStagingEnvironment(env);
   const privateTest=privateTestRequested(env);
   const integrationRequired=deployment&&(!staging||privateTest);
-  const stripeRequired=integrationRequired&&!isProductionListingIntake(env);
+  const closedProductionIntake=isProductionListingIntake(env);
+  const stripeRequired=integrationRequired&&!closedProductionIntake;
   const railway=Boolean(env.RAILWAY_ENVIRONMENT_ID||env.RAILWAY_PROJECT_ID||env.RAILWAY_SERVICE_ID);
   const dbConfig=resolveDatabaseConfig(env);
   const uploadsConfig=resolveUploadsConfig(env);
@@ -158,7 +159,7 @@ export function productionConfigReport(env=process.env){
     {id:'email_provider',required:integrationRequired,ready:emailProvider==='resend'},
     {id:'email_from',required:integrationRequired,ready:validEmail(emailFrom)},
     {id:'email_api_key',required:integrationRequired,ready:emailProvider==='resend'&&/^re_[A-Za-z0-9_\-]{8,}$/.test(String(env.RESEND_API_KEY||''))},
-    {id:'email_worker',required:integrationRequired,ready:String(env.EMAIL_WORKER_ENABLED||'')==='true'},
+    {id:'email_worker',required:integrationRequired&&!closedProductionIntake,ready:String(env.EMAIL_WORKER_ENABLED||'')==='true'},
     {id:'email_worker_token',required:integrationRequired,ready:strongSecret(env.EMAIL_WORKER_TOKEN)},
     {id:'support_email',required:integrationRequired,ready:validEmail(env.SUPPORT_EMAIL)},
     {id:'staging_no_live_stripe',required:deployment&&staging,ready:detectedStripeMode!=='live'},

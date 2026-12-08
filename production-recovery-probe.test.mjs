@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import {installIsolatedRecoveryProbe} from './modules/isolated-recovery-probe.js';
+import {productionConfigReport} from './config.js';
 import {decodeResetMail} from './modules/password-recovery.js';
 
 test('closed production uses two isolated password resets without accessing the application queue',async t=>{
@@ -18,6 +19,9 @@ test('closed production uses two isolated password resets without accessing the 
   RENTINORBIT_PRODUCTION_RECOVERY_PROBE:'true',EMAIL_WORKER_ENABLED:'false',EMAIL_PROVIDER:'resend',
   RECOVERY_PROBE_RUN_ID:'a'.repeat(32),RECOVERY_PROBE_RECIPIENT:'fixture@example.test',
   RESEND_API_KEY:'synthetic',SESSION_SECRET:'synthetic-recovery-key-for-test-only-00000'};
+ const workerCheck=values=>productionConfigReport({...values,NODE_ENV:'production'}).checks.find(c=>c.id==='email_worker');
+ assert.equal(workerCheck(env).required,false);
+ assert.equal(workerCheck({...env,RENTINORBIT_LISTING_INTAKE_ONLY:'false'}).required,true);
  const app=express(),mail=[];
  app.use(express.json({limit:'2kb'}));
  const options={app,env,deliver:async item=>{mail.push(item);return {provider:'resend',id:'fixture'};},limit:(_req,_res,next)=>next()};
