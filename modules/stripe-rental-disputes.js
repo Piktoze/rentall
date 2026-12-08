@@ -16,6 +16,19 @@ export function installStripeRentalDisputes(db){
       closed INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS stripe_rental_disputes_booking ON stripe_rental_disputes(booking_id);
+    CREATE TABLE IF NOT EXISTS stripe_rental_dispute_evidence (
+      event_id TEXT PRIMARY KEY,
+      dispute_id TEXT NOT NULL REFERENCES stripe_rental_disputes(dispute_id),
+      amount_cents INTEGER NOT NULL,
+      provider_status TEXT NOT NULL,
+      event_created INTEGER NOT NULL,
+      event_rank INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS stripe_rental_dispute_evidence_dispute
+      ON stripe_rental_dispute_evidence(dispute_id,event_created,event_rank);
+    INSERT OR IGNORE INTO stripe_rental_dispute_evidence
+      SELECT event_id,dispute_id,amount_cents,provider_status,event_created,event_rank
+      FROM stripe_rental_disputes;
   `);
 }
 
@@ -59,6 +72,9 @@ export function recordStripeRentalDispute(db,event,{getBooking,accountForBooking
         event_created=excluded.event_created,event_rank=excluded.event_rank,closed=excluded.closed`)
       .run(dispute.id,booking.bookingId,event.account,intent,charge,dispute.amount,
         dispute.currency,dispute.status,event.id,event.created,rank,closed);
+    db.prepare(`INSERT INTO stripe_rental_dispute_evidence
+      (event_id,dispute_id,amount_cents,provider_status,event_created,event_rank) VALUES (?,?,?,?,?,?)`)
+      .run(event.id,dispute.id,dispute.amount,dispute.status,event.created,rank);
     return 'recorded';
   }).immediate();
 }

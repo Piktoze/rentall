@@ -332,6 +332,12 @@ try{
  const {hasStripeRentalDisputeHold}=await import('./modules/stripe-rental-disputes.js');
  const disputeDb=new Database(dbPath,{readonly:true,fileMustExist:true});
  try{
+   assert.deepEqual(disputeDb.prepare(`SELECT event_id,provider_status FROM stripe_rental_dispute_evidence
+     WHERE dispute_id=? ORDER BY event_created,event_rank`).all('dp_test_rental'),[
+     {event_id:'evt_dispute_open',provider_status:'needs_response'},
+     {event_id:'evt_dispute_update',provider_status:'under_review'},
+     {event_id:'evt_dispute_close',provider_status:'lost'}
+   ]);
    assert.equal(hasStripeRentalDisputeHold(disputeDb,bookingId),true);
    assert.equal(hasStripeRentalDisputeHold(disputeDb,depositBookingId),false);
  }finally{disputeDb.close();}
