@@ -812,3 +812,9 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 
 - `47840c6` diegimas `c03c2a46-0d50-4564-a990-b5160dc046b5` uždaroje Railway produkcijoje SUCCESS. Du tiksliniai testai PASS. Komerciniame režime aktyvioms nuomoms pasibaigus grąžinimo dienai Vilniaus laiku kuriamas vienas paskyros pranešimas kiekvienai šaliai. Administratorius gali atidaryti įprastą negrąžinimo ginčą. Mokėjimo ar užstato operacija nepradedama.
 - Pilnas pavėluoto grąžinimo finansinis ciklas, įskaitant pasibaigusią autorizaciją, dar atviras. Produkcijos autentifikuotas testas neatliktas. Railway kintamųjų inventoriuje yra LIVE raktų kandidatai, aktyviųjų Stripe raktų ir LEGAL deklaracijų nėra. Kandidatų tinkamumas pirmam IV ar juridiniam nuomotojui šiame etape nepatvirtintas. Atsarginių kopijų kainodara nevertinta iš naujo. **NO-GO**.
+
+
+### 2026-12-08. Grąžinto daikto atšaukto užstato sutikrinimas
+
+- `b9de42e`, uždaros produkcijos Railway diegimas `26bcd78f-5e83-4a26-96f0-077d63cda8e6` SUCCESS. Administratorius po abiejų šalių patvirtinto tinkamos būklės grąžinimo gali tik skaitydamas sutikrinti susietą Stripe užstatą, kai autorizacija atšaukta, nuskaičiuota suma lygi nuliui ir nėra kitų finansinių sulaikymų. Nuimamas tik netikėto atšaukimo sulaikymas. Tikslinis integracinis testas patvirtino įprastos išmokos kelio atkūrimą izoliuotame Stripe pakaitale. Negrąžinto daikto atvejis lieka užblokuotas.
+- Paskyros pranešimai abiem šalims ir administratoriaus formos tekstai pateikti LT, EN, ES, DE ir RU. Izoliuotos tekstų patikros PASS. Faktinis autentifikuotas production bandymas ir kiti atviri paleidimo vartai dar nepatvirtinti. **NO-GO**.
