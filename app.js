@@ -1435,8 +1435,15 @@ renderUniversalListings();
 
 const listingModal=document.getElementById('listingModal');
 let listingModalReturnFocus=null;
+let listingPhotoGeneration=0;
+function invalidateListingPhotoUpload(){
+  listingPhotoGeneration+=1;
+  const input=document.getElementById('listingPhotos');
+  if(input)input.dataset.uploading='false';
+}
 function closeListingModalAccessible(){
   if(!listingModal) return;
+  invalidateListingPhotoUpload();
   listingModal.classList.remove('open');
   listingModal.setAttribute('aria-hidden','true');
   if(listingModalReturnFocus?.isConnected) listingModalReturnFocus.focus();
@@ -1445,6 +1452,7 @@ document.getElementById('navListItemBtn')?.addEventListener('click',()=>document
 document.getElementById('openListingFormBtn')?.addEventListener('click',()=>{
   if(!currentSupplier()){ openAuth('register'); return; }
   editingListing=null;
+  invalidateListingPhotoUpload();
   document.getElementById('listingForm').reset();
   document.getElementById('listingPhotos').required=true;
   pendingListingPhotoUrls=[];
@@ -4306,13 +4314,15 @@ async function fileToDataUrl(file){
   });
 }
 
-async function uploadListingPhotos(files){
+async function uploadListingPhotos(files,isCurrent){
   const selected=[...files];
   if(selected.length<2||selected.length>5)
     throw new Error('Privaloma pasirinkti nuo 2 iki 5 nuotraukų.');
   const urls=[];
   for(const file of selected){
+    if(!isCurrent())return [];
     const dataUrl=await fileToDataUrl(file);
+    if(!isCurrent())return [];
     const result=await apiJson('/api/uploads/image',{
       method:'POST',
       body:JSON.stringify({dataUrl,fileName:file.name})
@@ -4323,18 +4333,24 @@ async function uploadListingPhotos(files){
 }
 
 document.getElementById('listingPhotos')?.addEventListener('change',async e=>{
+  const input=e.target;
+  const generation=++listingPhotoGeneration;
+  const isCurrent=()=>generation===listingPhotoGeneration;
   const preview=document.getElementById('listingPhotoPreview');
   pendingListingPhotoUrls=[];
   preview.textContent=window.RentInOrbitI18n?.t?.('Uploading photos…')||'Įkeliamos nuotraukos…';
-  e.target.dataset.uploading='true';
+  input.dataset.uploading='true';
   try{
-    pendingListingPhotoUrls=await uploadListingPhotos(e.target.files);
+    const urls=await uploadListingPhotos(input.files,isCurrent);
+    if(!isCurrent())return;
+    pendingListingPhotoUrls=urls;
     preview.innerHTML=pendingListingPhotoUrls.map(url=>`<img src="${escapeHtml(url)}" alt="">`).join('');
   }catch(err){
+    if(!isCurrent())return;
     pendingListingPhotoUrls=[];
     preview.textContent=err.message||'Nuotraukų įkelti nepavyko.';
   }finally{
-    e.target.dataset.uploading='false';
+    if(isCurrent())input.dataset.uploading='false';
   }
 });
 
