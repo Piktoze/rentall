@@ -510,3 +510,58 @@ test('LIVE-shaped partial cancellation requires approval and an accounting serie
   assert.equal(f.calls.refund,0);
  }
 });
+
+test('partial cancellation with deposit waits for provider-confirmed deposit release',async()=>{
+ const options={COMMERCIAL_SCT_LIVE_PARTIAL_CANCELLATION_APPROVED:'true',COMMISSION_ACCOUNTING_REVIEWED:'true',COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'};
+ const f=await fixture('platform',options),id=await booking(f,undefined,100);
+ d.db.prepare("INSERT OR IGNORE INTO commission_series VALUES(?,0,'synthetic_test_only')").run(new Date().getUTCFullYear());
+ await f.service.createPayment(id);
+ const deposit=f.pis[0];
+ Object.assign(deposit,{status:'requires_capture',amount_capturable:10000,amount_received:0,
+  latest_charge:{payment_method_details:{card:{capture_before:Date.parse('2100-01-01')/1000}}}});
+ await f.service.createPayment(id);
+ const rental=f.pis.at(-1),chargeId='ch_partialDeposit';
+ Object.assign(rental,{status:'succeeded',amount_received:rental.amount,latest_charge:chargeId});
+ f.charges.push({id:chargeId,livemode:true,payment_intent:rental.id,status:'succeeded',paid:true,captured:true,
+  amount:10000,amount_captured:10000,amount_refunded:0,refunded:false,disputed:false,currency:'eur',balance_transaction:'txn_runtime'});
+ await f.service.settle(id);
+ deposit.amount_received=100;
+ await assert.rejects(f.service.refund(id,5000),{code:'SCT_CANCELLATION_DEPOSIT_NOT_READY'});
+ assert.equal(f.calls.refund,0);
+ deposit.amount_received=0;
+ await f.service.refund(id,5000);
+ await assert.rejects(f.service.transfer(id),{code:'SCT_CANCELLATION_NOT_READY'});
+ let releaseCalls=0;
+ f.stripe.paymentIntents.cancel=async intentId=>{
+  assert.equal(intentId,deposit.id);
+  releaseCalls++;
+  Object.assign(deposit,{status:'canceled',amount_capturable:0});
+  return deposit;
+ };
+ await f.service.sweep();
+ await f.service.sweep();
+ assert.equal(releaseCalls,1);
+ assert.equal(f.calls.refund,1);
+ assert.equal(f.calls.transfer,1);
+ assert.equal(f.transfers[0].amount,4250);
+ assert.equal(d.db.prepare("SELECT amount_cents FROM commission_documents WHERE booking_id=? AND kind='invoice'").get(id).amount_cents,750);
+});
+
+test('accounting reconciliation credits only provider-proven post-invoice refunds and is idempotent',async()=>{
+ const f=await fixture(),id=await booking(f);
+ await f.service.createPayment(id);f.paid(id);await f.service.settle(id);returned(id);
+ await f.service.transfer(id);
+ const charge=f.charges[0], intent=f.pis[0];
+ const refund={id:'re_creditVerified',livemode:true,currency:'eur',charge:charge.id,payment_intent:intent.id,amount:2500,status:'pending'};
+ f.refunds.push(refund);
+ await assert.rejects(f.service.reconcileRefundCredit(id),{code:'SCT_CREDIT_REFUND_PROOF_REQUIRED'});
+ refund.status='succeeded';
+ await assert.rejects(f.service.reconcileRefundCredit(id),{code:'SCT_CREDIT_REFUND_PROOF_REQUIRED'});
+ charge.amount_refunded=2500;
+ const first=await f.service.reconcileRefundCredit(id);
+ assert.equal(first.amountCents,375);
+ assert.deepEqual(await f.service.reconcileRefundCredit(id),first);
+ assert.equal(d.db.prepare("SELECT COUNT(*) n FROM commission_documents WHERE kind='credit' AND booking_id=?").get(id).n,1);
+ assert.equal(f.calls.refund,0);
+ assert.equal(f.calls.transfer,1);
+});

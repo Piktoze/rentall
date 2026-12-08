@@ -41,9 +41,9 @@ export function createCommissionCompletion({db,env={},depositSettlementEnabled=f
   const cancellationAllowed=process.env.NODE_ENV==='test'&&env.NODE_ENV==='test'&&env.COMMERCIAL_CANCELLATION_REHEARSAL==='true'||
    env.STRIPE_MODE==='live'&&env.COMMERCIAL_SCT_LIVE_PARTIAL_CANCELLATION_APPROVED==='true'&&env.COMMISSION_ACCOUNTING_REVIEWED==='true';
   if(cancellation&&!cancellationAllowed)fail('COMMISSION_CANCELLATION_NOT_APPROVED');
-  if(cancellation&&(b.status!=='cancelled'||b.hold_reason||Number(b.security_deposit_amount||0)!==0))fail('COMMISSION_COMPLETION_NOT_READY');
   const releasedDeposit=depositSettlementEnabled&&b.stripe_mode===(env.STRIPE_MODE==='live'?'live':'test')&&
    b.security_deposit_status==='released'&&b.security_deposit_provider_status==='canceled'&&Boolean(b.security_deposit_payment_intent_id);
+  if(cancellation&&(b.status!=='cancelled'||b.hold_reason||(Number(b.security_deposit_amount||0)!==0&&!releasedDeposit)))fail('COMMISSION_COMPLETION_NOT_READY');
   const returnReadiness=readiness(id);
   const damaged=!cancellation&&damageCompletion(id);
   if(!cancellation&&(b.status!=='returned'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||(!damaged&&(!returnReadiness.bothAccepted||b.return_condition!=='good'||(Number(b.security_deposit_amount||0)!==0&&!releasedDeposit)))))fail('COMMISSION_COMPLETION_NOT_READY');

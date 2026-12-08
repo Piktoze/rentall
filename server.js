@@ -2388,6 +2388,7 @@ app.post('/api/admin/sct-commercial/bookings/:id/:action',requireRole('admin'),a
   if(action==='hold')return res.json(commercialRuntime.setHold(id,req.body?.reason));
   if(action==='reconcile')return res.json(await commercialRuntime.recover(id,req.body?.kind));
   if(action==='retry')return res.json(await commercialRuntime.retryUncertain(id,req.body?.kind));
+  if(action==='reconcile-credit')return res.json(await commercialRuntime.reconcileRefundCredit(id));
   return res.status(404).end();
  }catch(err){res.status(409).json({code:err.code||'COMMERCIAL_RECONCILIATION_REQUIRED'});}
 });
