@@ -14,7 +14,7 @@ import {installSupplierCommissionDocuments} from './modules/supplier-commission-
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
 import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
-import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
+import {frozenCatalogRequestAllowed,frozenPasswordRecoveryPage} from './modules/commercial-cutover-freeze.js';
 import {backupWrites,createBackupWriteCoordinator} from './modules/backup-write-coordinator.js';
 import {startCoordinatedBackupScheduler} from './ops/coordinated-backup-scheduler.js';
 import {createOnboardingOnly,onboardingOnlyWriteGuard} from './modules/connect-onboarding-only.js';
@@ -245,6 +245,13 @@ installSctPaymentReconciliationInbox(db);
 
 const app = express();
 if(frozenCatalog){
+ app.get(['/password-reset','/password-reset/complete'],(req,res)=>{
+  return res.set({
+   'Cache-Control':'no-store','Retry-After':'60','Referrer-Policy':'no-referrer',
+   'X-Robots-Tag':'noindex, nofollow, noarchive',
+   'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+  }).status(503).type('html').send(frozenPasswordRecoveryPage(pageLanguage(req)));
+ });
  app.use((req,res,next)=>{
   if(frozenCatalogRequestAllowed(req.method,req.path)){
    // Public catalog only, with no authenticated draft photos or session refresh.
