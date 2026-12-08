@@ -800,3 +800,9 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 
 - `5da4119`, uždaros produkcijos Railway diegimas `5e392115-5b69-4059-b154-02de78518fa8` SUCCESS. Trys izoliuoti integraciniai testai PASS. Laimėtas ginčas prieš išmoką leidžia įprastą pirmos išmokos kelią. Laimėtas po išmokos išlaiko ankstesnę išmoką. Pralaimėtas po išmokos reikalauja faktiškai Stripe patvirtinto viso susieto pervedimo grąžinimo, tada koreguoja vietines sumas ir išrašo kreditinį vieną kartą. Administratoriaus tapatybė ir pastaba įrašomos. Operacija Stripe pusėje tik skaito.
 - Palaikomas vienas visos nuomos sumos ginčas be užstato ir nuomos grąžinimų. Daliniai, kelių ginčų, užstato ir kombinuoti atvejai paliekami sulaikyti. Faktinis autorizuotas produkcijos sandoris nebuvo vykdytas. Nepriklausoma automatinė šifruota kopija atvira dėl išorinio 0 EUR kainodaros apribojimo. **NO-GO**.
+
+
+### 2026-12-08. Ginčas iki išmokos ir pakartotinio užbaigimo apsauga
+
+- `c659ec0`, uždaros produkcijos Railway diegimas `5acde56c-7ee2-4c9e-b6d9-23ae27fd5dfd` SUCCESS. Integruotas testas patvirtino visos nuomos sumos pralaimėto ginčo užbaigimą iki išmokos ir blokavimą antram ginčui prieš bei po webhook gavimo. Pakartotinis administratoriaus veiksmas tikrina aktualų Stripe ginčų sąrašą ir įrašus. Ankstesnis užbaigimas grąžinamas tik tam pačiam patvirtintam ginčui be naujo sulaikymo požymių.
+- Lietuvių, anglų, ispanų, vokiečių ir rusų kalbų formos žymos ir būsenų tekstai patikrinti izoliuotai. Kelių ginčų, dalies sumos, užstato ir ankstesnio dalinio grąžinimo atvejai lieka sulaikyti, kol įdiegtas jų finansinis užbaigimas. **NO-GO**.
