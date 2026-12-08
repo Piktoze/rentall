@@ -738,3 +738,9 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 - Railway paskutinių 24 h metrikose production disko naudojimo naujausias mėginys 0,04151 GB, išsiunčiamo srauto 0,000012531 GB per naujausią valandos mėginį. Tai dabartinės apkrovos duomenys, ne patvirtintas papildomų 0 EUR mokesčių įrodymas. Pakartotinio archyvo saugojimas ir tarnybos egress gali kainuoti. Kopijos grafikas nepradėtas, patvirtintas atkūrimas nekartotas. [Railway kainodara](https://docs.railway.com/storage-buckets/billing).
 - Produkcijos numeracijos įrašas dar neperskaitytas iš faktinės SQLite. Teisiniai patvirtinimai nepriskirti pagal prielaidą. Komercinis aktyvavimas **NO-GO**. Domenai ir aktyvūs mokėjimų vartai nepakeisti, jokių realių operacijų.
 - Po diegimo keturi neautentifikuoti POST į uždarą produkciją (nuomos intent, užstato intent, demo patvirtinimas ir administratoriaus užstato nuskaitymas) grąžino 403. Užklausose naudotas tuščias JSON ir išgalvotas rezervacijos ID. Būsena iš aktyvios paskyros tiesiogiai netikrinta.
+
+### 2026-12-08. Abiejų Stripe LIVE paslapčių atitiktis
+
+- **Platforma PASS**: Stripe LIVE Workbench `we_1UhZD4LlutaSFdau8mZId4AC` reikšmė tiksliai sutampa su Railway production `STRIPE_LIVE_PREFLIGHT_PLATFORM_SECRET`.
+- **Connect PASS**: Stripe LIVE Workbench `we_1UhZDELlutaSFdauoCHKT3vy` reikšmė tiksliai sutampa su Railway production `STRIPE_LIVE_PREFLIGHT_CONNECT_SECRET`.
+- Palyginta tik atmintyje. Railway laukiančiame pakete yra tik atskiras slaptažodžio atkūrimo kodo commit; webhook kintamieji matomi esamoje production konfigūracijoje. Paskirties URL, aktyvūs mokėjimų vartai ir domenai nepakeisti. Šis PASS įrodo konfigūracijos reikšmių atitiktį, o tikro LIVE pristatymo bei retry patikra lieka atvira. Ankstesnės sintetinės regresijos nekartotos.
