@@ -388,7 +388,13 @@ test('LIVE commission for returned deposit booking requires provider-confirmed r
  saveDeposit.run('released','requires_capture',id);
  assert.throws(()=>f.service.commission.invoice(id),{code:'COMMISSION_COMPLETION_NOT_READY'});
  saveDeposit.run('released','canceled',id);
+ const acceptedAt='2026-01-03T22:30:00.000Z';
+ const saveAcceptance=d.db.prepare('UPDATE commission_return_acceptance SET accepted_at=? WHERE booking_id=? AND party=?');
+ saveAcceptance.run('2026-01-03T21:59:00.000Z',id,'customer');
+ saveAcceptance.run(acceptedAt,id,'supplier');
  const document=f.service.commission.invoice(id);
+ assert.equal(JSON.parse(document.snapshot).serviceCompletedAt,acceptedAt);
+ assert.ok(Date.parse(document.issued_at)>Date.parse(acceptedAt));
  assert.equal(document.amount_cents,1500);
  assert.equal(f.service.commission.invoice(id).number,document.number);
 });

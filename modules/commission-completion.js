@@ -42,11 +42,12 @@ export function createCommissionCompletion({db,env={},depositSettlementEnabled=f
   if(cancellation&&(b.status!=='cancelled'||b.hold_reason||Number(b.security_deposit_amount||0)!==0))fail('COMMISSION_COMPLETION_NOT_READY');
   const releasedDeposit=depositSettlementEnabled&&b.stripe_mode===(env.STRIPE_MODE==='live'?'live':'test')&&
    b.security_deposit_status==='released'&&b.security_deposit_provider_status==='canceled'&&Boolean(b.security_deposit_payment_intent_id);
-  if(!cancellation&&(!readiness(id).bothAccepted||b.status!=='returned'||b.return_condition!=='good'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||(Number(b.security_deposit_amount||0)!==0&&!releasedDeposit)))fail('COMMISSION_COMPLETION_NOT_READY');
+  const returnReadiness=readiness(id);
+  if(!cancellation&&(!returnReadiness.bothAccepted||b.status!=='returned'||b.return_condition!=='good'||b.payment_status!=='paid'||b.hold_reason||b.stripe_refund_id||(Number(b.security_deposit_amount||0)!==0&&!releasedDeposit)))fail('COMMISSION_COMPLETION_NOT_READY');
   for(const table of ['rental_disputes','stripe_rental_disputes'])if(db.prepare("SELECT 1 FROM sqlite_master WHERE name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} WHERE booking_id=?`).get(id))fail('COMMISSION_UNRESOLVED_DISPUTE');
   if(env.COMMISSION_ISSUANCE_ENABLED!=='true')fail('COMMISSION_ISSUANCE_NOT_APPROVED');
   if(env.NODE_ENV!=='test'&&env.COMMISSION_ACCOUNTING_REVIEWED!=='true')fail('COMMISSION_ACCOUNTING_REVIEW_REQUIRED');
-  const decision=cancellation?db.prepare('SELECT refund_cents FROM commercial_cancellation_rehearsals WHERE booking_id=?').get(id):null;
+  const decision=cancellation?db.prepare('SELECT refund_cents,requested_ms FROM commercial_cancellation_rehearsals WHERE booking_id=?').get(id):null;
   if(cancellation&&!decision)fail('COMMISSION_CANCELLATION_DECISION_REQUIRED');
   const split=decision?previewCancellationSplit(b.amount_cents,decision.refund_cents,b.commission_bps):null;
   const feeCents=split?.platformCommissionCents??b.fee_cents;
@@ -56,7 +57,11 @@ export function createCommissionCompletion({db,env={},depositSettlementEnabled=f
   if(env.NODE_ENV!=='test'&&(!billing?.legal_name||!billing?.business_address||billing.reviewed!==1))fail('COMMISSION_RECIPIENT_BILLING_REVIEW_REQUIRED');
   const recipientUserId=db.prepare('SELECT user_id FROM app_users WHERE email=? COLLATE NOCASE').get(ownerEmail)?.user_id;
   if(!recipientUserId)fail('COMMISSION_RECIPIENT_ACCOUNT_REQUIRED');
-  const date=now(),n=number(date),snapshot=JSON.stringify({bookingId:id,recipientUserId,issuer:'Ieva Piktožė',activityCertificate:'751612',issuerAddress:'Paryžiaus Komunos g. 10-30, Klaipėda, 91151 Klaipėdos m. sav., Lietuva',recipientEmail:ownerEmail,recipientName:billing?.legal_name||null,recipientAddress:billing?.business_address||null,recipientRegistration:billing?.registration_number||null,description:'RentInOrbit tarpininkavimo paslauga',quantity:1,currency:'EUR',kind:'platform_commission',grossRentalCents:b.amount_cents,commissionCents:feeCents,commissionBps:b.commission_bps??PLATFORM_COST_POLICY.commissionBps,feePayer:'platform',vatStatus:'not_vat_registered',serviceCompletedAt:date.toISOString(),returnAcceptances:readiness(id).parties,...(split?{settlement:'cancellation',refundCents:split.refundCents,commissionBaseCents:split.retainedCents}:{})});
+  const date=now();
+  const completionTimes=decision?[decision.requested_ms]:returnReadiness.parties.map(({accepted_at})=>Date.parse(accepted_at));
+  if(completionTimes.some(time=>!Number.isFinite(time)||time<=0||time>date.getTime()))fail('COMMISSION_SERVICE_DATE_INVALID');
+  const serviceCompletedAt=new Date(Math.max(...completionTimes)).toISOString();
+  const n=number(date),snapshot=JSON.stringify({bookingId:id,recipientUserId,issuer:'Ieva Piktožė',activityCertificate:'751612',issuerAddress:'Paryžiaus Komunos g. 10-30, Klaipėda, 91151 Klaipėdos m. sav., Lietuva',recipientEmail:ownerEmail,recipientName:billing?.legal_name||null,recipientAddress:billing?.business_address||null,recipientRegistration:billing?.registration_number||null,description:'RentInOrbit tarpininkavimo paslauga',quantity:1,currency:'EUR',kind:'platform_commission',grossRentalCents:b.amount_cents,commissionCents:feeCents,commissionBps:b.commission_bps??PLATFORM_COST_POLICY.commissionBps,feePayer:'platform',vatStatus:'not_vat_registered',serviceCompletedAt,returnAcceptances:returnReadiness.parties,...(split?{settlement:'cancellation',refundCents:split.refundCents,commissionBaseCents:split.retainedCents}:{})});
   const r=db.prepare("INSERT INTO commission_documents(booking_id,kind,amount_cents,number,issued_at,snapshot) VALUES(?,'invoice',?,?,?,?)").run(id,feeCents,n,date.toISOString(),snapshot);return db.prepare('SELECT * FROM commission_documents WHERE document_id=?').get(r.lastInsertRowid);
  }).immediate();}
  function credit(invoiceId,amountCents,requestId,remainingCents){return db.transaction(()=>{
