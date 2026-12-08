@@ -14,6 +14,7 @@ import {installSupplierCommissionDocuments} from './modules/supplier-commission-
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
 import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
+import {closedLaunchInventory} from './modules/closed-launch-inventory.js';
 import {isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
 import {backupWrites,createBackupWriteCoordinator} from './modules/backup-write-coordinator.js';
@@ -445,6 +446,11 @@ const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialC
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
 if(isProductionListingIntake(process.env)){
  console.info(JSON.stringify({type:'production_commission_series_readback',...inspectCommissionSeries({db})}));
+ try{
+  console.info(JSON.stringify({type:'production_closed_launch_inventory',...closedLaunchInventory(db,process.env)}));
+ }catch{
+  console.warn(JSON.stringify({type:'production_closed_launch_inventory_unavailable'}));
+ }
 }
 const publicConnectPilot=generalLiveV1Connect||publicConnectPilotConfig(process.env);
 const publicLiveV1Webhook=Boolean(publicConnectPilot)&&standaloneLiveV1WebhookRequested;
