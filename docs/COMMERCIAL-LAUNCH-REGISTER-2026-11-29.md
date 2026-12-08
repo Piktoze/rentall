@@ -781,3 +781,10 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 - Operatorė matė Recipient Configuration Write, Account Links Write ir Accounts Write skiltyje `In your account`. `In connected accounts` Accounts eilutėje nėra pasirinkimo. Raktų teisės nepakeistos.
 - Kode platformos paskyros skaitymas ir v1 gavėjo bei išorinės banko sąskaitos nuskaitymas naudoja platformos klientą, gavėjo ID perduodamas kelyje. Kai kuriuose v1 išmokų nuskaitymuose naudojamas atskiras `Stripe-Account` kontekstas. V2 taip pat skaito konkretų gavėją per Accounts v2.
 - Tame pačiame Stripe palaikymo pokalbyje išsiųstas patikslinimas (Gmail `1a256a36d13301b2`) dėl platformos Accounts Write aprėpties konkretiems GET, tuščio prijungtų paskyrų stulpelio ir v2 gavėjo nuskaitymo leidimo. Matomi du v2 rašymo leidimai patvirtinti konfigūracijoje. Faktinė LIVE rakto autorizacija ir galutinis techninis PASS dar neįrodyti. V1 ir C2C būsenos nepakeistos; LIVE POST nevykdyti.
+
+
+### 2026-12-08. Ginčų įvykių istorija ir perjungimo sąlygos
+
+- Kodo commit `f78693a` saugo priimtų Stripe ginčo būsenų istoriją atskirai nuo dabartinės būsenos. Ankstesnėms eilutėms išsaugoma paskutinė turima būsena. Sintetinis pasirašytų webhook HTTP testas patvirtino tris istorijos įrašus, pakartojimo deduplikavimą ir finansinio sulaikymo išlaikymą po uždaryto ginčo. Faktinis Stripe finansinis sutikrinimas ir sulaikymo atlaisvinimas dar atviri.
+- Prieš domenų perjungimą būtina uždaryti finansinių ginčų, pavėluoto grąžinimo, teisinių ir apskaitos vartų klausimus. Būtini autorizuotos kliento bei nuomotojo paskyrų testai su faktiniu atkūrimo laišku, automatinės nepriklausomos šifruotos kopijos įrodymas ir tinkamo IV arba juridinio nuomotojo LIVE v1 parengties patikra.
+- Gavus operatorės leidimą perjungti domenus, laikyti naujų užsakymų mokėjimus uždarytus. Patvirtinti HTTPS, abiejų webhook paskirčių faktinį pristatymą bei deduplikavimą ir uždarytą checkout. Mokėjimus atverti tinkamiems nuomotojams tik su operatorės galutiniu leidimu. Pirmą realią nuomą atlieka operatorė. **NO-GO**.
