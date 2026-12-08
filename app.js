@@ -7893,6 +7893,23 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   });
 }
 
+const stripeDisputeSettlementCopy={
+ lt:{title:'Stripe ginčo finansinis užbaigimas',booking:'Rezervacijos ID',note:'Patikros pastaba',submit:'Sutikrinti ir užbaigti',loading:'Tikrinami Stripe duomenys…',won:'Ginčas laimėtas.',lost:'Ginčas pralaimėtas.',credit:'Kreditinis dokumentas',error:'Ginčo užbaigti nepavyko. Patikrinkite Stripe įrašus ir išmokos koregavimą.'},
+ en:{title:'Stripe dispute settlement',booking:'Booking ID',note:'Review note',submit:'Verify and settle',loading:'Checking Stripe records…',won:'Dispute won.',lost:'Dispute lost.',credit:'Credit note',error:'The dispute could not be settled. Check Stripe records and the payout adjustment.'},
+ es:{title:'Liquidación de disputa de Stripe',booking:'ID de reserva',note:'Nota de revisión',submit:'Verificar y liquidar',loading:'Comprobando los registros de Stripe…',won:'Disputa ganada.',lost:'Disputa perdida.',credit:'Nota de crédito',error:'No se pudo liquidar la disputa. Comprueba los registros de Stripe y el ajuste del pago.'},
+ de:{title:'Stripe-Zahlungsstreitfall abrechnen',booking:'Buchungs-ID',note:'Prüfvermerk',submit:'Prüfen und abrechnen',loading:'Stripe-Daten werden geprüft…',won:'Zahlungsstreitfall gewonnen.',lost:'Zahlungsstreitfall verloren.',credit:'Gutschrift',error:'Der Zahlungsstreitfall konnte nicht abgerechnet werden. Prüfe die Stripe-Daten und die Auszahlungskorrektur.'},
+ ru:{title:'Финансовое закрытие спора Stripe',booking:'ID бронирования',note:'Комментарий к проверке',submit:'Проверить и закрыть',loading:'Проверяем данные Stripe…',won:'Спор выигран.',lost:'Спор проигран.',credit:'Кредит-нота',error:'Не удалось закрыть спор. Проверьте данные Stripe и корректировку выплаты.'}
+};
+const stripeDisputeText=()=>stripeDisputeSettlementCopy[stripeLocale()]||stripeDisputeSettlementCopy.en;
+function renderStripeDisputeLabels(){
+  const copy=stripeDisputeText();
+  document.querySelectorAll('[data-stripe-dispute-copy]').forEach(label=>{
+    label.textContent=copy[label.dataset.stripeDisputeCopy];
+  });
+}
+renderStripeDisputeLabels();
+new MutationObserver(renderStripeDisputeLabels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+
 document.getElementById('stripeDisputeSettlementForm')?.addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.currentTarget;
@@ -7900,15 +7917,16 @@ document.getElementById('stripeDisputeSettlementForm')?.addEventListener('submit
   const button=form.querySelector('button');
   const data=new FormData(form);
   button.disabled=true;
-  message.textContent='Tikrinami Stripe duomenys…';
+  message.textContent=stripeDisputeText().loading;
   try{
     const bookingId=encodeURIComponent(String(data.get('bookingId')).trim());
     const result=await apiJson('/api/admin/sct-commercial/bookings/'+bookingId+'/settle-dispute',{
      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:data.get('note')})
     });
-    const outcome=result.outcome==='won'?'Ginčas laimėtas.':'Ginčas pralaimėtas.';
-    message.textContent=outcome+(result.credit_number?' Kreditinis dokumentas '+result.credit_number+'.':'');
+    const copy=stripeDisputeText();
+    const outcome=result.outcome==='won'?copy.won:copy.lost;
+    message.textContent=outcome+(result.credit_number?' '+copy.credit+' '+result.credit_number+'.':'');
   }catch{
-    message.textContent='Ginčo užbaigti nepavyko. Patikrinkite rezervaciją, Stripe balanso įrašus ir išmokos koregavimą.';
+    message.textContent=stripeDisputeText().error;
   }finally{button.disabled=false;}
 });

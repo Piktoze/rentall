@@ -626,3 +626,31 @@ test('verified won dispute permits the first payout through the normal transfer 
  await f.service.transfer(id);
  assert.equal(f.calls.transfer,1);
 });
+
+test('loss before payout stays closed to payment commands and cannot settle a later dispute using the first record',async()=>{
+ const f=await fixture(),id=await booking(f);
+ await f.service.createPayment(id);f.paid(id);await f.service.settle(id);returned(id);
+ const charge=f.charges[0],intent=f.pis[0];
+ const loss={id:'du_firstLoss',payment_intent:intent.id,charge:charge.id,currency:'eur',amount:10000,
+  status:'lost',livemode:true,balance_transactions:[
+   {id:'txn_OriginalDebit',currency:'eur',amount:-10000,fee:1500,net:-11500,status:'available'}]};
+ const next={...loss,id:'du_secondCase',status:'under_review'};
+ const cases=[loss];
+ f.stripe.disputes.list=async()=>({data:cases,has_more:false});
+ f.stripe.disputes.retrieve=async id=>cases.find(dispute=>dispute.id===id);
+ const notice=(id,object)=>({id,type:'charge.dispute.closed',livemode:true,data:{object}});
+ const review={actorId:'synthetic-admin',note:'Verified loss before supplier payout'};
+ await f.service.handleVerifiedEvent(notice('evt_firstLoss',loss));
+ const settled=await f.service.settleDispute(id,review);
+ assert.equal(settled.outcome,'lost');
+ assert.equal(settled.transfer_id,null);
+ assert.equal(settled.credit_number,null);
+ await assert.rejects(f.service.transfer(id),{code:'SCT_FINANCIAL_HOLD'});
+ cases.push(next);
+ await assert.rejects(f.service.settleDispute(id,review),{code:'SCT_DISPUTE_COMPLEX_REVIEW_REQUIRED'});
+ await f.service.handleVerifiedEvent(notice('evt_secondCase',next));
+ await assert.rejects(f.service.settleDispute(id,review),{code:'SCT_DISPUTE_COMPLEX_REVIEW_REQUIRED'});
+ assert.match(d.db.prepare('SELECT hold_reason FROM commercial_sct_enrollments WHERE booking_id=?').get(id).hold_reason,/du_secondCase/);
+ assert.equal(f.calls.transfer,0);
+ assert.equal(f.calls.refund,0);
+});

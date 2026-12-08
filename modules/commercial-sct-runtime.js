@@ -639,8 +639,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const evidenceVersion=()=>db.prepare('SELECT COUNT(*) n FROM commercial_sct_dispute_evidence WHERE booking_id=?').get(id).n;
   const initialEvidenceVersion=evidenceVersion();
   const prior=db.prepare('SELECT * FROM commercial_sct_dispute_settlements WHERE booking_id=?').get(id);
-  if(prior)return prior;
-  if(!hold||Number(booking.security_deposit_amount||0)!==0||cancellation(id)||command(id,'refund'))
+  if((!hold&&!prior)||Number(booking.security_deposit_amount||0)!==0||cancellation(id)||command(id,'refund'))
    fail('SCT_DISPUTE_COMPLEX_REVIEW_REQUIRED');
   const intent=await stripe.paymentIntents.retrieve(bound.paymentIntentId);
   const chargeId=idOf(intent?.latest_charge);
@@ -657,6 +656,15 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
      charge.amount_captured!==bound.amountCents||charge.amount_refunded!==0||refunds.length||disputes.length!==1)
    fail('SCT_DISPUTE_COMPLEX_REVIEW_REQUIRED');
   const dispute=await stripe.disputes.retrieve(disputes[0].id);
+  if(prior){
+   if(hold||evidenceVersion()!==initialEvidenceVersion||enrollment(id)?.hold_reason||
+      dispute?.id!==prior.dispute_id||disputes[0].id!==prior.dispute_id||dispute.status!==prior.outcome||
+      dispute.livemode!==live||dispute.currency!=='eur'||dispute.amount!==bound.amountCents||
+      idOf(dispute.charge)!==chargeId||idOf(dispute.payment_intent)!==intent.id||
+      db.prepare('SELECT 1 FROM commercial_sct_dispute_evidence WHERE booking_id=? AND dispute_id<>?').get(id,prior.dispute_id))
+    fail('SCT_DISPUTE_REVIEW_CHANGED');
+   return prior;
+  }
   if(!/^du_[A-Za-z0-9_]+$/.test(dispute?.id??'')||dispute.id!==disputes[0].id||dispute.livemode!==live||
      idOf(dispute.charge)!==chargeId||idOf(dispute.payment_intent)!==intent.id||dispute.currency!=='eur'||
      dispute.amount!==bound.amountCents||!['won','lost'].includes(dispute.status)||
@@ -687,7 +695,11 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   }
   return db.transaction(()=>{
    const existing=db.prepare('SELECT * FROM commercial_sct_dispute_settlements WHERE booking_id=?').get(id);
-   if(existing)return existing;
+   if(existing){
+    if(existing.dispute_id!==dispute.id||existing.outcome!==dispute.status||
+       evidenceVersion()!==initialEvidenceVersion||enrollment(id)?.hold_reason)fail('SCT_DISPUTE_REVIEW_CHANGED');
+    return existing;
+   }
    if(evidenceVersion()!==initialEvidenceVersion||enrollment(id)?.hold_reason!==hold||binding(id).paymentIntentId!==intent.id||command(id,'refund')||
       JSON.stringify(command(id,'transfer'))!==JSON.stringify(transfer)||
       db.prepare('SELECT 1 FROM commercial_sct_hold_evidence WHERE booking_id=? AND reason<>?').get(id,hold)||
