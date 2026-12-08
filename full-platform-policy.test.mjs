@@ -67,3 +67,14 @@ test('commercial translations remove obsolete pilot pricing and privacy placehol
    assert.equal(JSON.stringify([feeBase,privacyBase]),before);
  }
 });
+
+test('approved complaint intake and administrator review are present in five terms locales',()=>{
+ const headings={lt:/Skundų nagrinėjimas/,en:/Handling complaints/,es:/Gestión de reclamaciones/,de:/Beschwerdebearbeitung/,ru:/Рассмотрение жалоб/};
+ for(const [lang,heading] of Object.entries(headings)){
+  const content=fullPlatformPolicy(getPolicyPage(lang,'terms'),{key:'terms',lang,env:{}});
+  const section=content.sections.find(([title])=>heading.test(title));
+  assert.ok(section,lang);
+  assert.match(section[1][0],/info@rentinorbit\.com/);
+  assert.match(section[1][0],/14/);
+ }
+});

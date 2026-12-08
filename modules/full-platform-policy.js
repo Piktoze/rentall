@@ -1,7 +1,22 @@
 // Factual Lithuanian platform text. Unconfirmed tax/retention decisions stay explicit.
 // No catalog-only promises, no invented VAT status or provider deletion period.
 import {operatorTaxProfile} from './operator-tax-profile.js';
+const COMPLAINTS_COPY={
+ lt:['Skundų nagrinėjimas','Rašykite info@rentinorbit.com ir nurodykite rezervacijos numerį bei savo reikalavimą. Skundą registruoja ir nagrinėja RentInOrbit administratorius. Už galutinį atsakymą atsako operatorė. Taikytinais vartojimo ginčo atvejais per 14 dienų pateikiamas motyvuotas rašytinis atsakymas.'],
+ en:['Handling complaints','Write to info@rentinorbit.com with the booking reference and the outcome you request. The RentInOrbit administrator records and reviews your complaint. The operator is responsible for the final reply. In applicable consumer disputes, a reasoned written reply is provided within 14 days.'],
+ es:['Gestión de reclamaciones','Escriba a info@rentinorbit.com e indique la referencia de la reserva y su solicitud. El administrador de RentInOrbit registra y examina la reclamación. La operadora es responsable de la respuesta final. En los litigios de consumo aplicables se proporciona una respuesta escrita motivada en un plazo de 14 días.'],
+ de:['Beschwerdebearbeitung','Schreiben Sie an info@rentinorbit.com und nennen Sie die Buchungsnummer und Ihr Anliegen. Der Administrator von RentInOrbit erfasst und prüft die Beschwerde. Die Betreiberin ist für die abschließende Antwort verantwortlich. Bei einschlägigen Verbraucherstreitigkeiten erhalten Sie innerhalb von 14 Tagen eine begründete schriftliche Antwort.'],
+ ru:['Рассмотрение жалоб','Напишите на info@rentinorbit.com, указав номер бронирования и ваше требование. Администратор RentInOrbit регистрирует и рассматривает жалобу. За окончательный ответ отвечает оператор. В применимых потребительских спорах мотивированный письменный ответ предоставляется в течение 14 дней.']
+};
+
 export function fullPlatformPolicy(page,{key,lang='lt',env=process.env}={}){
+ const result=platformPolicy(page,{key,lang,env});
+ const complaints=COMPLAINTS_COPY[lang];
+ if(key==='terms'&&complaints)result.sections.push([complaints[0],[complaints[1]]]);
+ return result;
+}
+
+function platformPolicy(page,{key,lang,env}){
  if(lang==='en')return englishPlatformPolicy(page,{key,env});
  if(['es','de','ru'].includes(lang))return extendedLocalizedPolicy(page,{key,lang,env});
  if(lang!=='lt')return page;
