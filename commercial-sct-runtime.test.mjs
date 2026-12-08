@@ -477,11 +477,24 @@ test('provider dispute evidence keeps the original financial hold across duplica
  const opened={id:'evt_openDistinct',type:'charge.dispute.created',livemode:true,data:{object:dispute}};
  await f.service.handleVerifiedEvent(opened);
  dispute.status='won';
+ dispute.balance_transactions=[
+  {id:'txn_Withdrawn',currency:'eur',amount:-10000,fee:1500,net:-11500,status:'available'},
+  {id:'txn_Reinstated',currency:'eur',amount:10000,fee:0,net:10000,status:'available'}
+ ];
  const closed={...opened,id:'evt_closeDistinct',type:'charge.dispute.closed'};
  await f.service.handleVerifiedEvent(closed);
  await f.service.handleVerifiedEvent(closed);
  assert.equal(d.db.prepare('SELECT hold_reason FROM commercial_sct_enrollments WHERE booking_id=?').get(id).hold_reason,'Existing reconciliation required');
  assert.deepEqual(d.db.prepare('SELECT provider_status AS status FROM commercial_sct_dispute_evidence WHERE booking_id=? ORDER BY rowid').all(id),[{status:'under_review'},{status:'won'}]);
+ const balance=d.db.prepare('SELECT outcome,entries_json FROM commercial_sct_dispute_balance_evidence WHERE event_id=?').get(closed.id);
+ assert.equal(balance.outcome,'won');
+ assert.deepEqual(JSON.parse(balance.entries_json).map(entry=>entry.net),[-11500,10000]);
+ dispute.status='lost';
+ dispute.balance_transactions.pop();
+ await f.service.handleVerifiedEvent({...closed,id:'evt_lossDistinct'});
+ const loss=d.db.prepare('SELECT outcome,entries_json FROM commercial_sct_dispute_balance_evidence WHERE event_id=?').get('evt_lossDistinct');
+ assert.equal(loss.outcome,'lost');
+ assert.equal(JSON.parse(loss.entries_json)[0].net,-11500);
  assert.equal(f.calls.transfer,0);
 });
 

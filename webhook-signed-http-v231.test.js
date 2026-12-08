@@ -290,7 +290,7 @@ try{
  assert.equal(depositStatus().status,'captured','Late authorized event must not reopen captured deposit');
  const disputeEvent=(id,type,status,created,overrides={})=>({
    id,type,account:accountId,created,livemode:false,data:{object:{
-     id:'dp_test_rental',object:'dispute',charge:'ch_test_rental',
+     id:'du_test_rental',object:'dispute',charge:'ch_test_rental',
      payment_intent:paymentIntentId,amount:10000,currency:'eur',status,...overrides
    }}
  });
@@ -333,7 +333,7 @@ try{
  const disputeDb=new Database(dbPath,{readonly:true,fileMustExist:true});
  try{
    assert.deepEqual(disputeDb.prepare(`SELECT event_id,provider_status FROM stripe_rental_dispute_evidence
-     WHERE dispute_id=? ORDER BY event_created,event_rank`).all('dp_test_rental'),[
+     WHERE dispute_id=? ORDER BY event_created,event_rank`).all('du_test_rental'),[
      {event_id:'evt_dispute_open',provider_status:'needs_response'},
      {event_id:'evt_dispute_update',provider_status:'under_review'},
      {event_id:'evt_dispute_close',provider_status:'lost'}

@@ -41,7 +41,7 @@ export function recordStripeRentalDispute(db,event,{getBooking,accountForBooking
   const intent=objectId(dispute?.payment_intent);
   const charge=objectId(dispute?.charge);
   const rank=eventRank[event.type];
-  if(!rank||!event.account||!dispute?.id?.startsWith('dp_')||!intent?.startsWith('pi_')||
+  if(!rank||!event.account||!/^du_[A-Za-z0-9_]+$/.test(dispute?.id??'')||!intent?.startsWith('pi_')||
      !charge?.startsWith('ch_')||!Number.isSafeInteger(event.created)||event.created<=0||
      typeof dispute.status!=='string'||!dispute.status||!Number.isSafeInteger(dispute.amount)||
      dispute.amount<=0||dispute.currency!=='eur')return 'invalid';

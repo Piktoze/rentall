@@ -4,6 +4,21 @@ const oid=v=>typeof v==='string'?v:v?.id;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 export function createCommercialWebhookHandler({db,stripe,runtime,platformAccount,live=true}){
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_events(event_id TEXT PRIMARY KEY,event_type TEXT NOT NULL,object_id TEXT NOT NULL,status TEXT NOT NULL)`);
+ db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_dispute_balance_evidence(
+  event_id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, dispute_id TEXT NOT NULL,
+  outcome TEXT NOT NULL, disputed_cents INTEGER NOT NULL, entries_json TEXT NOT NULL)`);
+ function saveDisputeBalance(eventId,bookingId,dispute){
+  if(!['won','lost'].includes(dispute.status)||!Array.isArray(dispute.balance_transactions))return;
+  const entries=dispute.balance_transactions.map(item=>{
+   if(!/^txn_[A-Za-z0-9]+$/.test(item?.id??'')||item.currency!=='eur'||
+      ![item.amount,item.fee,item.net].every(Number.isSafeInteger)||item.amount-item.fee!==item.net)
+    fail('COMMERCIAL_DISPUTE_BALANCE_READBACK_MISMATCH');
+   return {id:item.id,amount:item.amount,fee:item.fee,net:item.net,status:item.status};
+  });
+  if(new Set(entries.map(item=>item.id)).size!==entries.length)fail('COMMERCIAL_DISPUTE_BALANCE_READBACK_MISMATCH');
+  db.prepare('INSERT OR IGNORE INTO commercial_sct_dispute_balance_evidence VALUES(?,?,?,?,?,?)')
+   .run(eventId,bookingId,dispute.id,dispute.status,dispute.amount,JSON.stringify(entries));
+ }
  const inFlight=new Set();
  return async function handleVerifiedEvent(event){
   const object=event?.data?.object;
@@ -80,6 +95,7 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
     runtime.damage?.adjustment(event.id,bookingId,'dispute',dispute.id,dispute.amount,dispute.status);
     runtime.setHold(bookingId,'Stripe deposit dispute '+dispute.id+' requires ledger reconciliation',
      {eventId:event.id,disputeId:dispute.id,providerStatus:dispute.status});
+    saveDisputeBalance(event.id,bookingId,dispute);
     return {handled:true};
    }
   }
@@ -114,6 +130,7 @@ export function createCommercialWebhookHandler({db,stripe,runtime,platformAccoun
     // Even closed/won disputes retain the hold until an independently reviewed ledger reconciliation.
     runtime.setHold(bookingId,'Stripe dispute '+dispute.id+' requires ledger reconciliation',
      {eventId:event.id,disputeId:dispute.id,providerStatus:dispute.status});
+    saveDisputeBalance(event.id,bookingId,dispute);
    }else if(event.type==='payment_intent.payment_failed'){
     // Neither a failed webhook nor a failed attempt proves the absence of a later payment.
     // Keep the unpaid intent reusable; no cancellation or refund is inferred here.
