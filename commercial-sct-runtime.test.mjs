@@ -668,13 +668,17 @@ test('admin reconciles a canceled late-return authorization without Stripe write
   amount:10000,amount_captured:10000,amount_refunded:0,refunded:false,disputed:false,currency:'eur',balance_transaction:'txn_runtime'});
  await f.service.settle(id);
  f.stripe.paymentIntents.cancel=async()=>assert.fail('provider cancel must not be called');
- const review={reconcileOnly:true,reconcileCanceledDeposit:true};
+ const review={reconcileOnly:true,reconcileCanceledDeposit:true,actorId:'synthetic-admin',note:'Verified Stripe authorization expired'};
+ await assert.rejects(f.service.releaseDeposit(id,{...review,note:''}),{code:'SCT_DEPOSIT_REVIEW_REQUIRED'});
  await assert.rejects(f.service.releaseDeposit(id,review),{code:'SCT_DEPOSIT_RELEASE_NOT_READY'});
  Object.assign(deposit,{status:'canceled',amount_capturable:0});
  await f.service.handleVerifiedEvent({id:'evt_lateCanceled',type:'payment_intent.canceled',livemode:true,data:{object:deposit}});
  assert.match(d.db.prepare('SELECT hold_reason FROM commercial_sct_enrollments WHERE booking_id=?').get(id).hold_reason,/Deposit canceled/);
  returned(id);
  await f.service.releaseDeposit(id,review);
+ await f.service.releaseDeposit(id,{...review,actorId:'another-reviewer',note:'Repeated verification'});
+ assert.deepEqual(d.db.prepare(`SELECT actor_id,review_note,intent_id FROM commercial_sct_deposit_release_reviews
+   WHERE booking_id=?`).all(id),[{actor_id:review.actorId,review_note:review.note,intent_id:deposit.id}]);
  assert.equal(d.getRentalBookingById(id).securityDepositStatus,'released');
  await f.service.transfer(id);
  assert.equal(f.calls.transfer,1);

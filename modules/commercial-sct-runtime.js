@@ -331,7 +331,13 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    fail('SCT_CANCELLATION_DEPOSIT_NOT_READY');
   return intent.id;
  }
- async function releaseDeposit(id,{reconcileOnly=false,reconcileCanceledDeposit=false}={}){
+ db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_deposit_release_reviews(
+  booking_id TEXT NOT NULL, intent_id TEXT NOT NULL, actor_id TEXT NOT NULL,
+  review_note TEXT NOT NULL, reviewed_at TEXT NOT NULL,
+  PRIMARY KEY(booking_id,intent_id))`);
+ async function releaseDeposit(id,{reconcileOnly=false,reconcileCanceledDeposit=false,actorId,note}={}){
+  if(reconcileCanceledDeposit&&(typeof actorId!=='string'||!actorId.trim()||
+     typeof note!=='string'||note.trim().length<8||note.trim().length>1000))fail('SCT_DEPOSIT_REVIEW_REQUIRED');
   if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const bound=binding(id), booking=row(id), intentId=booking.security_deposit_payment_intent_id;
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
@@ -365,8 +371,13 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    WHERE booking_id=? AND security_deposit_payment_intent_id=? AND security_deposit_status!='captured'`)
     .run(verifiedAt,verifiedAt,id,intentId);
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
-  if(reconcileCanceledDeposit)db.prepare('UPDATE commercial_sct_enrollments SET hold_reason=NULL WHERE booking_id=? AND hold_reason=?')
-   .run(id,unexpectedDepositHold);
+  if(reconcileCanceledDeposit){
+   db.prepare(`INSERT INTO commercial_sct_deposit_release_reviews
+    (booking_id,intent_id,actor_id,review_note,reviewed_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(booking_id,intent_id) DO NOTHING`).run(id,intentId,actorId,note.trim(),verifiedAt);
+   db.prepare('UPDATE commercial_sct_enrollments SET hold_reason=NULL WHERE booking_id=? AND hold_reason=?')
+    .run(id,unexpectedDepositHold);
+  }
   return {status:'released'};
   }).immediate();
  }

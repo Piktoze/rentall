@@ -229,6 +229,7 @@ export function legalLaunchReadinessReport(env=process.env){
   const checks=[
     {id:'operator_identity',ready:operatorName.length>=2},
     {id:'operator_legal_form',ready:legalForm.length>=2},
+    {id:'operator_certificate',ready:Boolean(value('LEGAL_IV_CERTIFICATE',env))},
     {id:'operator_service_address',ready:address.length>=8},
     {id:'operator_contact',ready:validEmail(support)},
     {id:'complaints_contact',ready:validEmail(complaints)},

@@ -21,6 +21,7 @@ const base={
  MAPS_PROVIDER:'stub',SMS_PROVIDER:'disabled',PUSH_PROVIDER:'disabled',
  LEGAL_OPERATOR_NAME:'Synthetic Operator for Tests',
  LEGAL_OPERATOR_LEGAL_FORM:'synthetic-business-form',
+ LEGAL_IV_CERTIFICATE:'SYNTHETIC-CERTIFICATE',
  LEGAL_OPERATOR_ADDRESS:'Synthetic registered address, EU',
  LEGAL_SUPPORT_EMAIL:'support@example.invalid',
  LEGAL_COMPLAINTS_EMAIL:'complaints@example.invalid',
