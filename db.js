@@ -1,4 +1,4 @@
-import {inspectListingIntakeStorage} from './modules/listing-intake-storage.js';
+import {inspectListingIntakeStorage,isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {listingIntakeAccess} from './modules/listing-intake-access.js';
 import {listingIntakeInitialPassword} from './modules/listing-intake-admin.js';
 import {commercialCutoverFreezeEnabled,prepareFrozenCatalog} from './modules/commercial-cutover-freeze.js';
@@ -33,7 +33,7 @@ if (listingIntakeOnly) {
   listingIntakeAccess(env);
   const storage = inspectListingIntakeStorage(env);
   if (env.RENTINORBIT_CATALOG_ONLY !== 'false' ||
-      env.EMAIL_PROVIDER !== 'resend' || env.EMAIL_WORKER_ENABLED !== 'true' ||
+      env.EMAIL_PROVIDER !== 'resend' || (env.EMAIL_WORKER_ENABLED !== 'true' && !isProductionListingIntake(env)) ||
       !/^re_[A-Za-z0-9_-]{8,}$/.test(env.RESEND_API_KEY || '') ||
       dbPath !== storage.db || runtimeConfig.uploadsDir !== storage.uploads) {
     fail('LISTING_INTAKE_RUNTIME_CONFIG_INVALID');
