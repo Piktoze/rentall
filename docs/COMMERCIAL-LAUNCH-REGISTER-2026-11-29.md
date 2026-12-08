@@ -818,3 +818,10 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 
 - `b9de42e`, uždaros produkcijos Railway diegimas `26bcd78f-5e83-4a26-96f0-077d63cda8e6` SUCCESS. Administratorius po abiejų šalių patvirtinto tinkamos būklės grąžinimo gali tik skaitydamas sutikrinti susietą Stripe užstatą, kai autorizacija atšaukta, nuskaičiuota suma lygi nuliui ir nėra kitų finansinių sulaikymų. Nuimamas tik netikėto atšaukimo sulaikymas. Tikslinis integracinis testas patvirtino įprastos išmokos kelio atkūrimą izoliuotame Stripe pakaitale. Negrąžinto daikto atvejis lieka užblokuotas.
 - Paskyros pranešimai abiem šalims ir administratoriaus formos tekstai pateikti LT, EN, ES, DE ir RU. Izoliuotos tekstų patikros PASS. Faktinis autentifikuotas production bandymas ir kiti atviri paleidimo vartai dar nepatvirtinti. **NO-GO**.
+
+
+### 2026-12-08. Užstato sutikrinimo atsekamumas ir teisinis vartas
+
+- `a9f9390`, uždaros produkcijos Railway diegimas `e1faf77f-2a06-4cbb-84dd-4c716800b222` SUCCESS. Sutikrinant atšauktą užstatą reikalaujama administratoriaus patikros pastabos. Atsekamumo įrašas su sesijos administratoriaus ID, Stripe užstato ID ir laiku išsaugomas toje pačioje transakcijoje kaip užstato ir sulaikymo būsena. Pakartojimas pirmojo įrašo neperrašo.
+- Teisinio paleidimo vartas taip pat reikalauja veiklos pažymos numerio, kurį naudoja viešų dokumentų šablonai. Vartų pritaikymas nereiškia teisinių ar apskaitos dokumentų patvirtinimo. Tikslinis užstato testas ir dvi pakeistų vartų patikros PASS.
+- Faktinė operatorės rekvizitų ir apskaitos peržiūra, autentifikuotas produkcijos ciklas su atkūrimo laišku, pirmojo LIVE v1 nuomotojo parengtis, negrąžinto daikto finansinis užbaigimas ir sudėtingi ginčai vis dar atviri. **NO-GO**.
