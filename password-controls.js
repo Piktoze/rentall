@@ -10,7 +10,8 @@
       invalid:'This link has expired or has already been used. Request a new link.',
       limited:'Too many attempts. Wait and try again.', failed:'Something went wrong. Try again later.',
       network:'Connection error. Try again later.', sent:'If the account exists, we sent a password reset link.',
-      changed:'Your password was changed. Sign in again.'
+      changed:'Your password was changed. Sign in again.',
+      unavailable:'Password recovery is temporarily unavailable. Please try again later.'
     },
     lt: {
       show:'Rodyti slaptažodį', hide:'Slėpti slaptažodį', repeat:'Pakartokite slaptažodį',
@@ -22,7 +23,8 @@
       invalid:'Nuoroda nebegalioja arba jau panaudota. Paprašykite naujos nuorodos.',
       limited:'Per daug bandymų. Palaukite ir bandykite dar kartą.', failed:'Nepavyko. Bandykite vėliau.',
       network:'Ryšio klaida. Bandykite vėliau.', sent:'Jei paskyra egzistuoja, išsiuntėme slaptažodžio atkūrimo nuorodą.',
-      changed:'Slaptažodis pakeistas. Prisijunkite iš naujo.'
+      changed:'Slaptažodis pakeistas. Prisijunkite iš naujo.',
+      unavailable:'Slaptažodžio atkūrimas laikinai nepasiekiamas. Pabandykite vėliau.'
     },
     es: {
       show:'Mostrar contraseña', hide:'Ocultar contraseña', repeat:'Repite la contraseña',
@@ -34,7 +36,8 @@
       invalid:'El enlace ha caducado o ya se ha utilizado. Solicita uno nuevo.',
       limited:'Demasiados intentos. Espera y vuelve a intentarlo.', failed:'Algo salió mal. Inténtalo más tarde.',
       network:'Error de conexión. Inténtalo más tarde.', sent:'Si la cuenta existe, hemos enviado un enlace de recuperación.',
-      changed:'Se ha cambiado tu contraseña. Vuelve a iniciar sesión.'
+      changed:'Se ha cambiado tu contraseña. Vuelve a iniciar sesión.',
+      unavailable:'La recuperación de contraseña no está disponible temporalmente. Vuelve a intentarlo más tarde.'
     },
     de: {
       show:'Passwort anzeigen', hide:'Passwort ausblenden', repeat:'Passwort wiederholen',
@@ -46,7 +49,8 @@
       invalid:'Dieser Link ist abgelaufen oder wurde bereits verwendet. Fordere einen neuen an.',
       limited:'Zu viele Versuche. Warte und versuche es erneut.', failed:'Ein Fehler ist aufgetreten. Versuche es später erneut.',
       network:'Verbindungsfehler. Versuche es später erneut.', sent:'Falls das Konto existiert, haben wir einen Link zum Zurücksetzen gesendet.',
-      changed:'Dein Passwort wurde geändert. Melde dich erneut an.'
+      changed:'Dein Passwort wurde geändert. Melde dich erneut an.',
+      unavailable:'Das Zurücksetzen des Passworts ist vorübergehend nicht verfügbar. Versuche es später erneut.'
     },
     ru: {
       show:'Показать пароль', hide:'Скрыть пароль', repeat:'Повторите пароль',
@@ -58,7 +62,8 @@
       invalid:'Срок действия ссылки истёк или она уже использована. Запросите новую ссылку.',
       limited:'Слишком много попыток. Подождите и попробуйте снова.', failed:'Произошла ошибка. Попробуйте позже.',
       network:'Ошибка соединения. Попробуйте позже.', sent:'Если аккаунт существует, мы отправили ссылку для восстановления пароля.',
-      changed:'Ваш пароль изменён. Войдите снова.'
+      changed:'Ваш пароль изменён. Войдите снова.',
+      unavailable:'Восстановление пароля временно недоступно. Попробуйте позже.'
     }
   };
 

@@ -30,8 +30,9 @@ form.addEventListener('submit',async event=>{
    method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',
    body:JSON.stringify(complete?{token,password:field.value}:{email:field.value})});
   if(response.status===429){status.textContent=t('limited');return;}
-  const result=await response.json();
-  if(result.code==='RESET_LINK_INVALID'){field.value='';passwords.hide(form);showInvalidLink();return;}
+  if(response.status===503){status.textContent=t('unavailable');return;}
+  const result=await response.json().catch(()=>null);
+  if(result?.code==='RESET_LINK_INVALID'){field.value='';passwords.hide(form);showInvalidLink();return;}
   status.textContent=t(response.ok?(complete?'changed':'sent'):'failed');
   if(response.ok&&complete){field.value='';passwords.hide(form);form.hidden=true;}
  }catch{status.textContent=t('network');}

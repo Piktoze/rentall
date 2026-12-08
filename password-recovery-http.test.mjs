@@ -32,7 +32,17 @@ try{
  assert.equal((await (await fetch(env.APP_URL+'/api/auth/me',{headers:{cookie:'rentinorbit_session='+session.token}})).json()).user,null);
  for(let i=0;i<3;i++)assert.equal((await post('/api/auth/forgot-password',{email:'unknown@example.test'})).status,202);
  assert.equal((await post('/api/auth/forgot-password',{email:'unknown@example.test'})).status,429);
- const page=await fetch(env.APP_URL+'/password-reset');assert.equal(page.status,200);assert.equal(page.headers.get('referrer-policy'),'no-referrer');
+ for(const lang of ['lt','en','es','de','ru']){
+  for(const [route,field] of [['/password-reset','resetEmail'],['/password-reset/complete','resetPassword']]){
+   const page=await fetch(env.APP_URL+route+'?lang='+lang);
+   assert.equal(page.status,200);
+   assert.equal(page.headers.get('referrer-policy'),'no-referrer');
+   assert.match(page.headers.get('content-type'),/^text\/html/);
+   const html=await page.text();
+   assert.ok(html.includes('<html lang="'+lang+'"'));
+   assert.ok(html.includes('id="'+field+'"'));
+  }
+ }
  assert.equal((await fetch(env.APP_URL+'/password-reset.js')).status,200);
  console.log('PASS recovery HTTP: encrypted outbox, equal replies, fixed origin, CSRF, single use, session revocation, old/new login, IP throttle, page/script');
 }finally{child.kill('SIGTERM');await once(child,'exit');db.close();fs.rmSync(temp,{recursive:true,force:true});}

@@ -2315,7 +2315,7 @@ const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
    (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()))}):null;
 app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyPrefix:'password-reset-request'}),(req,res)=>{
  res.set('Cache-Control','no-store');
- if(!passwordRecovery)return res.status(503).json({error:'Slaptažodžio atkūrimas šiuo metu nepasiekiamas.'});
+ if(!passwordRecovery||productionIntakePreview)return res.status(503).json({code:'PASSWORD_RECOVERY_UNAVAILABLE'});
  try{if(listingIntakeSupplierEmailAllowed(req,req.body?.email))passwordRecovery.request(req.body?.email);}catch{console.warn(JSON.stringify({type:'password_recovery_queue_failed'}));}
  return res.status(202).json(RESET_REPLY);
 });
@@ -2355,7 +2355,7 @@ app.get(['/password-reset','/password-reset/complete'],(req,res)=>{
    ${complete?`<p><a href="/password-reset?lang=${lang}" id="requestAgain" data-password-copy="again" hidden>Paprašyti naujos nuorodos</a></p>`:''}
    <a href="/" data-password-copy="back">Grįžti ir prisijungti</a>
   </main>
-  <script src="/password-controls.js?v=1" defer></script><script src="/password-reset.js?v=2" defer></script>
+  <script src="/password-controls.js?v=2" defer></script><script src="/password-reset.js?v=3" defer></script>
  </html>`);
 });
 app.post('/api/admin/sct-test/recipients',requireRole('admin'),async(req,res)=>{
