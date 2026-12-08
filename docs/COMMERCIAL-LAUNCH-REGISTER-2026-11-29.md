@@ -788,3 +788,9 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 - Kodo commit `f78693a` saugo priimtų Stripe ginčo būsenų istoriją atskirai nuo dabartinės būsenos. Ankstesnėms eilutėms išsaugoma paskutinė turima būsena. Sintetinis pasirašytų webhook HTTP testas patvirtino tris istorijos įrašus, pakartojimo deduplikavimą ir finansinio sulaikymo išlaikymą po uždaryto ginčo. Faktinis Stripe finansinis sutikrinimas ir sulaikymo atlaisvinimas dar atviri.
 - Prieš domenų perjungimą būtina uždaryti finansinių ginčų, pavėluoto grąžinimo, teisinių ir apskaitos vartų klausimus. Būtini autorizuotos kliento bei nuomotojo paskyrų testai su faktiniu atkūrimo laišku, automatinės nepriklausomos šifruotos kopijos įrodymas ir tinkamo IV arba juridinio nuomotojo LIVE v1 parengties patikra.
 - Gavus operatorės leidimą perjungti domenus, laikyti naujų užsakymų mokėjimus uždarytus. Patvirtinti HTTPS, abiejų webhook paskirčių faktinį pristatymą bei deduplikavimą ir uždarytą checkout. Mokėjimus atverti tinkamiems nuomotojams tik su operatorės galutiniu leidimu. Pirmą realią nuomą atlieka operatorė. **NO-GO**.
+
+
+### 2026-12-08. Stripe ginčo balanso įrodymai
+
+- `fad524f`, uždaros produkcijos Railway diegimas `44421d40-0884-4332-9110-c67fa98de24a` SUCCESS. Integruotas pasirašytų webhook HTTP testas priėmė Stripe `du_` formato ginčą. Izoliuotame laimėjimo ir pralaimėjimo teste išsaugoti Stripe balanso įrašų identifikatoriai, sumos, mokesčiai ir neto, išlaikytas ankstesnis sulaikymas ir nerasta naujų išmokų.
+- Įrodymų nuskaitymas dar neužbaigia ginčo finansinio sutikrinimo, išmokos koregavimo, kreditavimo ar sulaikymo nuėmimo. Produkcijos autentifikuota regresija ir perjungimo pirmtakai atviri. **NO-GO**.
