@@ -825,3 +825,10 @@ Kito etapo darbai tęsiami savarankiškai iki saugos ar atskiro operatorės spre
 - `a9f9390`, uždaros produkcijos Railway diegimas `e1faf77f-2a06-4cbb-84dd-4c716800b222` SUCCESS. Sutikrinant atšauktą užstatą reikalaujama administratoriaus patikros pastabos. Atsekamumo įrašas su sesijos administratoriaus ID, Stripe užstato ID ir laiku išsaugomas toje pačioje transakcijoje kaip užstato ir sulaikymo būsena. Pakartojimas pirmojo įrašo neperrašo.
 - Teisinio paleidimo vartas taip pat reikalauja veiklos pažymos numerio, kurį naudoja viešų dokumentų šablonai. Vartų pritaikymas nereiškia teisinių ar apskaitos dokumentų patvirtinimo. Tikslinis užstato testas ir dvi pakeistų vartų patikros PASS.
 - Faktinė operatorės rekvizitų ir apskaitos peržiūra, autentifikuotas produkcijos ciklas su atkūrimo laišku, pirmojo LIVE v1 nuomotojo parengtis, negrąžinto daikto finansinis užbaigimas ir sudėtingi ginčai vis dar atviri. **NO-GO**.
+
+
+### 2026-12-08. Apskaitos teksto sutikrinimas ir produkcinio bandymo sąlygos
+
+- `4e855b2`, uždaros produkcijos Railway diegimas `5526d8cc-77b5-4fa0-ab5a-bbbd93475fbc` SUCCESS. Penkių kalbų komisinių puslapio tekstas suderintas su patvirtinta 2026 m. serijos pradžia. Išrašymas ir siuntimas priklauso nuo galutinės kreditavimo ir apskaitos peržiūros bei atskiro aktyvavimo. Visos penkios tikslinės šablono patikros praėjo.
+- Jau patvirtinti rekvizitai, ne PVM statusas, serijos pradžia, įprastos paslaugos užbaigimo data ir pagalbos bei privatumo kontaktas pakartotinai netvirtinami. Reikia autorizuoto rekvizitų šaltinio produkcijos konfigūracijai, patvirtinto skundų gavėjo ir atsakingo asmens, galutinės kreditavimo, išimčių datos ir saugojimo politikos peržiūros, leidimo realiam išrašymui.
+- Uždaro režimo atkūrimo užklausa blokuojama, o senos laiškų eilės paleidimas šiam testui netinka. Faktiniam ciklui reikalingi izoliuoti pakviesti testiniai klientas ir nuomotojas, pasiekiama testinė dėžutė ir atskiras naujo laiško pristatymo kelias. Faktinis gavimas ir prisijungimas šiuo vykdymu neįrodyti. **NO-GO**.
