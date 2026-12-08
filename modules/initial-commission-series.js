@@ -23,3 +23,14 @@ export function prepareInitialCommissionSeries({db,env,now=new Date(),inspect=in
   return {year,status:'prepared',lastNumber:0,activePlan:'STARTER'};
  }).immediate();
 }
+
+export function inspectCommissionSeries({db,now=new Date()}){
+ const year=commissionSeriesYear(now);
+ return db.transaction(()=>{
+  const tables=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('commission_series','commission_documents')").all().map(row=>row.name));
+  const series=tables.has('commission_series')?db.prepare('SELECT last_number,approval FROM commission_series WHERE year=?').get(year):undefined;
+  const documents=tables.has('commission_documents')?db.prepare('SELECT COUNT(*) AS count FROM commission_documents WHERE number GLOB ?').get('RIO-'+year+'-*').count:null;
+  return {year,lastNumber:series?.last_number??null,seriesConfirmedUnused:series?.approval==='confirmed_unused',
+   documents,ledgerPresent:tables.size===2};
+ })();
+}

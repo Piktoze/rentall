@@ -65,3 +65,29 @@ test('public intake admits registration and search but retains the financial API
    assert.equal((await fetch(base+path,{method:'POST'})).status,403,path);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('accepted private invitation leaves legacy money routes blocked and recovery routes available',async t=>{
+ const {listingIntakeGuard}=await import('./modules/listing-intake-guard.js');
+ const app=express(), mail=[];
+ app.use(listingIntakeAccess(env,{send:async item=>mail.push(item)}));
+ app.use('/api',listingIntakeGuard(true));
+ app.use((_req,res)=>res.sendStatus(204));
+ const server=await new Promise(resolve=>{const running=app.listen(0,'127.0.0.1',()=>resolve(running));});
+ t.after(()=>server.close());
+ const base='http://127.0.0.1:'+server.address().port;
+ const post=(route,body,cookie)=>fetch(base+route,{method:'POST',
+  headers:{origin:'https://rentinorbit.com','content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});
+ assert.equal((await post('/__invite/request',{email:'info@rentinorbit.com'})).status,202);
+ assert.equal(mail.length,1);
+ const token=new URLSearchParams(new URL(mail[0].payload.url).hash.slice(1)).get('token');
+ const accepted=await post('/__invite/accept',{token});
+ assert.equal(accepted.status,204);
+ const cookie=accepted.headers.get('set-cookie').split(';')[0];
+ for(const route of ['/api/payments/create-intent','/api/payments/deposit-intent','/api/payments/demo/confirm','/api/admin/bookings/RB-fixture/deposit/capture']){
+  const result=await post(route,{},cookie);
+  assert.equal(result.status,403,route);
+  assert.equal((await result.json()).code,'LISTING_INTAKE_ONLY',route);
+ }
+ assert.equal((await post('/api/auth/forgot-password',{},cookie)).status,204);
+ assert.equal((await post('/api/auth/reset-password',{},cookie)).status,204);
+});

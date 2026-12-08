@@ -1,6 +1,6 @@
 import {effectivePricingOffer} from './modules/pricing-offers.js';
 import {calculateSupplierPricing} from './modules/pricing-v194.js';
-import {prepareInitialCommissionSeries} from './modules/initial-commission-series.js';
+import {inspectCommissionSeries,prepareInitialCommissionSeries} from './modules/initial-commission-series.js';
 import {installPricingAdmin} from './modules/pricing-admin.js';
 import EvidencePDFDocument from 'pdfkit';
 import {listingIntakeGuard} from './modules/listing-intake-guard.js';
@@ -430,6 +430,9 @@ if(publicListingIntake){
 }
 const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialCommissionSeries({db,env:process.env});
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
+if(isProductionListingIntake(process.env)){
+ console.info(JSON.stringify({type:'production_commission_series_readback',...inspectCommissionSeries({db})}));
+}
 const publicConnectPilot=generalLiveV1Connect||publicConnectPilotConfig(process.env);
 const publicLiveV1Webhook=Boolean(publicConnectPilot)&&standaloneLiveV1WebhookRequested;
 const connectV1PilotOwner=connectV1PilotSupplierId(process.env);
@@ -5147,7 +5150,12 @@ app.post('/api/admin/bookings/:bookingId/deposit/capture', requireCheckoutEnable
     const updated=resolveRentalSecurityDeposit(booking.bookingId,{status:'captured',resolution:reason});
     if(updated.customerEmail)createRentalNotification({uniqueKey:`booking:${booking.bookingId}:deposit:captured:${captureCents}:customer`,audience:'customer',userEmail:updated.customerEmail,bookingId:booking.bookingId,type:'deposit.captured',title:'Security deposit claim resolved',message:`€${(captureCents/100).toFixed(2)} of the security deposit was captured after claim review. Resolution: ${reason}`});
     res.json({booking:updated,deposit:{status:'captured',capturedAmount:captureCents/100,authorizedAmount:maxAmount/100}});
-  }catch(err){res.status(400).json({error:process.env.NODE_ENV==='production'?'Unable to resolve security deposit claim':err.message});}
+  }catch(err){
+    if(['SCT_DEPOSIT_AUTHORIZATION_ENDED','SCT_DEPOSIT_AUTHORIZATION_WINDOW_UNVERIFIED'].includes(err.code)){
+      return res.status(409).json({code:err.code,error:'Užstato nuskaitymas negalimas. Peržiūrėkite autorizacijos būseną ir išsaugokite žalos įrodymus.'});
+    }
+    res.status(400).json({error:process.env.NODE_ENV==='production'?'Unable to resolve security deposit claim':err.message});
+  }
 });
 
 app.get('/api/admin/disputes', requireRole('admin'), (req,res)=>{

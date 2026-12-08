@@ -446,3 +446,24 @@ test('verified damage compensation permits the separate rental transfer and comm
  await assert.rejects(f.service.transfer(id));
  assert.equal(f.calls.transfer,1);
 });
+
+test('expired, canceled and unknown deposit authorizations cannot create a capture command',async()=>{
+ const f=await fixture('platform',{COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'});
+ const id=await booking(f,undefined,100);
+ const intent={id:'pi_expiredClaim',livemode:true,currency:'eur',amount:10000,
+  capture_method:'manual',amount_received:0,amount_capturable:10000,status:'requires_capture',
+  latest_charge:{payment_method_details:{card:{capture_before:Math.floor(Date.now()/1000)-1}}},
+  metadata:{purpose:'sct_security_deposit',bookingId:id,platformAccount:'acct_commercialPlatform'}};
+ f.pis.push(intent);
+ d.db.prepare("UPDATE rental_bookings SET status='returned',return_condition='damaged',payment_status='paid',security_deposit_payment_intent_id=?,security_deposit_status='claim_pending' WHERE booking_id=?").run(intent.id,id);
+ let captures=0;
+ f.stripe.paymentIntents.capture=async()=>{captures++;};
+ const capture=()=>f.service.captureDeposit(id,3000,'Documented synthetic late return');
+ await assert.rejects(capture(),{code:'SCT_DEPOSIT_AUTHORIZATION_ENDED'});
+ delete intent.latest_charge;
+ await assert.rejects(capture(),{code:'SCT_DEPOSIT_AUTHORIZATION_WINDOW_UNVERIFIED'});
+ Object.assign(intent,{status:'canceled',amount_capturable:0});
+ await assert.rejects(capture(),{code:'SCT_DEPOSIT_AUTHORIZATION_ENDED'});
+ assert.equal(captures,0);
+ assert.equal(d.db.prepare('SELECT COUNT(*) AS count FROM commercial_sct_deposit_claims WHERE booking_id=?').get(id).count,0);
+});

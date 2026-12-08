@@ -359,18 +359,26 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(!saved||intent.status!=='succeeded'){
    if(reconcileOnly)fail('SCT_DEPOSIT_CAPTURE_UNVERIFIED');
    const deadline=intent.latest_charge?.payment_method_details?.card?.capture_before;
-   if(!eligible()||intent.status!=='requires_capture'||intent.amount_received!==0||
-      intent.amount_capturable<amount||!Number.isSafeInteger(deadline)||deadline*1000<=now())
+   if(intent.status==='canceled'&&intent.amount_received===0&&intent.amount_capturable===0)
+    fail('SCT_DEPOSIT_AUTHORIZATION_ENDED');
+   if(!eligible()||intent.status!=='requires_capture'||intent.amount_received!==0||intent.amount_capturable<amount)
     fail('SCT_DEPOSIT_CAPTURE_NOT_READY');
+   const checkDeadline=()=>{
+    if(!Number.isSafeInteger(deadline)||deadline<=0)fail('SCT_DEPOSIT_AUTHORIZATION_WINDOW_UNVERIFIED');
+    if(deadline*1000<=now())fail('SCT_DEPOSIT_AUTHORIZATION_ENDED');
+   };
+   checkDeadline();
    // A refund, release, or recovery of an already posted capture does not
    // depend on the supplier's current bank readiness; new captures do.
    if(live)await bookingRecipientReady(bound,{liveV1Only:true});
+   checkDeadline();
+   if(!eligible())fail('SCT_DEPOSIT_CLAIM_NOT_READY');
    db.prepare("INSERT OR IGNORE INTO commercial_sct_deposit_claims VALUES(?,?,?,?,?,'uncertain')")
     .run(id,intentId,amount,reason,now());
    saved=command.get(id);
    if(saved.intent_id!==intentId||saved.amount!==amount||saved.reason!==reason||
       now()<saved.created_ms||now()-saved.created_ms>=23*3600000)fail('SCT_DEPOSIT_CLAIM_CONFLICT');
-   if(!eligible()||deadline*1000<=now())fail('SCT_DEPOSIT_CAPTURE_NOT_READY');
+   checkDeadline();
    await stripe.paymentIntents.capture(intentId,{amount_to_capture:amount},
     {idempotencyKey:`booking:${id}:sct-security-deposit-capture:v1`});
    intent=await read();
