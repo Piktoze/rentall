@@ -315,10 +315,12 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    intent=verify(await stripe.paymentIntents.retrieve(intentId));
   }
   if(intent.status!=='canceled'||intent.amount_capturable!==0)fail('SCT_DEPOSIT_RELEASE_UNVERIFIED');
+  const verifiedAt=new Date(now()).toISOString();
   const saved=db.prepare(`UPDATE rental_bookings SET security_deposit_status='released',
-   security_deposit_provider_status='canceled',security_deposit_resolved_at=COALESCE(security_deposit_resolved_at,?)
+   security_deposit_provider_status='canceled',
+   security_deposit_resolved_at=CASE WHEN security_deposit_status='released' THEN COALESCE(security_deposit_resolved_at,?) ELSE ? END
    WHERE booking_id=? AND security_deposit_payment_intent_id=? AND security_deposit_status!='captured'`)
-   .run(new Date(now()).toISOString(),id,intentId);
+    .run(verifiedAt,verifiedAt,id,intentId);
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
   return {status:'released'};
  }
