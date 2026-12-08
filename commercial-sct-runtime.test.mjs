@@ -654,3 +654,28 @@ test('loss before payout stays closed to payment commands and cannot settle a la
  assert.equal(f.calls.transfer,0);
  assert.equal(f.calls.refund,0);
 });
+
+test('admin reconciles a canceled late-return authorization without Stripe writes and restores the ordinary payout path',async()=>{
+ const f=await fixture('platform',{COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'}),id=await booking(f,undefined,100);
+ await f.service.createPayment(id);
+ const deposit=f.pis[0];
+ Object.assign(deposit,{status:'requires_capture',amount_capturable:10000,amount_received:0,
+  latest_charge:{payment_method_details:{card:{capture_before:Date.parse('2100-01-01')/1000}}}});
+ await f.service.createPayment(id);
+ const rental=f.pis.at(-1),chargeId='ch_lateRelease';
+ Object.assign(rental,{status:'succeeded',amount_received:rental.amount,latest_charge:chargeId});
+ f.charges.push({id:chargeId,livemode:true,payment_intent:rental.id,status:'succeeded',paid:true,captured:true,
+  amount:10000,amount_captured:10000,amount_refunded:0,refunded:false,disputed:false,currency:'eur',balance_transaction:'txn_runtime'});
+ await f.service.settle(id);
+ f.stripe.paymentIntents.cancel=async()=>assert.fail('provider cancel must not be called');
+ const review={reconcileOnly:true,reconcileCanceledDeposit:true};
+ await assert.rejects(f.service.releaseDeposit(id,review),{code:'SCT_DEPOSIT_RELEASE_NOT_READY'});
+ Object.assign(deposit,{status:'canceled',amount_capturable:0});
+ await f.service.handleVerifiedEvent({id:'evt_lateCanceled',type:'payment_intent.canceled',livemode:true,data:{object:deposit}});
+ assert.match(d.db.prepare('SELECT hold_reason FROM commercial_sct_enrollments WHERE booking_id=?').get(id).hold_reason,/Deposit canceled/);
+ returned(id);
+ await f.service.releaseDeposit(id,review);
+ assert.equal(d.getRentalBookingById(id).securityDepositStatus,'released');
+ await f.service.transfer(id);
+ assert.equal(f.calls.transfer,1);
+});

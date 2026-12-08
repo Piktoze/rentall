@@ -2389,6 +2389,7 @@ app.post('/api/admin/sct-commercial/bookings/:id/:action',requireRole('admin'),a
   if(action==='hold')return res.json(commercialRuntime.setHold(id,req.body?.reason));
   if(action==='reconcile')return res.json(await commercialRuntime.recover(id,req.body?.kind));
   if(action==='retry')return res.json(await commercialRuntime.retryUncertain(id,req.body?.kind));
+  if(action==='reconcile-canceled-deposit')return res.json(await commercialRuntime.releaseDeposit(id,{reconcileOnly:true,reconcileCanceledDeposit:true}));
   if(action==='reconcile-credit')return res.json(await commercialRuntime.reconcileRefundCredit(id));
   if(action==='settle-dispute')return res.json(await commercialRuntime.settleDispute(id,{
    actorId:req.appUser.userId,note:req.body?.note

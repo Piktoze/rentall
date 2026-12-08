@@ -1601,11 +1601,12 @@
         </form>
       </details>
       <details>
-        <summary>Pavėluoto grąžinimo peržiūra</summary>
+        <summary data-late-return-copy="3">Pavėluoto grąžinimo peržiūra</summary>
         <form id="lateReturnReviewForm">
-          <label>Rezervacijos ID <input name="bookingId" required maxlength="100"></label>
-          <label>Patikros pastaba <textarea name="note" required minlength="8" maxlength="1000"></textarea></label>
-          <button type="submit">Registruoti negrąžinimo ginčą</button>
+          <label><span data-late-return-copy="4">Rezervacijos ID</span> <input name="bookingId" required maxlength="100"></label>
+          <label><span data-late-return-copy="5">Patikros pastaba</span> <textarea name="note" required minlength="8" maxlength="1000"></textarea></label>
+          <button type="submit" data-late-return-copy="6">Registruoti negrąžinimo ginčą</button>
+          <button type="submit" value="deposit" formnovalidate data-late-return-copy="7">Sutikrinti atšauktą užstatą</button>
           <p role="status" id="lateReturnReviewStatus"></p>
         </form>
       </details>
@@ -1708,12 +1709,12 @@
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
 <script defer src="modules/self-service-copy.js?v=2"></script>
-<script defer src="app.js?v=282"></script>
+<script defer src="app.js?v=283"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
   <script defer src="modules/customer-handoff-v145.js?v=206"></script>
-  <script defer src="modules/customer-notifications.js?v=203"></script>
+  <script defer src="modules/customer-notifications.js?v=204"></script>
   <script defer src="modules/post-booking-live-status.js?v=203"></script>
   <script defer src="modules/post-booking-journey.js?v=203"></script>
   <script defer src="modules/supplier-finance.js?v=204"></script>

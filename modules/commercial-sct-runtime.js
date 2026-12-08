@@ -15,6 +15,7 @@ import {planCommercialPaymentIntent,verifyCommercialPaymentIntent,reconcileComme
 import {assertLiveCommercialTrader} from './commercial-live-trader-gate.js';
 import {LIVE_EXPRESS_V1_CONNECT_API as LIVE_EXPRESS_V1,readLiveExpressRecipientReadiness} from './connect-readiness.js';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
+const unexpectedDepositHold='Deposit canceled outside a verified release; review required';
 const idOf=v=>typeof v==='string'?v:v?.id;
 const digest=value=>createHash('sha256').update(value).digest('hex');
 export const COMMERCIAL_SANDBOX_PLATFORM='acct_1UT4JCLM72MR015z';
@@ -119,8 +120,10 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  const command=(id,kind)=>db.prepare('SELECT * FROM commercial_sct_commands WHERE booking_id=? AND kind=?').get(id,kind);
  const binding=id=>{const b=getCommercialBinding(db,id);
   if(b&&b.platformAccount!==env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID)fail('COMMERCIAL_PLATFORM_BINDING_CONFLICT');if(!owned(id)||!b)fail('SCT_NEW_BOOKING_REQUIRED');return b;};
- function held(id,{allowResolvedRentalDisputes=false}={}){
-  if(enrollment(id)?.hold_reason) return true;
+ function held(id,{allowResolvedRentalDisputes=false,reconcileCanceledDeposit=false}={}){
+  const reason=enrollment(id)?.hold_reason;
+  if(reason&&(!reconcileCanceledDeposit||reason!==unexpectedDepositHold||
+    db.prepare('SELECT 1 FROM commercial_sct_hold_evidence WHERE booking_id=? AND reason<>?').get(id,reason)))return true;
   if(db.prepare("SELECT 1 FROM commercial_sct_dispute_settlements WHERE booking_id=? AND outcome='lost'").get(id))return true;
   const supplier=db.prepare(`SELECT s.status FROM rental_bookings b JOIN rental_listings l USING(listing_id)
    JOIN supplier_onboarding s ON s.email=l.owner_email COLLATE NOCASE WHERE b.booking_id=?`).get(id);
@@ -328,11 +331,13 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    fail('SCT_CANCELLATION_DEPOSIT_NOT_READY');
   return intent.id;
  }
- async function releaseDeposit(id,{reconcileOnly=false}={}){
+ async function releaseDeposit(id,{reconcileOnly=false,reconcileCanceledDeposit=false}={}){
   if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const bound=binding(id), booking=row(id), intentId=booking.security_deposit_payment_intent_id;
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
-  const eligible=()=>{const current=row(id);return !held(id)&&(current.status==='cancelled'||
+  const eligible=()=>{const current=row(id);return !held(id,{reconcileCanceledDeposit})&&
+   (reconcileCanceledDeposit?reconcileOnly&&current.status==='returned'&&current.return_condition==='good'&&
+    commission.readiness(id).bothAccepted:current.status==='cancelled'||
    (current.status==='returned'&&current.return_condition==='good'&&commission.readiness(id).bothAccepted));};
   if(!intentId||!Number.isSafeInteger(amount)||amount<50||!eligible())fail('SCT_DEPOSIT_RELEASE_NOT_READY');
   const verify=intent=>{
@@ -352,13 +357,18 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   }
   if(intent.status!=='canceled'||intent.amount_capturable!==0)fail('SCT_DEPOSIT_RELEASE_UNVERIFIED');
   const verifiedAt=new Date(now()).toISOString();
+  return db.transaction(()=>{
+  if(!eligible())fail('SCT_DEPOSIT_RELEASE_NOT_READY');
   const saved=db.prepare(`UPDATE rental_bookings SET security_deposit_status='released',
    security_deposit_provider_status='canceled',
    security_deposit_resolved_at=CASE WHEN security_deposit_status='released' THEN COALESCE(security_deposit_resolved_at,?) ELSE ? END
    WHERE booking_id=? AND security_deposit_payment_intent_id=? AND security_deposit_status!='captured'`)
     .run(verifiedAt,verifiedAt,id,intentId);
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
+  if(reconcileCanceledDeposit)db.prepare('UPDATE commercial_sct_enrollments SET hold_reason=NULL WHERE booking_id=? AND hold_reason=?')
+   .run(id,unexpectedDepositHold);
   return {status:'released'};
+  }).immediate();
  }
  async function captureDeposit(id,amount,reason,{reconcileOnly=false}={}){
   if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');

@@ -5598,8 +5598,8 @@ async function loadSupplierNotifications(){
     list.innerHTML=notifications.map(n=>`
       <div class="notification-item ${n.readAt?'':'unread'}">
         <div>
-          <h4>${n.title}</h4>
-          <p>${n.message}</p>
+          <h4>${escapeHtml(localizeLateReturnNotice(n).title)}</h4>
+          <p>${escapeHtml(localizeLateReturnNotice(n).message)}</p>
           <small>${new Date(n.createdAt).toLocaleString()}</small>
         </div>
         ${n.readAt?'':`<button class="mini-action mark-notification-read" data-id="${n.notificationId}">Mark read</button>`}
@@ -7931,21 +7931,46 @@ document.getElementById('stripeDisputeSettlementForm')?.addEventListener('submit
   }finally{button.disabled=false;}
 });
 
+const lateReturnCopy={
+ lt:['Vėluojama grąžinti daiktą','Susisiekite su nuomotoju ir suderinkite grąžinimą.','Susisiekite su nuomininku. Gavę daiktą, užfiksuokite jo būklę.','Pavėluoto grąžinimo peržiūra','Rezervacijos ID','Patikros pastaba','Registruoti negrąžinimo ginčą','Sutikrinti atšauktą užstatą','Ginčas užregistruotas.','Užstato atlaisvinimas patvirtintas.','Veiksmo užbaigti nepavyko. Patikrinkite rezervacijos ir užstato būsenas.'],
+ en:['Item return overdue','Contact the owner to arrange the return.','Contact the renter. Record the condition when the item comes back.','Overdue return review','Booking ID','Review note','Open a non-return dispute','Verify canceled deposit','Dispute opened.','Deposit release verified.','Could not complete the action. Check the booking and deposit statuses.'],
+ es:['Devolución atrasada','Contacta con el propietario para acordar la devolución.','Contacta con el arrendatario. Registra el estado del artículo cuando lo recibas.','Revisión de devolución atrasada','ID de reserva','Nota de revisión','Abrir una disputa por falta de devolución','Verificar depósito cancelado','Disputa abierta.','Liberación del depósito verificada.','No se pudo completar la acción. Comprueba el estado de la reserva y del depósito.'],
+ de:['Rückgabe überfällig','Kontaktiere den Vermieter, um die Rückgabe zu vereinbaren.','Kontaktiere den Mieter. Erfasse bei der Rückgabe den Zustand des Artikels.','Überfällige Rückgabe prüfen','Buchungs-ID','Prüfvermerk','Streitfall wegen ausstehender Rückgabe eröffnen','Stornierte Kaution prüfen','Streitfall eröffnet.','Kautionsfreigabe bestätigt.','Aktion fehlgeschlagen. Prüfe Buchungs- und Kautionsstatus.'],
+ ru:['Возврат просрочен','Свяжитесь с арендодателем, чтобы согласовать возврат.','Свяжитесь с арендатором. При возврате зафиксируйте состояние вещи.','Проверка просроченного возврата','ID бронирования','Комментарий к проверке','Открыть спор о невозврате','Проверить отменённый залог','Спор открыт.','Освобождение залога подтверждено.','Не удалось завершить действие. Проверьте статус бронирования и залога.']
+};
+const lateReturnText=()=>lateReturnCopy[stripeLocale()]||lateReturnCopy.en;
+function localizeLateReturnNotice(notice){
+  if(notice.type!=='booking.return_overdue')return notice;
+  const copy=lateReturnText();
+  return {title:copy[0],message:copy[notice.audience==='supplier'?2:1]};
+}
+function renderLateReturnLabels(){
+  const copy=lateReturnText();
+  document.querySelectorAll('[data-late-return-copy]').forEach(label=>{
+    label.textContent=copy[Number(label.dataset.lateReturnCopy)];
+  });
+}
+renderLateReturnLabels();
+new MutationObserver(renderLateReturnLabels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+
 document.getElementById('lateReturnReviewForm')?.addEventListener('submit',async event=>{
   event.preventDefault();
   const form=event.currentTarget;
   const data=new FormData(form);
-  const button=form.querySelector('button');
+  const buttons=[...form.querySelectorAll('button')];
   const status=document.getElementById('lateReturnReviewStatus');
-  button.disabled=true;
+  const reconcile=event.submitter?.value==='deposit';
+  buttons.forEach(button=>button.disabled=true);
   status.textContent='';
   try{
     const id=encodeURIComponent(String(data.get('bookingId')).trim());
-    const result=await apiJson('/api/admin/bookings/'+id+'/escalate-late-return',{
+    const endpoint=reconcile?'/api/admin/sct-commercial/bookings/'+id+'/reconcile-canceled-deposit':
+      '/api/admin/bookings/'+id+'/escalate-late-return';
+    const result=await apiJson(endpoint,{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:data.get('note')})
     });
-    status.textContent='Ginčas užregistruotas. '+result.disputeId;
+    status.textContent=reconcile?lateReturnText()[9]:lateReturnText()[8]+' '+result.disputeId;
   }catch{
-    status.textContent='Ginčo užregistruoti nepavyko. Patikrinkite rezervacijos terminą ir atvirus ginčus.';
-  }finally{button.disabled=false;}
+    status.textContent=lateReturnText()[10];
+  }finally{buttons.forEach(button=>button.disabled=false);}
 });
