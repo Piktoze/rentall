@@ -28,10 +28,10 @@ export function createPasswordRecovery({db,enqueue,origin,secret,now=Date.now,el
  function seal(data){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',keyFor(secret),iv);
   const b=Buffer.concat([cipher.update(JSON.stringify(data),'utf8'),cipher.final()]);
   return [iv,cipher.getAuthTag(),b].map(x=>x.toString('hex')).join('.');}
- function request(address){
+ function request(address,onQueued){
   install();const addressKey=digest(email(address)),at=now();
   // This bucket is used for both existing and nonexistent addresses.
-  db.transaction(()=>{
+  const queuedId=db.transaction(()=>{
    db.prepare('DELETE FROM password_reset_requests WHERE window_ms<?').run(at-86400000);
    db.prepare('DELETE FROM password_reset_tokens WHERE expires_ms<=?').run(at);
    const prior=db.prepare('SELECT * FROM password_reset_requests WHERE email_hash=?').get(addressKey);
@@ -44,10 +44,11 @@ export function createPasswordRecovery({db,enqueue,origin,secret,now=Date.now,el
    const token=crypto.randomBytes(32).toString('hex'),hash=digest(token);
    db.prepare(`INSERT INTO password_reset_tokens VALUES(?,?,?) ON CONFLICT(user_id)
     DO UPDATE SET token_hash=excluded.token_hash,expires_ms=excluded.expires_ms`).run(hash,user.user_id,at+30*60000);
-   enqueue({recipient:user.email,templateKey:'password_reset',subject:'RentInOrbit – slaptažodžio atkūrimas',
+   return enqueue({recipient:user.email,templateKey:'password_reset',subject:'RentInOrbit – slaptažodžio atkūrimas',
     dedupeKey:'password-reset:'+hash,
     payload:{sealed:seal({url:new URL(resetPath+'#token='+token,url).toString(),expiresAt:new Date(at+30*60000).toISOString()})}});
   }).immediate();
+  if(queuedId)onQueued?.(queuedId);
   return RESET_REPLY;
  }
  function consume(token,password,allowedUser=()=>true){

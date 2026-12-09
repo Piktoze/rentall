@@ -2339,7 +2339,17 @@ const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
 app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyPrefix:'password-reset-request'}),(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!passwordRecovery||productionIntakePreview)return res.status(503).json({code:'PASSWORD_RECOVERY_UNAVAILABLE'});
- try{if(listingIntakeSupplierEmailAllowed(req,req.body?.email))passwordRecovery.request(req.body?.email);}catch{console.warn(JSON.stringify({type:'password_recovery_queue_failed'}));}
+ const deliverFreshReset=process.env.NODE_ENV==='production'&&!privateTestRequested()&&
+  !frozenCatalog&&!catalogOnly&&!listingIntakeOnly&&process.env.EMAIL_WORKER_ENABLED!=='true'&&
+  String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend';
+ try{
+  if(listingIntakeSupplierEmailAllowed(req,req.body?.email)){
+   passwordRecovery.request(req.body?.email,deliverFreshReset?id=>{
+    setImmediate(()=>backupWrites.writer(()=>deliverNewPasswordReset(id))
+     .catch(()=>console.warn(JSON.stringify({type:'password_recovery_delivery_failed'}))));
+   }:undefined);
+  }
+ }catch{console.warn(JSON.stringify({type:'password_recovery_queue_failed'}));}
  return res.status(202).json(RESET_REPLY);
 });
 app.post('/api/auth/reset-password',simpleRateLimit({windowMs:900000,max:10,keyPrefix:'password-reset-consume'}),(req,res)=>{
@@ -2627,6 +2637,18 @@ async function deliverTransactionalEmail(item,{isolatedRecovery=false}={}){
     return {provider:'resend',id:body?.id||null};
   }
   throw new Error(`Unsupported EMAIL_PROVIDER: ${provider}`);
+}
+async function deliverNewPasswordReset(id){
+  const [item]=claimTransactionalEmails({passwordResetId:id});
+  if(!item)return;
+  try{
+    const receipt=await deliverTransactionalEmail(item);
+    completeTransactionalEmail(item.id,receipt);
+    console.log(JSON.stringify({type:'password_recovery_email_accepted',provider:receipt.provider}));
+  }catch{
+    failTransactionalEmail(item.id,'PASSWORD_RECOVERY_DELIVERY_FAILED',{maxAttempts:1});
+    throw new Error('PASSWORD_RECOVERY_DELIVERY_FAILED');
+  }
 }
 let emailWorkerBusy=false;
 async function processTransactionalEmailOutbox(){
