@@ -7,6 +7,8 @@ const serviceId='dc5bb7ad-5e0c-4c52-81b1-4fe9700f7b77';
 const stagingId='ca5aa000-83a9-40b9-b9b6-74b3602f3dde';
 const productionId='5ce2b6d5-82c4-44bd-a59b-7b479b1a91c6';
 
+export const CLOSED_PRODUCTION_ORIGIN='https://rentall-production.up.railway.app';
+
 export function isProductionListingIntake(env){
  return env.RAILWAY_PROJECT_ID===projectId&&env.RAILWAY_SERVICE_ID===serviceId&&
   env.RAILWAY_ENVIRONMENT_ID===productionId&&env.RENTINORBIT_STAGING==='false'&&

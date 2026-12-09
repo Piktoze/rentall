@@ -15,7 +15,7 @@ import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/on
 import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
 import {closedLaunchInventory} from './modules/closed-launch-inventory.js';
-import {isProductionListingIntake} from './modules/listing-intake-storage.js';
+import {CLOSED_PRODUCTION_ORIGIN,isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
 import {backupWrites,createBackupWriteCoordinator} from './modules/backup-write-coordinator.js';
 import {startCoordinatedBackupScheduler} from './ops/coordinated-backup-scheduler.js';
@@ -410,7 +410,7 @@ function sameOriginWriteGuard(req,res,next){
   const origin=req.headers.origin;
   if(!origin) return next(); // native clients / same-origin non-browser tools
   try{
-    const expected=new URL(appUrl).origin;
+    const expected=isProductionListingIntake(process.env)?CLOSED_PRODUCTION_ORIGIN:new URL(appUrl).origin;
     if(new URL(origin).origin!==expected){
       return res.status(403).json({error:'Invalid request origin'});
     }

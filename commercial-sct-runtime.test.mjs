@@ -704,3 +704,17 @@ test('two post-invoice refunds credit only the incremental difference and a late
  assert.equal(f.calls.refund,0);
  assert.equal(f.calls.transfer,1);
 });
+
+test('unreturned rental and a deposit tied to a destination cannot enter automatic release',async()=>{
+ const f=await fixture('platform',{COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'}),id=await booking(f,undefined,100);
+ const deposit={id:'pi_releaseWrongBinding',livemode:true,amount:10000,amount_received:0,amount_capturable:10000,
+  currency:'eur',capture_method:'manual',status:'requires_capture',transfer_data:{destination:account.id},
+  metadata:{purpose:'sct_security_deposit',bookingId:id,platformAccount:'acct_commercialPlatform'}};
+ f.pis.push(deposit);
+ d.db.prepare("UPDATE rental_bookings SET status='active',security_deposit_payment_intent_id=?,security_deposit_status='authorized' WHERE booking_id=?").run(deposit.id,id);
+ f.stripe.paymentIntents.cancel=async()=>assert.fail('provider cancel must not be called');
+ await assert.rejects(f.service.releaseDeposit(id),{code:'SCT_DEPOSIT_RELEASE_NOT_READY'});
+ d.db.prepare("UPDATE rental_bookings SET status='cancelled' WHERE booking_id=?").run(id);
+ await assert.rejects(f.service.releaseDeposit(id),{code:'SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH'});
+ assert.equal(d.getRentalBookingById(id).securityDepositStatus,'authorized');
+});

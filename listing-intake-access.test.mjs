@@ -91,3 +91,33 @@ test('accepted private invitation leaves legacy money routes blocked and recover
  assert.equal((await post('/api/auth/forgot-password',{},cookie)).status,204);
  assert.equal((await post('/api/auth/reset-password',{},cookie)).status,204);
 });
+
+test('pinned production invitation stays on its Railway origin and rejects the staging origin',async t=>{
+ const disabled=['PRIVATE_TEST_ENABLED','PRIVATE_TEST_REQUIRED','RENTINORBIT_SCT_TEST_RUNTIME',
+  'COMMERCIAL_SCT_RUNTIME_ENABLED','CONNECT_ONBOARDING_ONLY_ENABLED','RENTINORBIT_DEMO_PAYMENTS',
+  'COMMISSION_ISSUANCE_ENABLED','COMMISSION_NUMBERING_ACTIVATION_APPROVED','BACKUP_SCHEDULER_ENABLED',
+  'COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED','CONNECT_ACCOUNTS_V1_GENERAL_ENABLED',
+  'RENTINORBIT_LIVE_WEBHOOK_PREFLIGHT','LISTING_INTAKE_INITIALIZE_APPROVED','LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED'];
+ const configuration={...env,...Object.fromEntries(disabled.map(k=>[k,'false'])),
+  RAILWAY_PROJECT_ID:'a9cc79be-565a-4b5b-a237-09d91977f68b',
+  RAILWAY_SERVICE_ID:'dc5bb7ad-5e0c-4c52-81b1-4fe9700f7b77',
+  RAILWAY_ENVIRONMENT_ID:'5ce2b6d5-82c4-44bd-a59b-7b479b1a91c6',RENTINORBIT_STAGING:'false'};
+ const app=express(),mail=[];
+ app.use(listingIntakeAccess(configuration,{send:async item=>mail.push(item)}));
+ app.get('/',(_req,res)=>res.sendStatus(204));
+ const server=await new Promise(resolve=>{const running=app.listen(0,'127.0.0.1',()=>resolve(running));});
+ t.after(()=>server.close());
+ const root='http://127.0.0.1:'+server.address().port;
+ const origin='https://rentall-production.up.railway.app';
+ const post=(path,body,source=origin)=>fetch(root+path,{method:'POST',
+  headers:{origin:source,'content-type':'application/json'},body:JSON.stringify(body)});
+ assert.equal((await post('/__invite/request',{email:'info@rentinorbit.com'},'https://rentinorbit.com')).status,403);
+ assert.equal((await post('/__invite/request',{email:'info@rentinorbit.com'})).status,202);
+ assert.equal(mail.length,1);
+ const link=new URL(mail[0].payload.url);
+ assert.equal(link.origin,origin);
+ const token=new URLSearchParams(link.hash.slice(1)).get('token');
+ const accepted=await post('/__invite/accept',{token});
+ assert.equal(accepted.status,204);
+ assert.equal((await fetch(root+'/',{headers:{cookie:accepted.headers.get('set-cookie').split(';')[0]}})).status,204);
+});

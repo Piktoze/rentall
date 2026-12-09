@@ -349,7 +349,8 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const verify=intent=>{
    if(intent.id!==intentId||intent.livemode!==live||intent.amount!==amount||intent.amount_received!==0||
       intent.currency!=='eur'||intent.capture_method!=='manual'||intent.metadata?.purpose!=='sct_security_deposit'||
-      intent.metadata?.bookingId!==id||intent.metadata?.platformAccount!==bound.platformAccount)
+      intent.metadata?.bookingId!==id||intent.metadata?.platformAccount!==bound.platformAccount||
+      intent.transfer_data||intent.application_fee_amount)
     fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
    return intent;
   };

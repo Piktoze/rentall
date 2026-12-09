@@ -1,4 +1,5 @@
 import express from 'express';
+import {CLOSED_PRODUCTION_ORIGIN,isProductionListingIntake} from './listing-intake-storage.js';
 import {isPasswordRecoveryCompletion} from './password-recovery-access.js';
 import {createHash,randomBytes} from 'node:crypto';
 const digest=value=>createHash('sha256').update(value).digest();
@@ -34,7 +35,7 @@ export function listingIntakeAccess(env=process.env,{send,limit=(_req,_res,next)
  if(!validHash(hash))throw Error('LISTING_INTAKE_PRIVATE_ACCESS_REQUIRED');
  const suppliers=supplierAccessHashes(env,hash);
  const owner='info@rentinorbit.com';
- const origin='https://rentinorbit.com';
+ const origin=isProductionListingIntake(env)?CLOSED_PRODUCTION_ORIGIN:'https://rentinorbit.com';
  const invitations=new Map(),sessions=new Map(),lastMail=new Map();
  const cookie='__Host-rio_invite';
  const eligible=email=>email===owner||suppliers.has(email);
