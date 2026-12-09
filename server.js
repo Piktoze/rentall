@@ -1580,7 +1580,7 @@ function renderHelpPage(lang){
 function catalogDocument(key){
   const confirmed=process.env.LEGAL_CATALOG_OPERATOR_CONFIRMED==='true';
   const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].map(k=>confirmed?String(process.env[k]||'').trim():'');
-  const identity=values.every(Boolean)?values.join('; '):'Operatoriaus rekvizitai dar nepatvirtinti. Viešas katalogo paleidimas dar nebaigtas.';
+  const identity=values.every(Boolean)?`${values[0]}, individualios veiklos pažyma Nr. ${values[1]}, korespondencijos adresas: ${values[2]}.`:'Operatoriaus rekvizitai dar nepatvirtinti. Viešas katalogo paleidimas dar nebaigtas.';
   const contact='Kontaktas ir privatumo prašymai: info@rentinorbit.com.';
   const mode=publicListingIntake
     ?'Galite naršyti skelbimus, registruotis ir pateikti skelbimus moderuoti. Rezervacijos, nuomos sutarčių sudarymas ir mokėjimai svetainėje išjungti.'
@@ -1602,7 +1602,11 @@ function catalogDocument(key){
       ['Saugojimas',['Įprastos el. pašto užklausos saugomos 12 mėnesių po jų išsprendimo. Ilgiau saugoma tik esant dokumentuotam teisiniam poreikiui. Terminą administruoja operatorė; automatinė pašto ištrynimo taisyklė šiuo metu neįjungta.']],
       ['Techniniai žurnalai ir atsarginės kopijos',[
       '2026-11-17 patikrinta Railway Hobby paskyra. Pagal šio plano sąlygas žurnalai paskyroje pasiekiami 7 dienas. Tai prieigos langas, o ne patvirtintas fizinio ištrynimo terminas: Railway nurodo, kad pakeitus planą gali tapti prieinami senesni žurnalai. Tiekėjo infrastruktūros žurnalų fizinio ištrynimo datos operatorė nekontroliuoja.',
-      'Automatinės duomenų bazės kopijos įjungtos kas 6 valandas, Railway S3 suderinamoje saugykloje taikoma 28 naujausių kopijų riba. Senesnių kopijų šalinimas atliekamas kopijavimo procedūros metu; sutrikus kopijavimui ar šalinimui kopijos gali likti ilgiau. Ši riba negarantuoja ištrynimo po 7 kalendorinių dienų. Kopijų metaduomenys saugomi paskutinės patikrintos kopijos įrodymams. Pirminėje duomenų bazėje esančių duomenų ištrynimas savaime neperrašo ankstesnių kopijų.'
+      publicListingIntake
+       ?(process.env.ENCRYPTED_BACKUP_SCHEDULER_ENABLED==='true'
+        ?'Šifruotų duomenų bazės ir skelbimų nuotraukų kopijas numatyta daryti kas 6 valandas. Saugojimo trukmė priklauso nuo konfigūracijos ir sėkmingo kopijų valymo.'
+        :'Šifruotų komercinės duomenų bazės ir nuotraukų kopijų grafikas šioje konfigūracijoje išjungtas. Ankstesnėms kopijoms taikoma jų saugojimo tvarka.')
+       :'Automatinės duomenų bazės kopijos įjungtos kas 6 valandas, Railway S3 suderinamoje saugykloje taikoma 28 naujausių kopijų riba. Senesnių kopijų šalinimas atliekamas kopijavimo procedūros metu; sutrikus kopijavimui ar šalinimui kopijos gali likti ilgiau. Ši riba negarantuoja ištrynimo po 7 kalendorinių dienų. Kopijų metaduomenys saugomi paskutinės patikrintos kopijos įrodymams. Pirminėje duomenų bazėje esančių duomenų ištrynimas savaime neperrašo ankstesnių kopijų.'
     ]],
       ['Jūsų teisės',['Galite prašyti susipažinti su duomenimis, juos ištaisyti, ištrinti, apriboti tvarkymą, nesutikti su teisėtu interesu grindžiamu tvarkymu ir, kai taikoma, perkelti duomenis. Rašykite info@rentinorbit.com. Tapatybė tikrinama tik būtina apimtimi.',
       'Į prašymus atsakoma nepagrįstai nedelsiant, paprastai per vieną mėnesį; teisės aktuose leidžiamas pratęsimas paaiškinamas pareiškėjui. Galite skųstis Valstybinei duomenų apsaugos inspekcijai (vdai.lrv.lt). Duomenų pateikimas el. paštu neprivalomas, bet be kontakto ar klausimo aprašymo gali nepavykti atsakyti.']]
@@ -1631,7 +1635,7 @@ function catalogDocument(key){
     ]]);
     pages.privacy.intro=mode;
     pages.privacy.sections[1][1].push('Paskyrai tvarkome el. paštą, slaptažodžio maišą ir naudotojo pasirinktus profilio duomenis. Skelbimui tvarkome pateiktą aprašą, vietovę, kainas, nuotraukas ir moderavimo įrašus. Pagrindas – paskyros ir skelbimų paslaugos vykdymas bei veiksmai jūsų prašymu prieš sutartį. Moderuojant turinį ir saugant svetainę remiamės teisėtu interesu, o vykdydami privalomus reikalavimus – teisine prievole. Patvirtinto skelbimo turinys skelbiamas viešai. Verslininko duomenys rodomi tiek, kiek taikoma pagal teisės aktus ir skelbimo pateikimo tvarką.');
-    pages.privacy.sections[2][1][0]='Svetainę talpina Railway (JAV, iad). Operacinius laiškus siunčia Resend. Užklausoms naudojama Zoho ES pašto dėžutė. Domeną ir DNS administruoja Porkbun. Katalogas nesiunčia mokėjimų ar nuomotojo tapatybės duomenų į Stripe.';
+    pages.privacy.sections[2][1][0]='Svetainę talpina Railway (JAV, iad). Operacinius laiškus siunčia Resend. Užklausoms naudojama Zoho ES pašto dėžutė. Domeną ir DNS administruoja Porkbun. Per Resend siunčiame ir slaptažodžio atkūrimo laiškus. Katalogas nesiunčia mokėjimų ar nuomotojo tapatybės duomenų į Stripe.';
     pages.privacy.sections[3][1].push('Neaktyvią paskyrą peržiūrime po 24 mėnesių ir suteikiame 30 dienų atsakyti į pranešimą. Uždarius paskyrą, neprivalomus profilio duomenis numatome pašalinti arba nuasmeninti per 30 dienų. Pašalintų arba atmestų skelbimų duomenis ir nesusietas nuotraukas peržiūrime po 90 dienų. Gali būti taikomos privalomo saugojimo ir dokumentuoto ginčo išimtys.');
     pages.cookies.sections[1][1][0]='Prisijungimui naudojamas būtinas rentinorbit_session slapukas, galiojantis iki 14 dienų. Rezervacijos ir mokėjimai išjungti.';
     pages.help.sections[1][1][1]='Daiktą galite pateikti moderuoti prisijungę prie nuomotojo paskyros.';
