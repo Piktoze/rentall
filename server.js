@@ -14,6 +14,7 @@ import {installSupplierCommissionDocuments} from './modules/supplier-commission-
 import {onboardingPilotAccess,onboardingPilotSupplierAllowed} from './modules/onboarding-pilot-access.js';
 import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
+import {sweepExpiredAuth} from './modules/expired-auth-retention.js';
 import {closedLaunchInventory} from './modules/closed-launch-inventory.js';
 import {CLOSED_PRODUCTION_ORIGIN,isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
@@ -5532,6 +5533,13 @@ if(sctRuntime&&!catalogOnly&&!listingIntakeOnly){
   setTimeout(sweep,1500).unref?.();
 }
 const productionIntakePreview=isProductionListingIntake(process.env);
+let authRetentionTimer=null;
+if(!frozenCatalog&&!catalogOnly&&!privateTestRequested()&&process.env.NODE_ENV==='production'){
+ const sweepAuth=()=>backupWrites.writer(()=>sweepExpiredAuth(db))
+  .catch(error=>console.warn(JSON.stringify({type:'expired_auth_retention_failed',error:safeOperationalError(error)})));
+ authRetentionTimer=setInterval(sweepAuth,60*60*1000);
+ authRetentionTimer.unref?.();
+}
 let emailWorkerPromise=null;
 function runEmailWorker(){
   if(productionIntakePreview)return Promise.resolve();
@@ -5562,6 +5570,7 @@ function gracefulShutdown(signal){
   console.log(JSON.stringify({type:'shutdown',signal,timestamp:new Date().toISOString()}));
   encryptedBackupScheduler?.stop();
   clearInterval(bookingExpiryTimer);
+  clearInterval(authRetentionTimer);
   if(sctWorkerTimer)clearInterval(sctWorkerTimer);
   if(lateReturnTimer)clearInterval(lateReturnTimer);
   if(emailWorkerTimer)clearInterval(emailWorkerTimer);
