@@ -10,21 +10,22 @@ export function operatorSandboxAccess({env, sessionUser, isBrowserAsset}) {
   if (env.RENTINORBIT_OPERATOR_SANDBOX !== 'true') return null;
 
   const origin = new URL(env.APP_URL);
-  const emails = [env.OPERATOR_SANDBOX_SUPPLIER_EMAIL, env.OPERATOR_SANDBOX_CUSTOMER_EMAIL]
+  const emails = [env.OPERATOR_SANDBOX_SUPPLIER_EMAIL, env.OPERATOR_SANDBOX_CUSTOMER_EMAIL, env.OPERATOR_SANDBOX_MODERATOR_EMAIL]
     .map(email => String(email || '').trim().toLowerCase());
   if (env.RENTINORBIT_COMMERCIAL_SANDBOX !== 'true' || env.NODE_ENV !== 'test' ||
       env.HOST !== '127.0.0.1' || origin.protocol !== 'https:' ||
       origin.origin !== env.APP_URL || origin.hostname === 'rentinorbit.com' ||
       origin.hostname === 'www.rentinorbit.com' || env.PUBLIC_BASE_URL !== origin.origin ||
-      emails[0] === emails[1] || !emails.every(email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      new Set(emails).size !== emails.length || !emails.every(email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
     throw new Error('OPERATOR_SANDBOX_CONFIGURATION_INVALID');
   }
 
   const allowedEmail = email => emails.includes(String(email || '').trim().toLowerCase());
   const allowedUser = user => {
     const email = String(user?.email || '').trim().toLowerCase();
-    return email === emails[0] ? ['admin', 'supplier'].includes(user.role)
-      : email === emails[1] && user.role === 'customer';
+    return (email === emails[0] && user.role === 'supplier') ||
+      (email === emails[1] && user.role === 'customer') ||
+      (email === emails[2] && user.role === 'admin');
   };
 
   function middleware(req, res, next) {
