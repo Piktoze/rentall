@@ -50,7 +50,7 @@ import {invoiceIssuerPlan} from './modules/invoice-issuer-plan.js';
 import {operatorTaxProfile} from './modules/operator-tax-profile.js';
 import {renderTestInvoicePdf,invoiceOperatorProfile,renderTestInvoiceEmailPreview,renderRentalTransactionConfirmationPdf} from './modules/accounting-sf-v286.js';
 import Stripe from 'stripe';
-import {liveWebhookPreflight} from './modules/live-webhook-preflight.js';
+import {liveWebhookPreflight,productionWebhookCutover,createCutoverReceiptStore} from './modules/live-webhook-preflight.js';
 import {createLiveV1ConnectWebhookHandler} from './modules/connect-v1-webhooks.js';
 import crypto from 'crypto';
 import {
@@ -272,7 +272,11 @@ app.use((req,res,next)=>{
   next();
 });
 
-const webhookPreflight = liveWebhookPreflight(process.env);
+const publicWebhookCutover=productionWebhookCutover(process.env);
+const cutoverReceiptStore=publicWebhookCutover?createCutoverReceiptStore(db):null;
+const webhookPreflight=liveWebhookPreflight(process.env,{
+ record:cutoverReceiptStore?(...args)=>backupWrites.writer(()=>cutoverReceiptStore(...args)):undefined
+});
 const generalLiveV1Connect=liveV1GeneralConnectConfig(process.env);
 const standaloneLiveV1WebhookRequested=Boolean(generalLiveV1Connect?.registrationOnly)||
   Boolean(connectV1PilotSupplierId(process.env))&&
@@ -412,7 +416,7 @@ function sameOriginWriteGuard(req,res,next){
   const origin=req.headers.origin;
   if(!origin) return next(); // native clients / same-origin non-browser tools
   try{
-    const expected=isProductionListingIntake(process.env)?CLOSED_PRODUCTION_ORIGIN:new URL(appUrl).origin;
+    const expected=(isProductionListingIntake(process.env)&&process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE!=='true')?CLOSED_PRODUCTION_ORIGIN:new URL(appUrl).origin;
     if(new URL(origin).origin!==expected){
       return res.status(403).json({error:'Invalid request origin'});
     }
@@ -2336,7 +2340,7 @@ app.get('/api/auth/me', (req,res)=>{
 const passwordRecoveryEligible=user=>(!runtimeConfig.deployment||!['admin@rentinorbit.test','demo@rentinorbit.test'].includes(user.email))&&
  (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()));
 const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
- ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:isProductionListingIntake(process.env)?CLOSED_PRODUCTION_ORIGIN:appUrl,secret:process.env.SESSION_SECRET,resetPath:'/password-reset/complete',
+ ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:(isProductionListingIntake(process.env)&&process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE!=='true')?CLOSED_PRODUCTION_ORIGIN:appUrl,secret:process.env.SESSION_SECRET,resetPath:'/password-reset/complete',
   eligible:passwordRecoveryEligible}):null;
 if(isProductionListingIntake(process.env)&&process.env.RECOVERY_DIAGNOSTIC_ACCOUNT_SHA256){
  try{
@@ -5565,7 +5569,7 @@ if(sctRuntime&&!catalogOnly&&!listingIntakeOnly){
   sctWorkerTimer=setInterval(sweep,30000);sctWorkerTimer.unref?.();
   setTimeout(sweep,1500).unref?.();
 }
-const productionIntakePreview=isProductionListingIntake(process.env);
+const productionIntakePreview=isProductionListingIntake(process.env)||publicWebhookCutover;
 let authRetentionTimer=null;
 if(!frozenCatalog&&!catalogOnly&&!privateTestRequested()&&process.env.NODE_ENV==='production'){
  const sweepAuth=()=>backupWrites.writer(()=>sweepExpiredAuth(db))
