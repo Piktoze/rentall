@@ -16,6 +16,7 @@ import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
 import {sweepExpiredAuth} from './modules/expired-auth-retention.js';
 import {closedLaunchInventory} from './modules/closed-launch-inventory.js';
+import {inspectPasswordRecovery} from './modules/password-recovery-diagnostic.js';
 import {CLOSED_PRODUCTION_ORIGIN,isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
 import {backupWrites,createBackupWriteCoordinator} from './modules/backup-write-coordinator.js';
@@ -2332,10 +2333,17 @@ app.get('/api/auth/me', (req,res)=>{
   res.json({user:sessionUser(req)});
 });
 
+const passwordRecoveryEligible=user=>(!runtimeConfig.deployment||!['admin@rentinorbit.test','demo@rentinorbit.test'].includes(user.email))&&
+ (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()));
 const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
  ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:isProductionListingIntake(process.env)?CLOSED_PRODUCTION_ORIGIN:appUrl,secret:process.env.SESSION_SECRET,resetPath:'/password-reset/complete',
-  eligible:user=>(!runtimeConfig.deployment||!['admin@rentinorbit.test','demo@rentinorbit.test'].includes(user.email))&&
-   (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()))}):null;
+  eligible:passwordRecoveryEligible}):null;
+if(isProductionListingIntake(process.env)&&process.env.RECOVERY_DIAGNOSTIC_ACCOUNT_SHA256){
+ try{
+  const result=inspectPasswordRecovery(db,process.env.RECOVERY_DIAGNOSTIC_ACCOUNT_SHA256,passwordRecoveryEligible);
+  if(result)console.info(JSON.stringify({type:'production_recovery_diagnostic',...result}));
+ }catch{console.warn(JSON.stringify({type:'production_recovery_diagnostic_unavailable'}));}
+}
 app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyPrefix:'password-reset-request'}),(req,res)=>{
  res.set('Cache-Control','no-store');
  const hasResend=String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend'&&
