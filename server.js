@@ -432,7 +432,7 @@ const publicListingIntake=process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE==='true'
 if(publicListingIntake){
   if(process.env.LISTING_INTAKE_ADMIN_BOOTSTRAP_APPROVED==='true' ||
      process.env.LEGAL_CATALOG_OPERATOR_CONFIRMED!=='true' ||
-     !['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].every(key=>process.env[key]?.trim())){
+     !['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS'].every(key=>process.env[key]?.trim())){
     throw Error('PUBLIC_LISTING_INTAKE_OPERATOR_NOT_READY');
   }
   const synthetic = db.prepare(`SELECT listing_id,owner_email FROM rental_listings
@@ -1579,7 +1579,8 @@ function renderHelpPage(lang){
 
 function catalogDocument(key){
   const confirmed=process.env.LEGAL_CATALOG_OPERATOR_CONFIRMED==='true';
-  const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].map(k=>confirmed?String(process.env[k]||'').trim():'');
+  const addressKey=publicListingIntake?'LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS':'LEGAL_OPERATOR_ADDRESS';
+  const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE',addressKey].map(k=>confirmed?String(process.env[k]||'').trim():'');
   const identity=values.every(Boolean)?values.join('; '):'Operatoriaus rekvizitai dar nepatvirtinti. Viešas katalogo paleidimas dar nebaigtas.';
   const contact='Kontaktas ir privatumo prašymai: info@rentinorbit.com.';
   const mode=publicListingIntake
