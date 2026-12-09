@@ -1,8 +1,5 @@
 import {spawn} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
-import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {createServer, request} from 'node:http';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -10,29 +7,43 @@ import {COMMERCIAL_SANDBOX_PLATFORM, COMMERCIAL_SANDBOX_RECIPIENT} from '../modu
 import {createIsolatedStripeTestClient} from '../modules/isolated-stripe-test-client.js';
 import {createCommissionCompletion, commissionSeriesYear} from '../modules/commission-completion.js';
 
+import {prepareOperatorStore} from '../modules/operator-sandbox-storage.js';
+
 const staging = 'ca5aa000-83a9-40b9-b9b6-74b3602f3dde';
 const origin = new URL('https://rentall-staging.up.railway.app');
 const internal = 32897;
 const roles = [['SUPPLIER', 'supplier'], ['CUSTOMER', 'customer'], ['MODERATOR', 'admin']];
 
 async function seed() {
-  const {db, createAppUser, saveStripeConnection} = await import('../db.js');
-  const accounts = Object.fromEntries(roles.map(([name, role]) => {
-    const email = process.env['OPERATOR_SANDBOX_' + name + '_EMAIL'];
-    const passwordName = 'OPERATOR_SANDBOX_' + name + '_PASSWORD';
-    const user = createAppUser({email, password: process.env[passwordName], role});
-    delete process.env[passwordName];
-    return [role, user];
-  }));
-  const supplier = accounts.supplier;
-  saveStripeConnection({userId:supplier.userId, userEmail:supplier.email, stripeAccountId:COMMERCIAL_SANDBOX_RECIPIENT,
-    connectApi:'v2_recipient_sct_test', transferCapabilityStatus:'active', requirements:[]});
-  createCommissionCompletion({db,env:process.env}).approveSeries(commissionSeriesYear(new Date()), {unused:true});
+  const {db, createAppUser, saveStripeConnection, authenticateAppUser} = await import('../db.js');
+  db.transaction(() => {
+    const initialized = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_test_bootstrap'").get();
+    const accounts = Object.fromEntries(roles.map(([name, role]) => {
+      const prefix = 'OPERATOR_SANDBOX_' + name;
+      const email = process.env[prefix + '_EMAIL'];
+      const password = process.env[prefix + '_PASSWORD'];
+      const user = initialized ? authenticateAppUser(email, password) : createAppUser({email, password, role});
+      delete process.env[prefix + '_PASSWORD'];
+      if (user?.role !== role) throw Error('OPERATOR_TEST_ACCOUNT_BINDING_INVALID');
+      return [role, user];
+    }));
+    if (!initialized) {
+      const supplier = accounts.supplier;
+      saveStripeConnection({userId:supplier.userId, userEmail:supplier.email, stripeAccountId:COMMERCIAL_SANDBOX_RECIPIENT,
+        connectApi:'v2_recipient_sct_test', transferCapabilityStatus:'active', requirements:[]});
+      db.exec('CREATE TABLE operator_test_bootstrap (initialized INTEGER PRIMARY KEY CHECK(initialized=1))');
+      db.exec('INSERT INTO operator_test_bootstrap VALUES(1)');
+    }
+    const year = commissionSeriesYear(new Date());
+    const commission = createCommissionCompletion({db,env:process.env});
+    if (!db.prepare('SELECT 1 FROM commission_series WHERE year=?').get(year)) commission.approveSeries(year, {unused:true});
+  }).immediate();
   await import('../server.js');
 }
 
 function forward(req, res) {
-  if (req.headers.host !== origin.host || !req.url?.startsWith('/') || req.url.startsWith('//')) {
+  const pathname = req.url?.split('?')[0];
+  if (req.headers.host !== origin.host || !req.url?.startsWith('/') || req.url.startsWith('//') || pathname === '/api/stripe/webhook') {
     res.writeHead(421).end();
     return;
   }
@@ -40,7 +51,7 @@ function forward(req, res) {
   for (const name of Object.keys(headers)) {
     if (name === 'forwarded' || name.startsWith('x-forwarded-')) delete headers[name];
   }
-  const upstream = request({hostname:'127.0.0.1', port:internal, path:req.url, method:req.method, headers}, response => {
+  const upstream = request({hostname:'127.0.0.1', port:internal, path:req.url === '/api/stripe/webhook/operator' ? '/api/stripe/webhook' : req.url, method:req.method, headers}, response => {
     res.writeHead(response.statusCode, response.headers);
     response.pipe(res);
   });
@@ -64,16 +75,12 @@ async function start() {
     throw Error('OPERATOR_STRIPE_TEST_ACCOUNT_REQUIRED');
   }
 
-  const root = mkdtempSync(join(tmpdir(), 'rio-operator-sandbox-'));
+  const {root, secret} = prepareOperatorStore({platform:COMMERCIAL_SANDBOX_PLATFORM, mount:process.env.RAILWAY_VOLUME_MOUNT_PATH});
   const uploads = join(root, 'uploads');
-  mkdirSync(uploads, {mode:0o700});
-  writeFileSync(join(root, '.rentinorbit-commercial.json'), JSON.stringify({
-    version:1, purpose:'temporary-commercial-sandbox', platformAccount:COMMERCIAL_SANDBOX_PLATFORM, policy:'sct-a-15-85-v1'
-  }), {mode:0o600});
 
   const env = {
     PATH:process.env.PATH, NODE_ENV:'test', HOST:'127.0.0.1', PORT:String(internal),
-    APP_URL:origin.origin, PUBLIC_BASE_URL:origin.origin, SESSION_SECRET:randomBytes(32).toString('hex'),
+    APP_URL:origin.origin, PUBLIC_BASE_URL:origin.origin, SESSION_SECRET:secret,
     DB_PATH:join(root,'commercial.sqlite'), UPLOADS_DIR:uploads, COMMERCIAL_SCT_STORAGE_ROOT:root,
     RENTINORBIT_STAGING:'true', RENTINORBIT_COMMERCIAL_SANDBOX:'true', RENTINORBIT_OPERATOR_SANDBOX:'true',
     COMMERCIAL_SCT_DEPOSIT_TEST:'true', COMMERCIAL_SCT_POLICY_VERSION:'sct-a-15-85-v1',

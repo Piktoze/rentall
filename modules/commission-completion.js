@@ -1,3 +1,4 @@
+import {operatorStoreAllowed} from './operator-sandbox-storage.js';
 import {previewCancellationSplit} from './commercial-cancellation-preview.js';
 import {calculatePlatformCostSplit,PLATFORM_COST_POLICY} from './platform-cost-policy.js';
 import path from 'node:path';
@@ -5,7 +6,8 @@ import os from 'node:os';
 export const commissionSeriesYear=date=>Number(new Intl.DateTimeFormat('en',{timeZone:'Europe/Vilnius',year:'numeric'}).format(date));
 // New commercial enrollments only. No legacy invoices/orders are adopted.
 export function createCommissionCompletion({db,env={},depositSettlementEnabled=false,damageCompletion=()=>null,cancellationDecision=()=>null,now=()=>new Date()}){
- if(env.NODE_ENV==='test'&&db.name!==':memory:'&&!path.resolve(db.name).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('COMMISSION_TEST_STORE_REQUIRED');
+ if(env.NODE_ENV==='test'&&db.name!==':memory:'&&!path.resolve(db.name).startsWith(path.resolve(os.tmpdir())+path.sep)&&
+   !(operatorStoreAllowed(env,env.COMMERCIAL_SCT_STORAGE_ROOT)&&path.resolve(db.name)===path.join(env.COMMERCIAL_SCT_STORAGE_ROOT,'commercial.sqlite')))throw Error('COMMISSION_TEST_STORE_REQUIRED');
  db.exec(`CREATE TABLE IF NOT EXISTS commission_return_acceptance(booking_id TEXT NOT NULL,party TEXT NOT NULL CHECK(party IN ('customer','supplier')),user_id TEXT NOT NULL,accepted_at TEXT NOT NULL,PRIMARY KEY(booking_id,party));
  CREATE TABLE IF NOT EXISTS commission_documents(document_id INTEGER PRIMARY KEY,booking_id TEXT NOT NULL,kind TEXT NOT NULL,source_id INTEGER,amount_cents INTEGER NOT NULL,number TEXT UNIQUE,issued_at TEXT NOT NULL,snapshot TEXT NOT NULL);
  CREATE UNIQUE INDEX IF NOT EXISTS commission_one_invoice ON commission_documents(booking_id) WHERE kind='invoice';

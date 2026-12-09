@@ -1,3 +1,4 @@
+import {operatorStoreAllowed, operatorStorePurpose} from './operator-sandbox-storage.js';
 import {zonedLocalToUtc} from './supplier-response-clock-v187.js';
 import {createDamageSettlement} from './commercial-sct-damage-settlement.js';
 import {previewCancellationSplit} from './commercial-cancellation-preview.js';
@@ -53,12 +54,12 @@ async function openRuntime(options,live){
  const root=env.COMMERCIAL_SCT_STORAGE_ROOT;
  if(typeof root!=='string'||!path.isAbsolute(root)||path.resolve(root)!==root||
   (env.NODE_ENV!=='test'&&root!=='/data/commercial-v1')||
-  (env.NODE_ENV==='test'&&!root.startsWith(fs.realpathSync(os.tmpdir())+path.sep)))fail('COMMERCIAL_NEW_STORAGE_REQUIRED');
+  (env.NODE_ENV==='test'&&!root.startsWith(fs.realpathSync(os.tmpdir())+path.sep)&&!operatorStoreAllowed(env,root)))fail('COMMERCIAL_NEW_STORAGE_REQUIRED');
  let current=path.parse(root).root;for(const part of root.slice(current.length).split(path.sep)){current=path.join(current,part);if(fs.lstatSync(current).isSymbolicLink())fail('COMMERCIAL_STORAGE_SYMLINK');}
  const file=path.join(root,'commercial.sqlite'),markerFile=path.join(root,'.rentinorbit-commercial.json');
  for(const p of [file,markerFile])if(fs.lstatSync(p).isSymbolicLink()||fs.realpathSync(p)!==p)fail('COMMERCIAL_STORAGE_SYMLINK');
  const marker=JSON.parse(fs.readFileSync(markerFile,'utf8'));
- if(marker.version!==1||marker.purpose!==(live?'fresh-commercial-live':'temporary-commercial-sandbox')||marker.platformAccount!==expected||marker.policy!=='sct-a-15-85-v1'||fs.realpathSync(db.name)!==file)fail('COMMERCIAL_STORAGE_BINDING_MISMATCH');
+ if(marker.version!==1||marker.purpose!==(live?'fresh-commercial-live':operatorStoreAllowed(env,root)?operatorStorePurpose:'temporary-commercial-sandbox')||marker.platformAccount!==expected||marker.policy!=='sct-a-15-85-v1'||fs.realpathSync(db.name)!==file)fail('COMMERCIAL_STORAGE_BINDING_MISMATCH');
  for(const table of ['sct_booking_bindings','sct_test_enrollments','sct_test_commands']){
   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)&&db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())fail('COMMERCIAL_TEST_DATA_PRESENT');
  }
