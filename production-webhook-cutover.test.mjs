@@ -30,20 +30,24 @@ test('public cutover receipts are scoped, signed, durable across restart and ded
  const deliver=async(event,secret)=>{
   const body=JSON.stringify(event);
   const header=Stripe.webhooks.generateTestHeaderString({payload:body,secret});
-  const response={set(){},sendStatus(status){this.status=status;},json(data){this.data=data;}};
-  await liveWebhookPreflight(env,{record:createCutoverReceiptStore(db)})({body,get:()=>header},response);
+  const response={set(){},sendStatus(status){this.status=status;},status(status){this.statusCode=status;return this;},json(data){this.data=data;}};
+  await liveWebhookPreflight(env,{record:createCutoverReceiptStore(db,"synthetic-cutover-recovery-secret-1234567")})({body,get:()=>header},response);
   return response;
  };
  const platform={id:'evt_fixturePlatform',type:'refund.created',livemode:true,data:{object:{}}};
  const connect={id:'evt_fixtureConnect',type:'account.updated',account:'acct_fixture',livemode:true,data:{object:{}}};
  try{
   assert.equal((await deliver(platform,env.STRIPE_CONNECT_WEBHOOK_SECRET)).status,400);
-  assert.equal((await deliver(platform,env.STRIPE_WEBHOOK_SECRET)).data.duplicate,false);
+  const accepted=await deliver(platform,env.STRIPE_WEBHOOK_SECRET);
+  assert.equal(accepted.statusCode,503);
+  assert.deepEqual(accepted.data,{received:true,preflight:true,duplicate:false,processingDeferred:true});
   assert.equal((await deliver(connect,env.STRIPE_CONNECT_WEBHOOK_SECRET)).data.duplicate,false);
   db.close();
   db=new Database(join(root,'fixture.sqlite'));
   assert.equal((await deliver(platform,env.STRIPE_WEBHOOK_SECRET)).data.duplicate,true);
   assert.equal((await deliver(connect,env.STRIPE_CONNECT_WEBHOOK_SECRET)).data.duplicate,true);
+  assert.ok(db.prepare('SELECT sealed_payload FROM commercial_cutover_webhook_receipts').all()
+    .every(row=>row.sealed_payload.split('.').length===3&&!row.sealed_payload.includes('evt_fixture')));
   assert.equal(db.prepare('SELECT count(*) AS count FROM commercial_cutover_webhook_receipts').get().count,2);
  }finally{db.close();rmSync(root,{recursive:true,force:true});}
 });

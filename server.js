@@ -273,7 +273,7 @@ app.use((req,res,next)=>{
 });
 
 const publicWebhookCutover=productionWebhookCutover(process.env);
-const cutoverReceiptStore=publicWebhookCutover?createCutoverReceiptStore(db):null;
+const cutoverReceiptStore=publicWebhookCutover?createCutoverReceiptStore(db,process.env.SESSION_SECRET):null;
 const webhookPreflight=liveWebhookPreflight(process.env,{
  record:cutoverReceiptStore?(...args)=>backupWrites.writer(()=>cutoverReceiptStore(...args)):undefined
 });
@@ -2967,6 +2967,21 @@ app.get('/api/ops/status',(req,res)=>{
 
 // Admin-only read-only triage; never returns payment IDs, PII or secrets.
 // This queue is NOT authorization to cancel Stripe objects or release inventory.
+app.get('/api/admin/ops/cutover-webhook-receipts',requireRole('admin'),(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const receipts=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='commercial_cutover_webhook_receipts'").get();
+  if(!receipts)return res.json({receipts:[]});
+  const after=req.query.after??0;
+  if(!/^\d+$/.test(String(after))||!Number.isSafeInteger(Number(after)))return res.sendStatus(400);
+  const rows=db.prepare(`SELECT c.rowid AS cursor,c.source,c.event_id AS eventId,c.event_type AS eventType,
+      c.received_at AS receivedAt,w.status AS processorStatus
+    FROM commercial_cutover_webhook_receipts c LEFT JOIN webhook_events w
+      ON w.event_id=c.event_id AND w.event_type=c.event_type AND w.source='stripe'
+      AND (c.source='connect')=(w.stripe_account IS NOT NULL)
+    WHERE c.rowid>? ORDER BY c.rowid LIMIT 100`).all(Number(after));
+  return res.json({receipts:rows,nextCursor:rows.length===100?rows.at(-1).cursor:null});
+});
+
 app.get('/api/admin/ops/unreconciled-expired-bookings',requireRole('admin'),(req,res)=>{
   try{
     const bookings=listUnreconciledExpiredBookings({limit:req.query.limit});

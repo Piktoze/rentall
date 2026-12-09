@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import {createCipheriv,hkdfSync,randomBytes} from 'node:crypto';
 import {isProductionListingIntake} from './listing-intake-storage.js';
 
 const platformEvents = new Set([
@@ -46,8 +47,8 @@ export function liveWebhookPreflight(env, {record} = {}) {
           !/^evt_[a-zA-Z0-9]+$/.test(event.id ?? '')) return res.sendStatus(400);
       if (cutover) {
         try {
-          const duplicate=await record(source,event.id,event.type);
-          return res.json({received:true,preflight:true,duplicate});
+          const duplicate=await record(source,event.id,event.type,req.body);
+          return res.status(503).json({received:true,preflight:true,duplicate,processingDeferred:true});
         } catch {
           return res.sendStatus(503);
         }
@@ -59,22 +60,36 @@ export function liveWebhookPreflight(env, {record} = {}) {
   };
 }
 
-export function createCutoverReceiptStore(db){
+export function createCutoverReceiptStore(db,secret){
+  if(typeof secret!=='string'||secret.length<32)throw Error('WEBHOOK_CUTOVER_ENCRYPTION_KEY_REQUIRED');
+  const key=hkdfSync('sha256',secret,'rentinorbit','cutover-webhook-receipts-v1',32);
+  function seal(source,id,type,body){
+    const nonce=randomBytes(12);
+    const cipher=createCipheriv('aes-256-gcm',key,nonce);
+    cipher.setAAD(Buffer.from(JSON.stringify([source,id,type])));
+    const encrypted=Buffer.concat([cipher.update(body),cipher.final()]);
+    return [nonce,cipher.getAuthTag(),encrypted].map(value=>value.toString('base64url')).join('.');
+  }
   db.pragma('synchronous = FULL');
   db.exec(`CREATE TABLE IF NOT EXISTS commercial_cutover_webhook_receipts (
     source TEXT NOT NULL, event_id TEXT NOT NULL, event_type TEXT NOT NULL,
-    received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sealed_payload TEXT,
     PRIMARY KEY(source,event_id))`);
-  const select=db.prepare('SELECT event_type FROM commercial_cutover_webhook_receipts WHERE source=? AND event_id=?');
-  const insert=db.prepare('INSERT INTO commercial_cutover_webhook_receipts(source,event_id,event_type) VALUES(?,?,?)');
-  const transaction=db.transaction((source,id,type)=>{
+  if(!db.pragma('table_info(commercial_cutover_webhook_receipts)').some(column=>column.name==='sealed_payload'))
+    db.exec('ALTER TABLE commercial_cutover_webhook_receipts ADD COLUMN sealed_payload TEXT');
+  const select=db.prepare('SELECT event_type,sealed_payload FROM commercial_cutover_webhook_receipts WHERE source=? AND event_id=?');
+  const insert=db.prepare('INSERT INTO commercial_cutover_webhook_receipts(source,event_id,event_type,sealed_payload) VALUES(?,?,?,?)');
+  const transaction=db.transaction((source,id,type,body)=>{
     const prior=select.get(source,id);
     if(prior){
       if(prior.event_type!==type)throw Error('WEBHOOK_EVENT_ID_CONFLICT');
+      if(!prior.sealed_payload)
+        db.prepare('UPDATE commercial_cutover_webhook_receipts SET sealed_payload=? WHERE source=? AND event_id=?')
+          .run(seal(source,id,type,body),source,id);
       return true;
     }
-    insert.run(source,id,type);
+    insert.run(source,id,type,seal(source,id,type,body));
     return false;
   });
-  return (source,id,type)=>transaction.immediate(source,id,type);
+  return (source,id,type,body)=>transaction.immediate(source,id,type,body);
 }
