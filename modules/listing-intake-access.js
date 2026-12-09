@@ -35,7 +35,8 @@ export function listingIntakeAccess(env=process.env,{send,limit=(_req,_res,next)
  if(!validHash(hash))throw Error('LISTING_INTAKE_PRIVATE_ACCESS_REQUIRED');
  const suppliers=supplierAccessHashes(env,hash);
  const owner='info@rentinorbit.com';
- const origin=isProductionListingIntake(env)?CLOSED_PRODUCTION_ORIGIN:'https://rentinorbit.com';
+ const productionPreview=isProductionListingIntake(env);
+ const origin=productionPreview?CLOSED_PRODUCTION_ORIGIN:'https://rentinorbit.com';
  const invitations=new Map(),sessions=new Map(),lastMail=new Map();
  const cookie='__Host-rio_invite';
  const eligible=email=>email===owner||suppliers.has(email);
@@ -85,6 +86,13 @@ export function listingIntakeAccess(env=process.env,{send,limit=(_req,_res,next)
    return next();
   }
   if(isPasswordRecoveryCompletion(req))return next();
+  if(productionPreview){
+   if(['GET','HEAD'].includes(req.method)&&req.path==='/password-reset')return next();
+   if(req.method==='POST'&&req.path==='/api/auth/forgot-password'){
+    if(req.get('Origin')===origin&&req.is('application/json'))return next();
+    return res.sendStatus(403);
+   }
+  }
   if(req.method==='GET'&&(req.path==='/'||req.path==='/password-reset')&&req.accepts('html'))return res.redirect(303,'/__invite');
   res.status(403).json({code:'PRIVATE_LISTING_ACCESS_REQUIRED'});
  });

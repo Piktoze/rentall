@@ -2333,15 +2333,18 @@ app.get('/api/auth/me', (req,res)=>{
 });
 
 const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
- ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:appUrl,secret:process.env.SESSION_SECRET,resetPath:'/password-reset/complete',
+ ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:isProductionListingIntake(process.env)?CLOSED_PRODUCTION_ORIGIN:appUrl,secret:process.env.SESSION_SECRET,resetPath:'/password-reset/complete',
   eligible:user=>(!runtimeConfig.deployment||!['admin@rentinorbit.test','demo@rentinorbit.test'].includes(user.email))&&
    (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()))}):null;
 app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyPrefix:'password-reset-request'}),(req,res)=>{
  res.set('Cache-Control','no-store');
- if(!passwordRecovery||productionIntakePreview)return res.status(503).json({code:'PASSWORD_RECOVERY_UNAVAILABLE'});
+ const hasResend=String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend'&&
+  Boolean(process.env.RESEND_API_KEY?.trim()&&process.env.EMAIL_FROM?.trim());
  const deliverFreshReset=process.env.NODE_ENV==='production'&&!privateTestRequested()&&
-  !frozenCatalog&&!catalogOnly&&!listingIntakeOnly&&process.env.EMAIL_WORKER_ENABLED!=='true'&&
-  String(process.env.EMAIL_PROVIDER||'').toLowerCase()==='resend';
+  !frozenCatalog&&!catalogOnly&&hasResend&&
+  (productionIntakePreview||(!listingIntakeOnly&&process.env.EMAIL_WORKER_ENABLED!=='true'));
+ if(!passwordRecovery||(productionIntakePreview&&!deliverFreshReset))
+  return res.status(503).json({code:'PASSWORD_RECOVERY_UNAVAILABLE'});
  try{
   if(listingIntakeSupplierEmailAllowed(req,req.body?.email)){
    passwordRecovery.request(req.body?.email,deliverFreshReset?id=>{

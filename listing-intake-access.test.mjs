@@ -105,12 +105,19 @@ test('pinned production invitation stays on its Railway origin and rejects the s
  const app=express(),mail=[];
  app.use(listingIntakeAccess(configuration,{send:async item=>mail.push(item)}));
  app.get('/',(_req,res)=>res.sendStatus(204));
+ app.get('/password-reset',(_req,res)=>res.sendStatus(200));
+ app.post('/api/auth/forgot-password',(_req,res)=>res.sendStatus(202));
  const server=await new Promise(resolve=>{const running=app.listen(0,'127.0.0.1',()=>resolve(running));});
  t.after(()=>server.close());
  const root='http://127.0.0.1:'+server.address().port;
  const origin='https://rentall-production.up.railway.app';
  const post=(path,body,source=origin)=>fetch(root+path,{method:'POST',
   headers:{origin:source,'content-type':'application/json'},body:JSON.stringify(body)});
+ assert.equal((await fetch(root+'/password-reset',{redirect:'manual'})).status,200);
+ assert.equal((await post('/api/auth/forgot-password',{})).status,202);
+ assert.equal((await post('/api/auth/forgot-password',{},'https://rentinorbit.com')).status,403);
+ assert.equal((await post('/api/auth/forgot-password',{},'')).status,403);
+ assert.equal((await fetch(root+'/api/listings')).status,403);
  assert.equal((await post('/__invite/request',{email:'info@rentinorbit.com'},'https://rentinorbit.com')).status,403);
  assert.equal((await post('/__invite/request',{email:'info@rentinorbit.com'})).status,202);
  assert.equal(mail.length,1);
