@@ -935,6 +935,25 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  db.exec('CREATE TABLE IF NOT EXISTS commercial_sct_worker_checks(booking_id TEXT NOT NULL,kind TEXT NOT NULL,checked_ms INTEGER NOT NULL,PRIMARY KEY(booking_id,kind))');
  const workerResult=r=>Object.fromEntries(['status','providerId','amountCents','bankPayoutVerified'].filter(k=>r[k]!==undefined).map(k=>[k,r[k]]));
+ async function settleDamageClaim(id,claim,{reconcileOnly=false}={}){
+  if(!damage||!claim||claim.status!=='done')fail('SCT_DAMAGE_CLAIM_NOT_READY');
+  const booking=row(id),bound=binding(id),destination=bound.destination;
+  const mapped=await bookingRecipientReady(bound);
+  const eligible=()=>{
+   bookingRecipient(bound,{expected:mapped});
+   const current=row(id);
+   return current?.security_deposit_status==='captured'&&current.security_deposit_payment_intent_id===claim.intent_id&&
+    current.status==='returned'&&['damaged','missing'].includes(current.return_condition)&&
+    current.payment_status==='paid'&&enrollment(id)?.fee_payer==='platform'&&
+    !held(id,{allowResolvedRentalDisputes:true});
+  };
+  return damage.settle({bookingId:id,intentId:claim.intent_id,destination,amount:claim.amount,
+   authorizedAmount:Math.round(Number(booking.security_deposit_amount)*100),eligible,reconcileOnly});
+ }
+ async function reconcileDamageTransfer(id){
+  const claim=db.prepare("SELECT * FROM commercial_sct_deposit_claims WHERE booking_id=? AND status='done'").get(id);
+  return settleDamageClaim(id,claim,{reconcileOnly:true});
+ }
  let sweeping=false;
  async function sweep(){
   if(sweeping)return {busy:true};sweeping=true;const results=[];
@@ -989,18 +1008,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
     WHERE c.status='done' AND t.transfer_id IS NULL ORDER BY COALESCE(w.checked_ms,0),c.created_ms LIMIT 10`).all()){
     const id=claim.booking_id;
     try{
-     const booking=row(id),bound=binding(id),destination=bound.destination;
-     const mapped=await bookingRecipientReady(bound);
-     const eligible=()=>{
-      bookingRecipient(bound,{expected:mapped});
-      const current=row(id);
-      return current?.security_deposit_status==='captured'&&current.security_deposit_payment_intent_id===claim.intent_id&&
-       current.status==='returned'&&['damaged','missing'].includes(current.return_condition)&&
-       current.payment_status==='paid'&&enrollment(id)?.fee_payer==='platform'&&
-       !held(id,{allowResolvedRentalDisputes:true});
-     };
-     results.push({bookingId:id,...await damage.settle({bookingId:id,intentId:claim.intent_id,destination,amount:claim.amount,
-      authorizedAmount:Math.round(Number(booking.security_deposit_amount)*100),eligible})});
+     results.push({bookingId:id,...await settleDamageClaim(id,claim)});
     }catch(error){results.push({bookingId:id,blocked:error.code||'SCT_PROVIDER_UNAVAILABLE'});}
     finally{db.prepare("INSERT INTO commercial_sct_worker_checks VALUES(?,'damage_transfer',?) ON CONFLICT(booking_id,kind) DO UPDATE SET checked_ms=excluded.checked_ms").run(id,now());}
    }
@@ -1018,7 +1026,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,depositEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,reconcileRefundCredit,settleDispute,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,owned,depositEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,reconcileRefundCredit,reconcileDamageTransfer,settleDispute,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }
