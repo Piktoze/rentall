@@ -15,20 +15,21 @@ const internal = 32897;
 const roles = [['SUPPLIER', 'supplier'], ['CUSTOMER', 'customer'], ['MODERATOR', 'admin']];
 
 async function seed() {
-  const {db, createAppUser, saveStripeConnection, authenticateAppUser} = await import('../db.js');
+  const {db, createAppUser, saveStripeConnection, authenticateAppUser, ensureSupplierOnboarding} = await import('../db.js');
   db.transaction(() => {
     const initialized = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_test_bootstrap'").get();
     const accounts = Object.fromEntries(roles.map(([name, role]) => {
       const prefix = 'OPERATOR_SANDBOX_' + name;
       const email = process.env[prefix + '_EMAIL'];
       const password = process.env[prefix + '_PASSWORD'];
-      const user = initialized ? authenticateAppUser(email, password) : createAppUser({email, password, role});
+      const user = initialized ? authenticateAppUser(email, password) : createAppUser({email, password, role, country:'LT'});
       delete process.env[prefix + '_PASSWORD'];
       if (user?.role !== role) throw Error('OPERATOR_TEST_ACCOUNT_BINDING_INVALID');
       return [role, user];
     }));
     if (!initialized) {
       const supplier = accounts.supplier;
+      ensureSupplierOnboarding(supplier.email, {active:true});
       saveStripeConnection({userId:supplier.userId, userEmail:supplier.email, stripeAccountId:COMMERCIAL_SANDBOX_RECIPIENT,
         connectApi:'v2_recipient_sct_test', transferCapabilityStatus:'active', requirements:[]});
       db.exec('CREATE TABLE operator_test_bootstrap (initialized INTEGER PRIMARY KEY CHECK(initialized=1))');
