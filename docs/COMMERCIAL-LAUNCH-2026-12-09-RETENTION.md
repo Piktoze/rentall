@@ -1,0 +1,7 @@
+# 2026-12-09 paleidimo registro papildymas
+
+- Uždaroje Railway produkcijoje įdiegtas `40158bdac6a28154568e5965d754ec07ab37f8fc`. Diegimas `d107ed70-f1bf-4975-a854-ee5fd95b1c40` SUCCESS ir `/healthz` HTTP 200. Railway pakeistas tik kodo SHA.
+- Tikslinė SQLite regresija PASS. Valymas kas valandą apima pasibaigusias sesijas, slaptažodžio atkūrimo žetonus ir senesnius nei 24 h atkūrimo limitavimo įrašus. Vieno ciklo riba 500 įrašų vienoje lentelėje. Pirmas produkcinis ciklas dar nepatvirtintas. Atskirai reikia faktinių kitų saugojimo kategorijų įrodymų.
+- Įvertintas Stripe specialistų atsakymas. Platformos Accounts Write apima platformos skaitymą. Prijungto gavėjo skaitymui reikia prijungtos paskyros Read. Kviesti prisijungti per uždaros produkcijos kvietimo puslapį. Susiejimas dar nepatvirtintas.
+- Nestandartinės apskaitos rankinė peržiūra. Administratorius vidinėje byloje fiksuoja rezervacijos nuorodą, sutartį, paslaugos suteikimo įrodymus, pirminio dokumento numerį ir tiekėjo patvirtintus pinigų judėjimus. Atskirai sutikrina komisinį, nuomos sumą, užstatą ir žalą. Tvirtina pagrindą, datą ir atsakingą asmenį. Neaiškų atvejį perduoda apskaitinei peržiūrai su aktyviu sulaikymu. Koregavimą sieja su originalu ir tuo pačiu grąžinimu, originalą išsaugo. Peržiūra nesuteikia leidimo išrašyti realaus dokumento, pervesti ar nuskaičiuoti.
+- NO-GO. Atviri LIVE gavėjo susiejimas, įprastas A–Z ciklas, negrąžinimo ir sudėtingų ginčų finansinis užbaigimas ir kitų saugojimo kategorijų įrodymai. Komerciniai vartai neaktyvuoti.
