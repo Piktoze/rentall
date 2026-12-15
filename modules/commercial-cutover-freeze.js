@@ -49,3 +49,27 @@ export function frozenCatalogRequestAllowed(method,pathname){
  return pathname==='/api/listings'||pathname==='/api/config'||pathname==='/api/health'||
   /^\/api\/listings\/[A-Za-z0-9_-]+\/(?:trader-disclosure|reputation)$/.test(pathname);
 }
+
+const passwordRecoveryCopy={
+ lt:['Slaptažodžio atkūrimas','Slaptažodžio atkūrimas laikinai nepasiekiamas. Pabandykite vėliau.','Grįžti į katalogą'],
+ en:['Password recovery','Password recovery is temporarily unavailable. Please try again later.','Return to the catalog'],
+ es:['Recuperación de contraseña','La recuperación de contraseña no está disponible temporalmente. Vuelve a intentarlo más tarde.','Volver al catálogo'],
+ de:['Passwort zurücksetzen','Das Zurücksetzen des Passworts ist vorübergehend nicht verfügbar. Versuche es später erneut.','Zurück zum Katalog'],
+ ru:['Восстановление пароля','Восстановление пароля временно недоступно. Попробуйте позже.','Вернуться в каталог']
+};
+
+export function frozenPasswordRecoveryPage(language){
+ const lang=Object.hasOwn(passwordRecoveryCopy,language)?language:'lt';
+ const [title,message,back]=passwordRecoveryCopy[lang];
+ return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>${title} | RentInOrbit</title>
+ <style>
+ body{margin:0;padding:24px;background:#f1f5f9;color:#12263a;font:16px/1.5 system-ui,sans-serif}
+ main{max-width:420px;margin:8vh auto 0;padding:24px;border:1px solid #d4dce5;border-radius:16px;background:white}
+ h1{font-size:1.6rem;line-height:1.2}
+ a{display:inline-flex;align-items:center;min-height:44px;color:#16416b}
+ </style></head>
+ <body><main><b>RentInOrbit</b><h1>${title}</h1><p>${message}</p>
+ <a href="/?lang=${lang}">${back}</a></main></body></html>`;
+}
