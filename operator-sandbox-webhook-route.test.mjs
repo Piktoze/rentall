@@ -64,3 +64,24 @@ test('proxy returns 503 when isolated upstream is not listening',async()=>{
   const proxy=createServer(createOperatorSandboxProxy({origin,internal})); const port=await listen(proxy);
   try {assert.equal(await send(port,'/api/stripe/webhook/operator'),503);} finally {await close(proxy);}
 });
+
+test('Railway health hostname can only reach the health probe',async()=>{
+  const seen=[];
+  const upstream=createServer((req,res)=>{
+    seen.push([req.method,req.url,req.headers.host]);
+    res.writeHead(req.url==='/healthz'&&req.headers.host===origin.host?200:400).end();
+  });
+  const internal=await listen(upstream);
+  const proxy=createServer(createOperatorSandboxProxy({origin,internal}));
+  const port=await listen(proxy);
+  const host='healthcheck.railway.app';
+  try {
+    assert.equal(await send(port,'/healthz',{host,method:'GET',body:Buffer.alloc(0)}),200);
+    assert.equal(await send(port,'/healthz',{host,method:'HEAD',body:Buffer.alloc(0)}),200);
+    assert.equal(await send(port,'/healthz',{host}),421);
+    assert.equal(await send(port,'/healthz?x=1',{host,method:'GET',body:Buffer.alloc(0)}),421);
+    assert.equal(await send(port,'/api/stripe/webhook/operator',{host}),421);
+    assert.equal(await send(port,'/api/listings',{host,method:'GET',body:Buffer.alloc(0)}),421);
+    assert.deepEqual(seen,[['GET','/healthz',origin.host],['HEAD','/healthz',origin.host]]);
+  } finally {await close(proxy);await close(upstream);}
+});
