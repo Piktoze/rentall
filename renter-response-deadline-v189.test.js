@@ -12,5 +12,5 @@ assert(m.includes('addActiveMinutes'),'client active-hour deadline calculator mi
 assert(m.includes('supplierResponseDueAt'),'authoritative deadline event handling missing');
 assert(a.includes('supplierResponseDueAt:result.booking?.supplierResponseDueAt||null'),'booking event must carry authoritative supplier deadline');
 assert(sw.includes("rentinorbit-v203-shell"),'PWA cache not current');
-assert(a.includes("service-worker.js?v=203"),'service worker registration not current');
+assert(a.includes("service-worker.js?v=204"),'service worker registration not current');
 console.log('renter-response-deadline-v189.test.js PASS');
