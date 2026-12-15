@@ -35,3 +35,29 @@ export function createOperatorSandboxProxy({origin, internal}) {
     req.pipe(upstream);
   };
 }
+
+/** Node fetch rewrites Host to the loopback address. Preserve the configured
+ * origin explicitly with node:http, without weakening the application guard. */
+export function operatorInternalRequest({origin, internal, path, data, cookie}) {
+  const body = data === undefined ? undefined : JSON.stringify(data);
+  return new Promise((resolve, reject) => {
+    const req = request({
+      hostname:'127.0.0.1', port:internal, path, method:body === undefined ? 'GET' : 'POST',
+      headers:{host:origin.host, origin:origin.origin, 'content-type':'application/json',
+        ...(body === undefined ? {} : {'content-length':Buffer.byteLength(body)}),
+        ...(cookie ? {cookie} : {})}
+    }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => resolve({
+        status:response.statusCode, ok:response.statusCode >= 200 && response.statusCode < 300,
+        headers:{get:name => {const value=response.headers[name.toLowerCase()];return Array.isArray(value)?value[0]:value??null;}},
+        json:async()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      }));
+    });
+    req.setTimeout(5000, () => req.destroy(new Error('OPERATOR_INTERNAL_HTTP_TIMEOUT')));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
