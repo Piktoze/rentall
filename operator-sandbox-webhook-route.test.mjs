@@ -4,7 +4,7 @@ import {once} from 'node:events';
 import {createHmac} from 'node:crypto';
 import test from 'node:test';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
-import {createOperatorSandboxProxy} from './modules/operator-sandbox-proxy.mjs';
+import {createOperatorSandboxProxy, operatorInternalRequest} from './modules/operator-sandbox-proxy.mjs';
 
 test('frozen catalog explains the observed Stripe TEST 503',()=>{
   assert.equal(frozenCatalogRequestAllowed('POST','/api/stripe/webhook/operator'),false);
@@ -84,4 +84,31 @@ test('Railway health hostname can only reach the health probe',async()=>{
     assert.equal(await send(port,'/api/listings',{host,method:'GET',body:Buffer.alloc(0)}),421);
     assert.deepEqual(seen,[['GET','/healthz',origin.host],['HEAD','/healthz',origin.host]]);
   } finally {await close(proxy);await close(upstream);}
+});
+
+test('operator startup loopback calls preserve Host, Origin, body and session cookie',async()=>{
+  const seen=[];
+  const server=createServer(async(req,res)=>{
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    seen.push({host:req.headers.host,origin:req.headers.origin,path:req.url,method:req.method,
+      body:Buffer.concat(chunks).toString('utf8'),cookie:req.headers.cookie});
+    if(req.headers.host!==origin.host)return res.writeHead(421).end();
+    if(req.url==='/healthz')return res.writeHead(200).end('{"ok":true}');
+    if(req.url==='/api/auth/login')return res.writeHead(200,{'set-cookie':'rentinorbit_session=synthetic; Path=/; Secure'}).end('{"user":{"role":"admin"}}');
+    return res.writeHead(401).end();
+  });
+  const internal=await listen(server);
+  const call=(path,data,cookie)=>operatorInternalRequest({origin,internal,path,data,cookie});
+  try {
+    assert.equal((await call('/healthz')).ok,true);
+    const login=await call('/api/auth/login',{email:'synthetic@example.test',password:'synthetic'});
+    assert.equal((await login.json()).user.role,'admin');
+    const cookie=login.headers.get('set-cookie').split(';')[0];
+    assert.equal(await call('/api/listings',undefined,cookie).then(r=>r.status),401);
+    assert.deepEqual(seen.map(x=>x.host),[origin.host,origin.host,origin.host]);
+    assert.deepEqual(seen.map(x=>x.origin),[origin.origin,origin.origin,origin.origin]);
+    assert.equal(seen[1].method,'POST');
+    assert.deepEqual(JSON.parse(seen[1].body),{email:'synthetic@example.test',password:'synthetic'});
+    assert.equal(seen[2].cookie,'rentinorbit_session=synthetic');
+  } finally {await close(server);}
 });
