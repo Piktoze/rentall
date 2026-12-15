@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {createOperatorSandboxProxy} from '../modules/operator-sandbox-proxy.mjs';
+import {createOperatorSandboxProxy, operatorInternalRequest} from '../modules/operator-sandbox-proxy.mjs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -88,13 +88,7 @@ async function start() {
   process.once('SIGTERM', () => state.kill('SIGTERM'));
   process.once('SIGINT', () => state.kill('SIGINT'));
 
-  async function internalRequest(path, data, cookie) {
-    return fetch('http://127.0.0.1:' + internal + path, {
-      method:data ? 'POST' : 'GET',
-      headers:{host:origin.host, origin:origin.origin, 'content-type':'application/json', ...(cookie ? {cookie} : {})},
-      body:data ? JSON.stringify(data) : undefined, signal:AbortSignal.timeout(5000)
-    });
-  }
+  const internalRequest = (path, data, cookie) => operatorInternalRequest({origin, internal, path, data, cookie});
   try {
     let ready = false;
     for (let attempt = 0; attempt < 40 && !ready; attempt++) {
