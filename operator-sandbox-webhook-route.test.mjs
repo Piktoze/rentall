@@ -1,20 +1,66 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {createServer, request} from 'node:http';
+import {once} from 'node:events';
+import {createHmac} from 'node:crypto';
 import test from 'node:test';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
-
-const source=fs.readFileSync(new URL('./ops/railway-operator-sandbox.mjs',import.meta.url),'utf8');
+import {createOperatorSandboxProxy} from './modules/operator-sandbox-proxy.mjs';
 
 test('frozen catalog explains the observed Stripe TEST 503',()=>{
   assert.equal(frozenCatalogRequestAllowed('POST','/api/stripe/webhook/operator'),false);
   assert.equal(frozenCatalogRequestAllowed('POST','/api/stripe/webhook'),false);
 });
 
-test('isolated operator proxy exposes only the dedicated webhook path and forwards it internally',()=>{
-  assert.match(source,/pathname === '\/api\/stripe\/webhook'/,
-    'the public ordinary webhook path must not be forwarded by the operator proxy');
-  assert.match(source,/req\.url === '\/api\/stripe\/webhook\/operator' \? '\/api\/stripe\/webhook' : req\.url/,
-    'the configured Stripe operator endpoint must reach the signed internal webhook handler');
-  assert.match(source,/hostname:'127\.0\.0\.1', port:internal/,
-    'the TEST application must remain loopback-only behind the proxy');
+const origin = new URL('https://rentall-staging.up.railway.app');
+const secret = 'synthetic-test-secret';
+const payload = Buffer.from('{"id":"evt_test","object":"event","livemode":false}\n');
+const signature = body => 't=123,v1=' + createHmac('sha256', secret).update('123.').update(body).digest('hex');
+const listen = async server => {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server.address().port;
+};
+const close = server => new Promise(resolve => server.close(resolve));
+function send(port, path, {method='POST', host=origin.host, body=payload, sig=signature(body)}={}) {
+  return new Promise((resolve,reject) => {
+    const req=request({hostname:'127.0.0.1',port,path,method,headers:{host,'content-type':'application/json','content-length':body.length,'stripe-signature':sig,'x-forwarded-host':'rentinorbit.com','forwarded':'host=rentinorbit.com'}}, res => {
+      res.resume(); res.on('end',()=>resolve(res.statusCode));
+    });
+    req.on('error',reject); req.end(body);
+  });
+}
+
+test('real loopback HTTP proxy forwards exact raw signed payload; rejects public aliases and spoofed hosts', async () => {
+  const received=[];
+  const upstream=createServer(async (req,res)=>{
+    const chunks=[]; for await (const chunk of req) chunks.push(chunk);
+    const body=Buffer.concat(chunks);
+    received.push({path:req.url,headers:req.headers,body});
+    if(req.url==='/api/stripe/webhook') return res.writeHead(req.headers['stripe-signature']===signature(body)?200:400).end();
+    res.writeHead(401).end();
+  });
+  const internal=await listen(upstream);
+  const proxy=createServer(createOperatorSandboxProxy({origin,internal}));
+  const port=await listen(proxy);
+  try {
+    assert.equal(await send(port,'/api/stripe/webhook/operator'),200);
+    assert.equal(received[0].path,'/api/stripe/webhook');
+    assert.deepEqual(received[0].body,payload);
+    assert.equal(received[0].headers['stripe-signature'],signature(payload));
+    assert.equal(received[0].headers['x-forwarded-host'],undefined);
+    assert.equal(received[0].headers.forwarded,undefined);
+    assert.equal(await send(port,'/api/stripe/webhook/operator',{sig:'invalid'}),400);
+    for(const path of ['/api/stripe/webhook','/API/STRIPE/WEBHOOK/','/api/stripe/webhook?x=1']) assert.equal(await send(port,path),421);
+    for(const path of ['/api/stripe/webhook/operator/','/API/STRIPE/WEBHOOK/OPERATOR','/api/stripe/webhook/operator?x=1']) assert.equal(await send(port,path),404);
+    assert.equal(await send(port,'/api/stripe/webhook/operator',{method:'GET',body:Buffer.alloc(0)}),404);
+    assert.equal(await send(port,'/api/stripe/webhook/operator',{host:'rentinorbit.com'}),421);
+    assert.equal(received.length,2);
+    assert.equal(await send(port,'/api/listings',{method:'GET',body:Buffer.alloc(0)}),401);
+  } finally {await close(proxy);await close(upstream);}
+});
+
+test('proxy returns 503 when isolated upstream is not listening',async()=>{
+  const unavailable=createServer(); const internal=await listen(unavailable); await close(unavailable);
+  const proxy=createServer(createOperatorSandboxProxy({origin,internal})); const port=await listen(proxy);
+  try {assert.equal(await send(port,'/api/stripe/webhook/operator'),503);} finally {await close(proxy);}
 });
