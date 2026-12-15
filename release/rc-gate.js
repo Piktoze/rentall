@@ -6,6 +6,11 @@ import {execFileSync} from 'node:child_process';
 process.env.RENTINORBIT_LISTING_INTAKE_ONLY='false';
 delete process.env.RENTINORBIT_PUBLIC_LISTING_INTAKE;
 delete process.env.RENTINORBIT_COMMERCIAL_CUTOVER_FREEZE;
+// Deployed operator TEST mode is not the mode of the disposable build fixtures.
+delete process.env.RENTINORBIT_OPERATOR_SANDBOX;
+for(const key of Object.keys(process.env)){
+  if(key.startsWith('OPERATOR_SANDBOX_'))delete process.env[key];
+}
 delete process.env.RENTINORBIT_PUBLIC_CONNECT_PILOT;
 delete process.env.RENTINORBIT_PUBLIC_CONNECT_ENABLED;
 delete process.env.CONNECT_ONBOARDING_SECRET_KEY;
@@ -64,6 +69,7 @@ execFileSync(process.execPath,['--test','general-live-v1-http.test.mjs','general
 execFileSync(process.execPath,['v203-stabilization.test.js'],{stdio:'inherit',env:invoiceTestEnv});
 // New financial commands and password recovery run only against disposable databases.
 execFileSync(process.execPath,['--test','onboarding-pilot-access.test.mjs','backup-write-coordination.test.mjs','test-commission-samples-http.test.mjs','connect-prelaunch.test.mjs','encrypted-backup-bundle.test.mjs','sct-supplier-onboarding-http.test.mjs','commercial-sct-runtime.test.mjs','commercial-sct-restart.test.mjs','private-test-recipient-onboarding.test.mjs','private-test-access.test.mjs','password-recovery.test.mjs','sct-test-runtime.test.mjs','isolated-recovery-probe.test.mjs','listing-intake-guard.test.mjs','listing-intake-storage.test.mjs','listing-intake-access.test.mjs','listing-intake-admin.test.mjs'],{stdio:'inherit',env:invoiceTestEnv});
+execFileSync(process.execPath,['--test','operator-sandbox-webhook-route.test.mjs'],{stdio:'inherit',env:invoiceTestEnv});
 execFileSync(process.execPath,['private-test-http.test.mjs'],{stdio:'inherit',env:invoiceTestEnv});
 execFileSync(process.execPath,['password-recovery-http.test.mjs'],{stdio:'inherit',env:invoiceTestEnv});
 
