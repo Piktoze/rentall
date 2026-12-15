@@ -128,7 +128,8 @@
     "test:renter-booking-status-v190": "node renter-booking-status-v190.test.js",
     "test:cancellation-v197": "node cancellation-v197.test.js",
     "test:stabilization-v203": "node v203-stabilization.test.js",
-    "test:commercial-cancellation-preview": "node commercial-cancellation-preview.test.mjs"
+    "test:commercial-cancellation-preview": "node commercial-cancellation-preview.test.mjs",
+    "test:operator-sandbox-webhook": "node --test operator-sandbox-webhook-route.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",

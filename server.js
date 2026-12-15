@@ -1,3 +1,4 @@
+import {operatorSandboxAccess} from './modules/operator-sandbox-access.js';
 import {effectivePricingOffer} from './modules/pricing-offers.js';
 import {calculateSupplierPricing} from './modules/pricing-v194.js';
 import {prepareInitialCommissionSeries} from './modules/initial-commission-series.js';
@@ -244,6 +245,8 @@ assertProductionConfig();
 installSctPaymentReconciliationInbox(db);
 
 const app = express();
+const operatorSandbox = operatorSandboxAccess({env: process.env, sessionUser, isBrowserAsset: operatorSandboxBrowserAsset});
+if(operatorSandbox) app.use(operatorSandbox.middleware);
 if(frozenCatalog){
  app.use((req,res,next)=>{
   if(frozenCatalogRequestAllowed(req.method,req.path)){
@@ -583,7 +586,7 @@ const legacySessionCookie=['rent','all_','session'].join('');
 function sessionUser(req){
   const cookies=parseCookies(req);
   const user=getAppUserBySessionToken(cookies.rentinorbit_session||cookies[legacySessionCookie]);
-  return listingIntakeSessionAllowed(req,user)?user:null;
+  return listingIntakeSessionAllowed(req,user)&&(!operatorSandbox||operatorSandbox.allowedUser(user))?user:null;
 }
 
 function requireAuth(req,res,next){
@@ -2284,9 +2287,9 @@ app.post('/api/auth/register', simpleRateLimit({windowMs:15*60*1000,max:12,keyPr
 
 app.post('/api/auth/login', simpleRateLimit({windowMs:15*60*1000,max:12,keyPrefix:'auth-login'}), async (req,res)=>{
   const {email,password}=req.body||{};
-  if(!listingIntakeSupplierEmailAllowed(req,email))return res.status(401).json({error:'Invalid email or password'});
+  if((operatorSandbox&&!operatorSandbox.allowedEmail(email))||!listingIntakeSupplierEmailAllowed(req,email))return res.status(401).json({error:'Invalid email or password'});
   let user=authenticateAppUser(email,password);
-  if(!user||!listingIntakeSessionAllowed(req,user)) return res.status(401).json({error:'Invalid email or password'});
+  if(!user||!listingIntakeSessionAllowed(req,user)||(operatorSandbox&&!operatorSandbox.allowedUser(user))) return res.status(401).json({error:'Invalid email or password'});
   try{user=await privateTestOwnerSetup(req,user);}catch{return res.status(503).json({error:'TEST account setup unavailable'});}
   const session=createAppSession(user.userId);
   setSessionCookie(res,session.token);
@@ -2311,7 +2314,8 @@ app.get('/api/auth/me', (req,res)=>{
 const passwordRecovery=String(process.env.SESSION_SECRET||'').length>=32
  ?createPasswordRecovery({db,enqueue:enqueueTransactionalEmail,origin:appUrl,secret:process.env.SESSION_SECRET,resetPath:'/password-reset/complete',
   eligible:user=>(!runtimeConfig.deployment||!['admin@rentinorbit.test','demo@rentinorbit.test'].includes(user.email))&&
-   (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()))}):null;
+   (!privateTestAccess||privateTestAccess.settings.emails.includes(user.email.toLowerCase()))&&
+   (!operatorSandbox||operatorSandbox.allowedUser(user))}):null;
 app.post('/api/auth/forgot-password',simpleRateLimit({windowMs:900000,max:5,keyPrefix:'password-reset-request'}),(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!passwordRecovery)return res.status(503).json({error:'Slaptažodžio atkūrimas šiuo metu nepasiekiamas.'});
@@ -5374,6 +5378,16 @@ const publicBrowserModules=new Set(
     .matchAll(/<script\b[^>]*\bsrc="(\/?modules\/[a-z0-9-]+\.js)(?:\?[^"]*)?"/gi)]
     .map(([,url])=>'/'+url.replace(/^\//,''))
 );
+function operatorSandboxBrowserAsset(pathname){
+  return publicRootFiles.has(pathname)||publicBrowserModules.has(pathname)||
+    ['/healthz','/password-reset','/password-reset/complete'].includes(pathname)||
+    /^\/assets\/brand\/[a-z0-9-]+\.(?:png|svg)$/i.test(pathname);
+}
+if(operatorSandbox){
+  const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8')
+    .replace('<body class="theme-aurora">','<body class="theme-aurora"><p role="status" lang="lt" style="padding:8px;margin:0;background:#fff0b3;color:#15354f;text-align:center">TEST · Bandomieji mokėjimai ir dokumentai</p>');
+  app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
+}
 if(privateTestRequested()){
   const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8').replace('<body class="theme-aurora">','<body class="theme-aurora"><p role="status" style="padding:8px;margin:0;background:#fff0b3;color:#15354f;text-align:center">Privatus TEST · Mokėjimai bandomieji · Duomenys laikini</p>');
   app.get(['/','/index.html'],(req,res)=>{
