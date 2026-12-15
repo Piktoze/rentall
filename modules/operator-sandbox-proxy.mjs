@@ -5,7 +5,10 @@ export function createOperatorSandboxProxy({origin, internal}) {
   return function forward(req, res) {
     const pathname = req.url?.split('?')[0];
     const normalized = pathname?.toLowerCase().replace(/\/+$/, '');
-    if (req.headers.host !== origin.host || !req.url?.startsWith('/') || req.url.startsWith('//') ||
+    // Railway uses this Host for deployment probes; allow only the exact health endpoint.
+    const railwayHealth = req.headers.host === 'healthcheck.railway.app' &&
+      req.url === '/healthz' && ['GET', 'HEAD'].includes(req.method);
+    if ((!railwayHealth && req.headers.host !== origin.host) || !req.url?.startsWith('/') || req.url.startsWith('//') ||
         normalized === '/api/stripe/webhook') {
       res.writeHead(421).end();
       return;
@@ -16,6 +19,7 @@ export function createOperatorSandboxProxy({origin, internal}) {
       return;
     }
     const headers = {...req.headers};
+    if (railwayHealth) headers.host = origin.host;
     for (const name of Object.keys(headers)) {
       if (name === 'forwarded' || name.startsWith('x-forwarded-')) delete headers[name];
     }
