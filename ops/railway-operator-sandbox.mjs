@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process';
-import {createServer, request} from 'node:http';
+import {createServer} from 'node:http';
+import {createOperatorSandboxProxy} from '../modules/operator-sandbox-proxy.mjs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -40,28 +41,6 @@ async function seed() {
     if (!db.prepare('SELECT 1 FROM commission_series WHERE year=?').get(year)) commission.approveSeries(year, {unused:true});
   }).immediate();
   await import('../server.js');
-}
-
-function forward(req, res) {
-  const pathname = req.url?.split('?')[0];
-  if (req.headers.host !== origin.host || !req.url?.startsWith('/') || req.url.startsWith('//') || pathname === '/api/stripe/webhook') {
-    res.writeHead(421).end();
-    return;
-  }
-  const headers = {...req.headers};
-  for (const name of Object.keys(headers)) {
-    if (name === 'forwarded' || name.startsWith('x-forwarded-')) delete headers[name];
-  }
-  const upstream = request({hostname:'127.0.0.1', port:internal, path:req.url === '/api/stripe/webhook/operator' ? '/api/stripe/webhook' : req.url, method:req.method, headers}, response => {
-    res.writeHead(response.statusCode, response.headers);
-    response.pipe(res);
-  });
-  upstream.on('error', () => {
-    if (res.headersSent) res.destroy();
-    else res.writeHead(503).end();
-  });
-  res.on('close', () => upstream.destroy());
-  req.pipe(upstream);
 }
 
 async function start() {
@@ -140,7 +119,7 @@ async function start() {
       email:env.OPERATOR_SANDBOX_SUPPLIER_EMAIL, accountId:COMMERCIAL_SANDBOX_RECIPIENT, entityType:'individual'
     }, cookie);
     if (!bind.ok) throw Error('OPERATOR_TEST_RECIPIENT_UNAVAILABLE');
-    createServer(forward).listen(Number(process.env.PORT), '0.0.0.0');
+    createServer(createOperatorSandboxProxy({origin,internal})).listen(Number(process.env.PORT), '0.0.0.0');
   } catch (error) {
     state.kill();
     throw error;
