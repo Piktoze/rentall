@@ -1642,7 +1642,9 @@ function catalogDocument(key){
 
 function renderPolicyPage(lang,key){
   const page=(catalogOnly||publicListingIntake)?catalogDocument(key):fullPlatformPolicy(getPolicyPage(lang,key),{key,lang});
-  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}</section>`).join('');
+  const complaintsTitle={lt:'Skundų nagrinėjimas',en:'Handling complaints',es:'Gestión de reclamaciones',de:'Beschwerdebearbeitung',ru:'Рассмотрение жалоб'}[lang];
+  const adrLinks='<p><a href="https://vvtat.lrv.lt/lt/kaip-pateikti-prasyma/">VVTAT – vvtat.lrv.lt</a> · <a href="https://www.vtis.lt/">VTIS – vtis.lt</a></p>';
+  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}${!catalogOnly&&!publicListingIntake&&key==='terms'&&complaintsTitle&&title===complaintsTitle?adrLinks:''}</section>`).join('');
   const stagingSource={
     lt:['Staging versija','Šis tekstas yra informacinis produkto juodraštis. Prieš viešą komercinį paleidimą jį turi peržiūrėti teisės ir apskaitos specialistai.'],
     en:['Staging draft','This is a product-information draft. It must receive appropriate legal and accounting review before public commercial launch.'],
