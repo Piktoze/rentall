@@ -1,3 +1,4 @@
+import {testCommissionEvidence} from './modules/test-commission-evidence.js';
 import {operatorSandboxAccess} from './modules/operator-sandbox-access.js';
 import {effectivePricingOffer} from './modules/pricing-offers.js';
 import {calculateSupplierPricing} from './modules/pricing-v194.js';
@@ -4048,6 +4049,9 @@ app.get('/api/admin/rentals/:bookingId/evidence',requireRole('admin'),(req,res)=
  if(!evidence)return res.status(404).end();
  res.set('Cache-Control','no-store, private').attachment('rentinorbit-rental-evidence.json').json(evidence);
 });
+app.get('/api/admin/rentals/:bookingId/evidence/test-commission', requireRole('admin'),
+ testCommissionEvidence({db, operatorSandbox, environment: process.env.NODE_ENV,
+  stripeMode, runtimeMode: commercialRuntime?.mode}));
 app.post('/api/admin/rentals/:bookingId/evidence/pdf',requireRole('admin'),async(req,res)=>{
  try{
   const id=String(req.params.bookingId),evidence=buildBookingEvidence(id);
