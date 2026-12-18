@@ -91,7 +91,7 @@
     if(action==='payouts'){showFeature('supplierPaymentsPanel','featurePayouts');try{$('supplierPaymentsBtn')?.click();}catch{}return;}
     if(action==='profile'){ $('supplierAccountBtn')?.click();return; }
     if(action==='help'){ location.href=`/help?lang=${encodeURIComponent(lang())}`;return; }
-    if(action==='logout'){ if(typeof serverLogout==='function'){serverLogout();location.hash='home';setTimeout(()=>location.reload(),100);} return; }
+    if(action==='logout'){ if(typeof serverLogout==='function'){serverLogout().finally(()=>{location.hash='home';location.reload();});} return; }
   }
 
   function interceptAccountButton(){

@@ -3993,11 +3993,39 @@ const moderationLabels={
   ru:'Ожидает одобрения|Название|Арендодатель|Категория|Город|Описание|Цена за сутки|Цена за неделю|Залог|Количество|Доступность|Самовывоз|Доставка|Бронирование|Одобрить объявление|Отклонить объявление|Причина отклонения|Подтвердить отклонение|Отмена|Закрыть|Да|Нет|Не указано|По запросу|Мгновенное|Увеличить фото|Не удалось выполнить действие|Объявление проверено'
 };
 
+let adminReviewRequest=0,adminReviewRendered=null,adminReviewSession=0,adminReviewAuthPending=0;
+const adminReviewActor=()=>serverUser?.role==='admin'&&serverUser.userId!=null?String(serverUser.userId):null;
+function resetAdminReviewQueue(){
+  ++adminReviewSession;
+  ++adminReviewRequest;
+  adminReviewRendered=null;
+  document.getElementById('adminListingReviewQueue')?.replaceChildren();
+  document.querySelectorAll('.rio-review-dialog').forEach(dialog=>dialog.remove());
+}
+function adminReviewSessionCurrent(actor,session){
+  return adminReviewAuthPending===0&&actor!==null&&actor===adminReviewActor()&&session===adminReviewSession;
+}
+async function withAdminReviewAuthTransition(action){
+  ++adminReviewAuthPending;
+  resetAdminReviewQueue();
+  try{return await action();}
+  finally{
+    --adminReviewAuthPending;
+    resetAdminReviewQueue();
+    // A failed login may leave the original admin authenticated; reload unchecked.
+    if(adminReviewAuthPending===0&&adminReviewActor()!==null)loadAdminListingReviewQueue().catch(()=>{});
+  }
+}
 async function loadAdminListingReviewQueue(){
   const queue=document.getElementById('adminListingReviewQueue');
-  if(!queue)return;
+  const actor=adminReviewActor(),session=adminReviewSession;
+  if(!queue||!adminReviewSessionCurrent(actor,session))return;
+  const requestId=++adminReviewRequest;
   const {listings}=await apiJson('/api/admin/listing-reviews');
+  if(requestId!==adminReviewRequest||!adminReviewSessionCurrent(actor,session)||document.getElementById('adminListingReviewQueue')!==queue)return;
   const lang=window.RentInOrbitI18n?.getLanguage()||document.documentElement.lang;
+  const snapshot=JSON.stringify([lang,listings]);
+  if(adminReviewRendered?.queue===queue&&adminReviewRendered.actor===actor&&adminReviewRendered.session===session&&adminReviewRendered.snapshot===snapshot)return;
   const [pending,,supplier,category,city,description,daily,weekly,deposit,quantity,availability,pickup,delivery,booking,approve,reject,reasonLabel,confirmReject,cancel,close,yes,no,unknown,request,instant,zoom,failed,reviewed]=(moderationLabels[lang]||moderationLabels.en).split('|');
   const elem=(tag,value,className)=>{
     const node=document.createElement(tag);
@@ -4016,6 +4044,7 @@ async function loadAdminListingReviewQueue(){
   for(const {listingId,revision,listing,ownerEmail} of listings){
     const card=elem('article',null,'rio-review-card');
     card.dataset.reviewListing=listingId;
+    card.dataset.reviewRevision=revision;
     const header=elem('header');
     header.append(elem('h4',listing.title),elem('span',pending,'rio-review-badge'));
     card.append(header);
@@ -4073,21 +4102,42 @@ async function loadAdminListingReviewQueue(){
     rejection.append(label,rejectionActions);
     const result=elem('p');
     result.setAttribute('role','status');
+    const sameReviewSession=()=>adminReviewSessionCurrent(actor,session)&&document.getElementById('adminListingReviewQueue')===queue;
+    let deciding=false;
     async function decide(status){
-      const controls=[accept,decline,submit,back];
+      if(!sameReviewSession()||!queue.contains(card)||deciding||(status==='approved'&&!photoCheck.checked))return;
+      deciding=true;
+      const controls=[accept,decline,submit,back,photoCheck];
       controls.forEach(control=>control.disabled=true);
       try{
         await apiJson('/api/admin/listings/'+encodeURIComponent(listingId)+'/review',{
           method:'POST',body:JSON.stringify({revision,status,photosReviewed:photoCheck.checked,reason:status==='rejected'?reason.value.trim():''})
         });
       }catch(error){
-        result.textContent=error.message||failed;
-        controls.forEach(control=>control.disabled=false);
-        accept.disabled=!photoCheck.checked;
+        if(!sameReviewSession())return;
+        if(queue.contains(card)){
+          deciding=false;
+          result.textContent=error.message||failed;
+          controls.forEach(control=>control.disabled=false);
+          if(error.status===409)photoCheck.checked=false;
+          accept.disabled=!photoCheck.checked;
+        }
+        if(error.status===409){
+          adminReviewRendered=null;
+          ++adminReviewRequest;
+          loadAdminListingReviewQueue().catch(()=>{});
+        }
         return;
       }
-      card.remove();
-      count.textContent=pending+': '+queue.querySelectorAll('.rio-review-card').length+' · '+reviewed;
+      // A completed decision from an old session has no UI side effects.
+      if(!sameReviewSession())return;
+      adminReviewRendered=null;
+      ++adminReviewRequest;
+      for(const rendered of queue.querySelectorAll('.rio-review-card')){
+        if(rendered.dataset.reviewListing===String(listingId)&&rendered.dataset.reviewRevision===String(revision))rendered.remove();
+      }
+      const currentCount=queue.querySelector('.rio-review-count');
+      if(currentCount)currentCount.textContent=pending+': '+queue.querySelectorAll('.rio-review-card').length+' · '+reviewed;
       await loadAdminDashboard().catch(()=>{});
     }
     accept.addEventListener('click',()=>decide('approved'));
@@ -4105,11 +4155,15 @@ async function loadAdminListingReviewQueue(){
       requestAnimationFrame(()=>card.scrollIntoView({block:'start'}));
     }
   }
+  adminReviewRendered={queue,actor,session,snapshot};
 }
 
 async function loadAdminDashboard(){
   if(document.body.classList.contains('listing-intake-only')) return loadAdminListingReviewQueue();
+  const actor=adminReviewActor(),session=adminReviewSession;
+  if(!adminReviewSessionCurrent(actor,session))return;
   const data=await apiJson('/api/admin/dashboard');
+  if(!adminReviewSessionCurrent(actor,session))return;
   mountAdminEvidenceArchive();
   document.getElementById('adminKpiListings').textContent=data.kpis.listings;
   document.getElementById('adminKpiActiveListings').textContent=data.kpis.activeListings;
@@ -4136,6 +4190,7 @@ async function loadAdminDashboard(){
     </tr>`).join('') || '<tr><td colspan="4">No listings.</td></tr>';
 
   await loadAdminListingReviewQueue();
+  if(!adminReviewSessionCurrent(actor,session))return;
 
   document.getElementById('adminDisputesBody').innerHTML=data.disputes.map(d=>`
     <tr>
@@ -4413,12 +4468,17 @@ let serverUser=null;
 // Keep it synchronized with serverUser to avoid cross-version runtime regressions.
 
 async function refreshServerUser(){
+  const session=adminReviewSession;
+  let nextUser=null;
   try{
     const data=await apiJson('/api/auth/me');
-    serverUser=data.user||null;
-  }catch{
-    serverUser=null;
-  }
+    nextUser=data.user||null;
+  }catch{}
+  // Ignore a /me response started before an explicit auth boundary.
+  if(session!==adminReviewSession)return serverUser;
+  const previousReviewActor=adminReviewActor();
+  serverUser=nextUser;
+  if(previousReviewActor!==adminReviewActor())resetAdminReviewQueue();
   currentServerUser=serverUser;
   if(activeCheckoutOwner!==null&&activeCheckoutOwner!==checkoutOwner())invalidateCheckout();
   prefillBookingFromAccount();
@@ -4446,6 +4506,7 @@ async function refreshServerUser(){
     localStorage.removeItem('rentinorbit_server_user');
   }
 
+  if(previousReviewActor!==adminReviewActor()&&adminReviewActor()!==null&&adminReviewAuthPending===0)loadAdminListingReviewQueue().catch(()=>{});
   return serverUser;
 }
 
@@ -4476,15 +4537,17 @@ currentSupplier=function(){
 };
 
 async function serverLogin(email,password){
-  const data=await apiJson('/api/auth/login',{
-    method:'POST',
-    body:JSON.stringify({email,password})
+  return withAdminReviewAuthTransition(async()=>{
+    const data=await apiJson('/api/auth/login',{
+      method:'POST',
+      body:JSON.stringify({email,password})
+    });
+    serverUser=data.user;
+    currentServerUser=serverUser;
+    await refreshServerUser();
+    refreshAuthUI();
+    return data.user;
   });
-  serverUser=data.user;
-  currentServerUser=serverUser;
-  await refreshServerUser();
-  refreshAuthUI();
-  return data.user;
 }
 
 let supplierAccountRiskPending=null;
@@ -4531,15 +4594,17 @@ async function serverRegister(payload){
     if(!supplierAccountRisk)return null;
     payload={...payload,supplierAccountRisk};
   }
-  const data=await apiJson('/api/auth/register',{
-    method:'POST',
-    body:JSON.stringify(payload)
+  return withAdminReviewAuthTransition(async()=>{
+    const data=await apiJson('/api/auth/register',{
+      method:'POST',
+      body:JSON.stringify(payload)
+    });
+    serverUser=data.user;
+    currentServerUser=serverUser;
+    await refreshServerUser();
+    refreshAuthUI();
+    return data.user;
   });
-  serverUser=data.user;
-  currentServerUser=serverUser;
-  await refreshServerUser();
-  refreshAuthUI();
-  return data.user;
 }
 
 async function initializeSupplierInvitation(){
@@ -4553,23 +4618,25 @@ async function initializeSupplierInvitation(){
     const form=document.getElementById('supplierActivationForm');
     form?.addEventListener('submit',async e=>{
       e.preventDefault(); const msg=document.getElementById('supplierActivationMsg');
-      try{const supplierAccountRisk=await collectSupplierAccountRisk();if(!supplierAccountRisk)return;const result=await apiJson('/api/supplier/activation',{method:'POST',body:JSON.stringify({supplierAccountRisk,token,password:document.getElementById('supplierActivationPassword').value,termsAccepted:document.getElementById('supplierActivationTerms')?.checked===true})});serverUser=result.user;currentServerUser=result.user;localStorage.setItem('rentinorbit_server_user',JSON.stringify(result.user));msg.textContent=uiText('Account activated. Now confirm that your prepared listings are still available.');await hydrateListingsFromServer();setTimeout(()=>{modal?.classList.remove('open');location.href='/?view=supplier-listings&confirm-prelaunch=1';},700);}catch(err){msg.textContent=err.message;}
+      try{const supplierAccountRisk=await collectSupplierAccountRisk();if(!supplierAccountRisk)return;await withAdminReviewAuthTransition(async()=>{const result=await apiJson('/api/supplier/activation',{method:'POST',body:JSON.stringify({supplierAccountRisk,token,password:document.getElementById('supplierActivationPassword').value,termsAccepted:document.getElementById('supplierActivationTerms')?.checked===true})});serverUser=result.user;currentServerUser=result.user;localStorage.setItem('rentinorbit_server_user',JSON.stringify(result.user));});msg.textContent=uiText('Account activated. Now confirm that your prepared listings are still available.');await hydrateListingsFromServer();setTimeout(()=>{modal?.classList.remove('open');location.href='/?view=supplier-listings&confirm-prelaunch=1';},700);}catch(err){msg.textContent=err.message;}
     });
   }catch(err){if(summary) summary.textContent=err.message;modal?.classList.add('open');}
 }
 setTimeout(()=>initializeSupplierInvitation(),100);
 
 async function serverLogout(){
-  invalidateCheckout();
-  try{await apiJson('/api/auth/logout',{method:'POST',body:'{}'});}catch{}
-  serverUser=null;
-  currentServerUser=null;
-  stripeStatusRequest++;
-  stripeStatusLastOwner=null;
-  applyStripeLiveStatus(null);
-  localStorage.removeItem('rentinorbit_server_user');
-  refreshAuthUI();
-  document.body.classList.remove('is-admin');
+  return withAdminReviewAuthTransition(async()=>{
+    invalidateCheckout();
+    try{await apiJson('/api/auth/logout',{method:'POST',body:'{}'});}catch{}
+    serverUser=null;
+    currentServerUser=null;
+    stripeStatusRequest++;
+    stripeStatusLastOwner=null;
+    applyStripeLiveStatus(null);
+    localStorage.removeItem('rentinorbit_server_user');
+    refreshAuthUI();
+    document.body.classList.remove('is-admin');
+  });
 }
 
 // Capture existing supplier login form and use backend.
@@ -4611,7 +4678,7 @@ document.getElementById('supplierRegisterForm')?.addEventListener('submit',async
 // Capture logout buttons that exist in the old frontend.
 document.addEventListener('click',e=>{
   const target=e.target;
-  if(target?.id==='logoutBtn' || target?.dataset?.action==='logout'){
+  if(target?.closest?.('#logoutBtn,#supplierLogoutBtn,[data-action="logout"]')){
     e.preventDefault();
     e.stopImmediatePropagation();
     serverLogout();
