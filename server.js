@@ -5560,6 +5560,19 @@ if(!catalogOnly&&!listingIntakeOnly){
 
 const recoveryProbe=frozenCatalog?null:installIsolatedRecoveryProbe({app,env:process.env,deliver:item=>deliverTransactionalEmail(item,{isolatedRecovery:true}),
  limit:simpleRateLimit({windowMs:900000,max:10,keyPrefix:'isolated-recovery-consume'})});
+if(process.env.RIO_LAUNCH_BACKUP_ONCE==='true'){
+  try {
+    if(frozenCatalog) throw Error('LAUNCH_FROZEN_CATALOG');
+    const {startOnce}=await import('./ops/launch/start-once.mjs');
+    const outcome=await startOnce({db,uploads:uploadsDir,coordinator:backupWrites,
+      file:runtimeConfig.database.path,env:process.env,root:'/data'});
+    console.info(JSON.stringify(outcome==='already-attempted'
+      ? {type:'launch_backup_once',state:'already-attempted'}
+      : {type:'launch_backup_once',...outcome}));
+  } catch {
+    console.warn(JSON.stringify({type:'launch_backup_once',state:'failed'}));
+  }
+}
 const server=app.listen(port,runtimeConfig.host, () => {
   if(recoveryProbe)void recoveryProbe.send();
   for(const probe of productionRecoveryProbes)void probe.send();
