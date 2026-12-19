@@ -1,4 +1,4 @@
-const CACHE='rentinorbit-v203-shell-test-moderation-stable-22561a78';
+const CACHE='rentinorbit-v203-shell-test-checkout-disclosure-20261219';
 const CORE=[
   '/',
   '/index.html',
@@ -10,7 +10,7 @@ const CORE=[
   '/modules/ux-cleanup-v193.js?v=203',
   '/modules/self-service-copy.js?v=2',
   '/modules/p2-payout-guidance.js?v=4',
-  '/app.js?v=test-moderation-stable-22561a78',
+  '/app.js?v=test-checkout-disclosure-20261219',
   '/modules/supplier-ux-v178.js?v=test-moderation-442e8848',
   '/modules/renter-response-deadline-v189.js?v=203',
   '/modules/renter-booking-status-v190.js?v=203',

@@ -1957,6 +1957,17 @@ function renderCheckoutPriceBreakdown({rental,delivery,total,securityDeposit=0})
 }
 
 document.addEventListener('rentinorbit:language-changed',()=>{if(document.getElementById('checkoutPriceBreakdown'))refreshCheckoutTotals();});
+function checkoutTotalsLabels(){
+  const lang=(document.getElementById('lang')?.value||document.documentElement.lang||'en').toLowerCase().split('-')[0];
+  return ({
+    lt:['Mokėtina suma be užstato','Bendra suma su užstatu'],
+    en:['Amount payable excluding deposit','Total including deposit'],
+    es:['Importe a pagar sin depósito','Total con depósito'],
+    de:['Zahlbetrag ohne Kaution','Gesamtbetrag inklusive Kaution'],
+    ru:['Сумма к оплате без залога','Общая сумма с залогом']
+  })[lang]||['Amount payable excluding deposit','Total including deposit'];
+}
+
 function refreshCheckoutTotals(){
   const choice=document.getElementById('rioCheckoutHandoverMethod');
   const step2Method=document.getElementById('accommodationType');
@@ -1996,6 +2007,16 @@ function refreshCheckoutTotals(){
   const securityDeposit=Math.max(0,Number(activeCheckoutListing?.deposit||0));
   document.getElementById('paymentHoldRow').hidden=securityDeposit<=0;
   document.getElementById('paymentHold').textContent=money(securityDeposit);
+  const [payableLabel,combinedLabel]=checkoutTotalsLabels();
+  document.getElementById('step1TotalLabel').textContent=securityDeposit>0?payableLabel:uiText('Total');
+  for(const [rowId,labelId,amountId,label,amount] of [
+    ['step1HoldRow','step1HoldLabel','step1Hold',window.rioSelfServiceText('hold'),securityDeposit],
+    ['step1CombinedRow','step1CombinedLabel','step1Combined',combinedLabel,total+securityDeposit]
+  ]){
+    document.getElementById(rowId).style.display=securityDeposit>0?'':'none';
+    document.getElementById(labelId).textContent=label;
+    document.getElementById(amountId).textContent=money(amount);
+  }
   renderCheckoutPriceBreakdown({rental,delivery,total,securityDeposit});
 
   const note=document.getElementById('deliveryRuleNote');
@@ -2004,7 +2025,7 @@ function refreshCheckoutTotals(){
     note.className='delivery-rule-note'+(deliveryRule.eligible?'':' error');
   }
 
-  return {rental,delivery,total,deliveryRule};
+  return {rental,delivery,total,deliveryRule,securityDeposit};
 }
 
 // Map cart item / trip search to an actual listing where possible.
@@ -2373,6 +2394,7 @@ renderReview = function(){
   const isPickup=/pickup/i.test(document.getElementById('accommodationType')?.value||'');
   const city=document.getElementById('deliveryArea')?.value||'';
   const info=delivery.instructions||'Nenurodyta';
+  const [payableLabel,combinedLabel]=checkoutTotalsLabels();
   document.getElementById('reviewCard').innerHTML=`
     <h3>${escapeHtml(rentalName)}</h3>
     <div class="review-row"><span>Nuomos laikotarpis</span><b>${escapeHtml(document.getElementById('rentalStart').value||'—')} → ${escapeHtml(document.getElementById('rentalEnd').value||'—')}</b></div>
@@ -2382,7 +2404,9 @@ renderReview = function(){
     <div class="delivery-summary-instructions"><span>Papildoma informacija nuomotojui</span><b>${escapeHtml(info)}</b></div>
     <div class="review-row"><span>Nuoma</span><b>${money(price.rental)}</b></div>
     <div class="review-row"><span>Pristatymas</span><b>${price.deliveryRule.eligible?money(price.delivery):'Negalimas'}</b></div>
-    <div class="review-row total"><span>Iš viso</span><b>${money(price.total)}</b></div>`;
+    <div class="review-row total"><span>${escapeHtml(price.securityDeposit>0?payableLabel:bookingLabel('Total'))}</span><b>${money(price.total)}</b></div>
+    ${price.securityDeposit>0?`<div class="review-row"><span>${escapeHtml(window.rioSelfServiceText('hold'))}</span><b>${money(price.securityDeposit)}</b></div>
+    <div class="review-row total"><span>${escapeHtml(combinedLabel)}</span><b>${money(price.total+price.securityDeposit)}</b></div>`:''}`;
 };
 
 // --- V19: supplier booking detail view with delivery information ---

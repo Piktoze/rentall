@@ -1129,7 +1129,9 @@
           <div><span data-i18n-text="Rental subtotal">Rental subtotal</span><b id="rentalSubtotal">€0.00</b></div>
           <div><span data-i18n-text="Delivery">Delivery</span><b id="deliveryPreview">€0.00</b></div>
           <div id="deliveryRuleNote" class="delivery-rule-note" data-i18n-text="Delivery is calculated from the selected location and owner delivery zone.">Delivery is calculated from the selected location and owner delivery zone.</div>
-          <div class="summary-total"><span data-i18n-text="Total">Total</span><b id="step1Total">€0.00</b></div>
+          <div class="summary-total"><span id="step1TotalLabel">Total</span><b id="step1Total">€0.00</b></div>
+          <div id="step1HoldRow" style="display:none"><span id="step1HoldLabel"></span><b id="step1Hold"></b></div>
+          <div id="step1CombinedRow" class="summary-total" style="display:none"><span id="step1CombinedLabel"></span><b id="step1Combined"></b></div>
         </div>
 
         <div class="v145-checkout-preflight" id="v145CheckoutPreflight" aria-live="polite" data-i18n-text="Your dates and quantity will be checked before delivery details.">Your dates and quantity will be checked before delivery details.</div>
@@ -1690,7 +1692,7 @@
   <script defer src="modules/ux-cleanup-v193.js?v=203"></script>
 <script defer src="password-controls.js?v=1"></script>
 <script defer src="modules/self-service-copy.js?v=2"></script>
-<script defer src="app.js?v=test-moderation-stable-22561a78"></script>
+<script defer src="app.js?v=test-checkout-disclosure-20261219"></script>
   <script defer src="modules/renter-response-deadline-v189.js?v=203"></script>
   <script defer src="modules/renter-booking-status-v190.js?v=203"></script>
   <script defer src="modules/renter-alternatives-v191.js?v=204"></script>
