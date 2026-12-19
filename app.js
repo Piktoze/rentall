@@ -4025,7 +4025,8 @@ async function loadAdminListingReviewQueue(){
   if(requestId!==adminReviewRequest||!adminReviewSessionCurrent(actor,session)||document.getElementById('adminListingReviewQueue')!==queue)return;
   const lang=window.RentInOrbitI18n?.getLanguage()||document.documentElement.lang;
   const snapshot=JSON.stringify([lang,listings]);
-  if(adminReviewRendered?.queue===queue&&adminReviewRendered.actor===actor&&adminReviewRendered.session===session&&adminReviewRendered.snapshot===snapshot)return;
+  const previous=adminReviewRendered?.queue===queue&&adminReviewRendered.actor===actor&&adminReviewRendered.session===session?adminReviewRendered:null;
+  if(previous?.snapshot===snapshot)return;
   const [pending,,supplier,category,city,description,daily,weekly,deposit,quantity,availability,pickup,delivery,booking,approve,reject,reasonLabel,confirmReject,cancel,close,yes,no,unknown,request,instant,zoom,failed,reviewed]=(moderationLabels[lang]||moderationLabels.en).split('|');
   const elem=(tag,value,className)=>{
     const node=document.createElement(tag);
@@ -4037,11 +4038,20 @@ async function loadAdminListingReviewQueue(){
   const euros=new Intl.NumberFormat(lang,{style:'currency',currency:'EUR'});
   const money=value=>value==null||value===''?unknown:euros.format(value);
   const flag=value=>value==null?unknown:value?yes:no;
-  const count=elem('p',pending+': '+listings.length,'rio-review-count');
+  const count=previous?.count||elem('p',null,'rio-review-count');
   count.setAttribute('role','status');
-  queue.replaceChildren(count);
+  count.textContent=pending+': '+listings.length;
+  if(!previous)queue.replaceChildren(count);
   const requested=new URLSearchParams(location.search).get('reviewListing');
+  const cards=new Map();
   for(const {listingId,revision,listing,ownerEmail} of listings){
+    const categoryName=Array.from(document.querySelectorAll('#categorySelect option')).find(option=>option.value===listing.category)?.textContent;
+    const fingerprint=JSON.stringify([lang,revision,ownerEmail,categoryName,listing]);
+    const old=previous?.cards.get(listingId);
+    if(old?.fingerprint===fingerprint&&old.card.parentNode===queue){
+      cards.set(listingId,old);
+      continue;
+    }
     const card=elem('article',null,'rio-review-card');
     card.dataset.reviewListing=listingId;
     card.dataset.reviewRevision=revision;
@@ -4067,7 +4077,6 @@ async function loadAdminListingReviewQueue(){
     }
     if(gallery.childElementCount)card.append(gallery);
     const facts=elem('dl',null,'rio-review-facts');
-    const categoryName=Array.from(document.querySelectorAll('#categorySelect option')).find(option=>option.value===listing.category)?.textContent;
     for(const [label,value] of [
       [supplier,ownerEmail||listing.ownerEmail],[category,categoryName],[city,listing.city],
       [daily,money(listing.priceDay)],[weekly,money(listing.priceWeek||null)],[deposit,money(listing.deposit)],
@@ -4149,13 +4158,22 @@ async function loadAdminListingReviewQueue(){
       decide('rejected');
     });
     card.append(facts,copy,photoLabel,actions,rejection,result);
-    queue.append(card);
+    cards.set(listingId,{card,fingerprint});
     if(requested===listingId){
       card.classList.add('rio-review-target');
       requestAnimationFrame(()=>card.scrollIntoView({block:'start'}));
     }
   }
-  adminReviewRendered={queue,actor,session,snapshot};
+  const retained=new Set(Array.from(cards.values(),entry=>entry.card));
+  for(const child of Array.from(queue.children)){
+    if(child!==count&&!retained.has(child))child.remove();
+  }
+  let previousNode=count;
+  for(const {card} of cards.values()){
+    if(previousNode.nextElementSibling!==card)queue.insertBefore(card,previousNode.nextElementSibling);
+    previousNode=card;
+  }
+  adminReviewRendered={queue,actor,session,snapshot,count,cards};
 }
 
 async function loadAdminDashboard(){
