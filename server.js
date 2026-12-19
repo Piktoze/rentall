@@ -1,3 +1,4 @@
+import {canonicalOperatorTestEntry} from './modules/canonical-operator-test-entry.mjs';
 import {effectivePricingOffer} from './modules/pricing-offers.js';
 import {calculateSupplierPricing} from './modules/pricing-v194.js';
 import {inspectCommissionSeries,prepareInitialCommissionSeries} from './modules/initial-commission-series.js';
@@ -379,6 +380,9 @@ app.use((req,res,next)=>{
   );
   next();
 });
+
+// Optional navigation-only operator TEST entry; no session or API proxy.
+app.use(canonicalOperatorTestEntry(process.env));
 
 const privateTestAccess=installPrivateTestAccess(app,{send:deliverTransactionalEmail});
 

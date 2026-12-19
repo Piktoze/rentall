@@ -39,6 +39,12 @@ self.addEventListener('fetch',event=>{
   const url=new URL(req.url);
   if(url.origin!==location.origin) return;
 
+  // TEST navigation must fail closed offline, never show a cached launch link.
+  if(url.pathname==='/__operator-test'){
+    event.respondWith(fetch(req,{cache:'no-store'}));
+    return;
+  }
+
   // Never cache API/authenticated data. Offline shell is static assets only.
   if(url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')){
     event.respondWith(fetch(req));
