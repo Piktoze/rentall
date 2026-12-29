@@ -19,6 +19,7 @@ import {sweepExpiredAuth} from './modules/expired-auth-retention.js';
 import {closedLaunchInventory} from './modules/closed-launch-inventory.js';
 import {reconcileClosedPrivateRecipient} from './modules/closed-private-recipient-mirror.js';
 import {inspectClosedPrivatePilot} from './modules/closed-private-pilot-preflight.js';
+import {privatePilotReconciliationRoute,installClosedPrivatePilotReconciliation} from './modules/closed-private-pilot-reconciliation.js';
 import {inspectPasswordRecovery} from './modules/password-recovery-diagnostic.js';
 import {CLOSED_PRODUCTION_ORIGIN,isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
@@ -485,6 +486,7 @@ if(generalLiveV1Connect)console.info(JSON.stringify({type:'connect_v1_general_se
 const guardListingIntake=listingIntakeGuard(listingIntakeOnly);
 app.use('/api',function guardPublicConnectPilot(req,res,next){
   if(publicLiveV1Webhook&&req.method==='POST'&&req.path==='/stripe/webhook')return next();
+  if(privatePilotReconciliationRoute(process.env,req.method,req.path))return next(); // exact GET; admin role still required
   if(connectV1ReviewEnabled&&connectV1ReviewRoute(req.method,req.path))return next(); // admin role still required on the exact route
   if(generalLiveV1Connect&&liveV1GeneralConnectRoute(req.method,req.path)){
     res.set('Cache-Control','private, no-store');
@@ -3018,6 +3020,8 @@ app.get('/api/ops/status',(req,res)=>{
   res.set('Cache-Control','no-store');
   res.status(productionReady||!runtimeConfig.production?200:503).json({ok:productionReady,checks,version:APP_VERSION});
 });
+
+installClosedPrivatePilotReconciliation(app,{db,env:process.env,requireRole,getPublicListing:getPublicRentalListing});
 
 // Admin-only read-only triage; never returns payment IDs, PII or secrets.
 // This queue is NOT authorization to cancel Stripe objects or release inventory.
