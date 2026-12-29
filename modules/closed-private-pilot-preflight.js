@@ -11,6 +11,40 @@ const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const text=x=>typeof x==='string'&&x.trim().length>0;
 const table=(db,name)=>Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
 const deny=()=>Object.assign(Error('PRIVATE_PILOT_PREPARATION_BLOCKED'),{code:'PRIVATE_PILOT_PREPARATION_BLOCKED'});
+
+// Read-only diagnostic evidence only. Never substitute an explicit-ID response
+// or a second credential for the existing paymentsPlatformReady guard.
+function platformReadEvidence(account,platform){
+ const r=account?.requirements;
+ return {
+  responseReceived:account!==null&&account!==undefined,
+  accountMatches:account?.id===platform,
+  accountObjectValid:account!=null&&(account.object===undefined||account.object==='account'),
+  liveModeCompatible:account!=null&&(account.livemode===undefined||account.livemode===true),
+  chargesEnabled:account?.charges_enabled===true,
+  payoutsEnabled:account?.payouts_enabled===true,
+  detailsSubmitted:account?.details_submitted===true,
+  cardPaymentsActive:account?.capabilities?.card_payments==='active',
+  disabledReasonPresent:r!==null&&typeof r==='object'&&Object.hasOwn(r,'disabled_reason'),
+  disabledReasonClear:r?.disabled_reason===null,
+  currentlyDuePresent:Array.isArray(r?.currently_due),
+  currentlyDueEmpty:Array.isArray(r?.currently_due)&&r.currently_due.length===0,
+  pastDuePresent:Array.isArray(r?.past_due),
+  pastDueEmpty:Array.isArray(r?.past_due)&&r.past_due.length===0,
+  pendingVerificationPresent:Array.isArray(r?.pending_verification),
+  pendingVerificationEmpty:Array.isArray(r?.pending_verification)&&r.pending_verification.length===0,
+  errorsPresent:Array.isArray(r?.errors),
+  errorsEmpty:Array.isArray(r?.errors)&&r.errors.length===0
+ };
+}
+async function explicitPlatformReadEvidence(client,platform,own){
+ // The key must first identify the expected own account. Do not query another
+ // platform's account using a mismatched credential or Stripe-Account header.
+ if(!own.responseReceived||!own.accountMatches||!own.accountObjectValid||!own.liveModeCompatible)return null;
+ try{return platformReadEvidence(await client.accounts.retrieve(platform),platform);}
+ catch{return platformReadEvidence(null,platform);}
+}
+
 export async function inspectClosedPrivatePilot({db,env=process.env,makeClient=createCommercialStripeClient,now=Date.now}){
  const pin=env.CLOSED_PRIVATE_PILOT_PREFLIGHT_DIGEST;
  if(!pin)return {state:'disabled'};
@@ -42,8 +76,10 @@ export async function inspectClosedPrivatePilot({db,env=process.env,makeClient=c
   operatorAccountingReviewed:env.COMMISSION_ACCOUNTING_REVIEWED==='true',legalPublicationApproved:env.LEGAL_COMMERCIAL_TERMS_PUBLICATION_APPROVED==='true',
   supplierLegacyBillingReady:false,supplierAccountingProfileReady:false,supplierPrivateProfilePresent:false,renterMatch:false,approvalRowExists:false,approvalInserted:false};
  const payments=makeClient(paymentKey),connect=makeClient(connectKey);
+ result.candidatePlatformReads={paymentsOwn:platformReadEvidence(null,platform),paymentsExplicit:null,connectOwn:platformReadEvidence(null,platform),connectExplicit:null};
  try{
   const a=await payments.accounts.retrieve();
+  result.candidatePlatformReads.paymentsOwn=platformReadEvidence(a,platform);
   result.paymentPlatformChecks={accountMatches:a?.id===platform,chargesEnabled:a?.charges_enabled===true,payoutsEnabled:a?.payouts_enabled===true,
    detailsSubmitted:a?.details_submitted===true,cardPaymentsActive:a?.capabilities?.card_payments==='active',disabledReasonClear:!a?.requirements?.disabled_reason,
    currentlyDuePresent:Array.isArray(a?.requirements?.currently_due),currentlyDueEmpty:Array.isArray(a?.requirements?.currently_due)&&a.requirements.currently_due.length===0,
@@ -51,11 +87,15 @@ export async function inspectClosedPrivatePilot({db,env=process.env,makeClient=c
   result.paymentsPlatformReady=Object.values(result.paymentPlatformChecks).every(Boolean);
   result.paymentBalanceLive=(await payments.balance.retrieve()).livemode===true;
  }catch{}
+ result.candidatePlatformReads.paymentsExplicit=await explicitPlatformReadEvidence(payments,platform,result.candidatePlatformReads.paymentsOwn);
  try{
-  result.connectPlatformReady=(await connect.accounts.retrieve())?.id===platform;
+  const a=await connect.accounts.retrieve();
+  result.candidatePlatformReads.connectOwn=platformReadEvidence(a,platform);
+  result.connectPlatformReady=a?.id===platform;
   if(result.connectPlatformReady){const p=await readLiveExpressRecipientReadiness(connect,owner);
    result.recipientReady=p.detailsSubmitted&&p.recipientTransfersReady&&p.payoutsEnabled&&p.bankPayoutsReady;}
  }catch{}
+ result.candidatePlatformReads.connectExplicit=await explicitPlatformReadEvidence(connect,platform,result.candidatePlatformReads.connectOwn);
  try{
   const root=env.COMMERCIAL_SCT_STORAGE_ROOT,file=path.join(root,'commercial.sqlite'),markerFile=path.join(root,'.rentinorbit-commercial.json'),marker=JSON.parse(fs.readFileSync(markerFile,'utf8'));
   result.commercialStoreMarkerReady=root==='/data/commercial-v1'&&fs.realpathSync(file)===fs.realpathSync(db.name)&&
