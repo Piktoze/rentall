@@ -34,7 +34,7 @@ import {installSctOnboardingRoutes} from './modules/sct-onboarding-routes.js';
 import {connectV1PilotSupplierId,connectV1ReviewConfig,resolveConnectV1ReviewSupplier,connectV1PilotHasReceipt,connectV1ReviewRoute,installConnectV1ReviewRoutes} from './modules/connect-v1-review-routes.js';
 import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js';
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
-import {assertLiveCommercialTrader,LIVE_TRADER_REQUIRED} from './modules/commercial-live-trader-gate.js';
+import {LIVE_TRADER_REQUIRED} from './modules/commercial-live-trader-gate.js';
 import {listingBookingActionAvailable} from './modules/public-commercial-booking.js';
 import {notifyLateRentalReturns,rentalReturnOverdue} from './modules/late-rental-return.js';
 import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
@@ -1714,8 +1714,8 @@ function requireLivePair(kind){
     if(stripeMode!=='live'&&commercialRuntime?.mode!=='live')return next();
     try{
       if(stripeMode!=='live'||commercialRuntime?.mode!=='live')throw Error('LIVE_MODE_MISMATCH');
-      if(kind==='listing')commercialRuntime.assertPilotListing(req.body?.listingId);
-      else commercialRuntime.assertPilotBooking(req.body?.bookingId);
+      if(kind==='listing')commercialRuntime.assertPilotListing(req.body?.listingId,{start:true,session:sessionUser(req)??null});
+      else commercialRuntime.assertPilotBooking(req.body?.bookingId,sessionUser(req)??null);
     }catch{
       return res.status(409).json({code:'COMMERCIAL_LIVE_PAIR_REQUIRED',error:'Šiam skelbimui mokėjimai dar neįjungti.'});
     }
@@ -3852,7 +3852,8 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
     if(sctRuntime){
       if(!authenticatedUser) return res.status(401).json({error:'SCT requires an authenticated renter'});
       if(authoritativePrice.securityDeposit!==0&&!commercialRuntime?.depositEnabled)return res.status(409).json({code:'SCT_TEST_DEPOSIT_REQUIRES_SEPARATE_FLOW'});
-      if(commercialRuntime?.mode==='live')assertLiveCommercialTrader(db,listingForBooking.ownerEmail);
+      if(commercialRuntime?.mode==='live')commercialRuntime.assertPilotListing(listingId,{start:true,session:authenticatedUser,
+        price:{rent:authoritativePrice.total,deposit:authoritativePrice.securityDeposit}});
       sctRuntime.newBookingRecipient(listingForBooking.ownerEmail);
     }
     const commercialFullRefund=Boolean(commercialRuntime)&&!(process.env.NODE_ENV==='test'&&process.env.COMMERCIAL_CANCELLATION_REHEARSAL==='true');
@@ -3894,7 +3895,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
         throw Object.assign(Error('Komerciniam paleidimui galimas tik STARTER planas.'),{code:'COMMERCIAL_STARTER_PLAN_REQUIRED'});
       saveBookingPricingSnapshot(db,{bookingId,pricing});
     }
-    if(sctRuntime)sctRuntime.enrollNewBooking(bookingId,listingForBooking.ownerEmail);
+    if(sctRuntime)sctRuntime.enrollNewBooking(bookingId,listingForBooking.ownerEmail,authenticatedUser);
     const capturedAt=new Date().toISOString();
     const binding={bookingId,listingId,revision,listingSha256,capturedAt,declarations,
       status:revision?(declarations.length?'revision-and-consent-captured':'revision-captured-consent-missing'):'legacy-revision-unavailable'};
@@ -4013,7 +4014,7 @@ app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPref
 
     res.json({...result,price:authoritativePrice,agreement});
   } catch (err) {
-    if(err.code===LIVE_TRADER_REQUIRED||err.code==='LISTING_RISK_RECONFIRMATION_REQUIRED')return res.status(409).json({code:err.code,error:err.message});
+    if(err.code==='COMMERCIAL_LIVE_PAIR_REQUIRED'||err.code===LIVE_TRADER_REQUIRED||err.code==='LISTING_RISK_RECONFIRMATION_REQUIRED')return res.status(409).json({code:err.code,error:err.message});
     if (err.code === 'INSUFFICIENT_AVAILABILITY') {
       return res.status(409).json({
         error: err.message,

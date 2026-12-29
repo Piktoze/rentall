@@ -1,3 +1,4 @@
+import {checkPrivatePilot} from './private-sct-pilot.js';
 import {zonedLocalToUtc} from './supplier-response-clock-v187.js';
 import {createDamageSettlement} from './commercial-sct-damage-settlement.js';
 import {previewCancellationSplit} from './commercial-cancellation-preview.js';
@@ -231,7 +232,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   return mapping;
  }
  // Local checks only. Never infer the permitted pair from the first booking.
- function assertPilotListing(listingId){
+ function assertPilotListing(listingId,ctx={}){
   if(!live)return;
   const supplier=env.COMMERCIAL_SCT_LIVE_SUPPLIER_USER_ID;
   const exact=value=>typeof value==='string'&&/^[A-Za-z0-9_-]+$/.test(value);
@@ -241,32 +242,57 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    AND moderation_status='active' AND lifecycle_status='active'
    AND NOT EXISTS (SELECT 1 FROM supplier_onboarding WHERE email=owner_email COLLATE NOCASE AND status='suspended')`).get(listingId);
   if(!listing||userFor(listing.owner_email)?.user_id!==supplier)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+  const owner=db.prepare('SELECT user_id,email,role,marketplace_trader_status,marketplace_trader_declared_at FROM app_users WHERE user_id=?').get(supplier);
+  if(owner?.marketplace_trader_status==='private'){
+   if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_sct_pilot_v1'").get())
+    fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+   const p=db.prepare('SELECT * FROM private_sct_pilot_v1 WHERE slot=1').get();
+   if(!p)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+   const renter=db.prepare('SELECT user_id,email,role FROM app_users WHERE user_id=?').get(p.renter_id);
+   const mapped=newBookingRecipient(listing.owner_email);
+   if(mapped.connect_api!==LIVE_EXPRESS_V1)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+   checkPrivatePilot(p,owner,renter,{...ctx,listingId,now:now(),platform:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,
+    destination:mapped.account_id,entity:mapped.entity_type});
+   if(ctx.start&&ctx.id){
+    if(!db.inTransaction||db.prepare(`UPDATE private_sct_pilot_v1 SET booking_id=?,rent_cents=?,deposit_cents=?
+     WHERE slot=1 AND booking_id IS NULL AND expires_ms>?`).run(ctx.id,Math.round(ctx.price.rent*100),
+      Math.round(ctx.price.deposit*100),now()).changes!==1)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+   }
+   return mapped.account_id;
+  }
   assertLiveCommercialTrader(db,listing.owner_email);
   const mapped=newBookingRecipient(listing.owner_email);
   if(mapped.connect_api!==LIVE_EXPRESS_V1)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
   return mapped.account_id;
  }
- function assertPilotBooking(id){
+ function assertPilotBooking(id,session){
   if(!live)return;
   if(typeof id!=='string'||!id)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
   const bound=binding(id);
-  if(row(id)?.listing_id!==bound.listingId||assertPilotListing(bound.listingId)!==bound.destination)
+  const b=row(id);
+  if(!b||b.listing_id!==bound.listingId||assertPilotListing(bound.listingId,{
+   id,session,bound,customer:b.customer_email,bps:b.pricing_commission_bps,
+   price:{rent:b.order_value,deposit:b.security_deposit_amount}
+  })!==bound.destination)
    fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
  }
- function assertPaidBookingTrader(bound){
+ function assertPaidBookingTrader(bound,id){
   if(!live)return;
-  if(assertPilotListing(bound.listingId)!==bound.destination)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+  assertPilotBooking(id);
+  const current=binding(id);
+  if(current.destination!==bound.destination||current.listingId!==bound.listingId)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
   const mapped=bookingRecipient(bound);
   assertListingOwner(bound.listingId,mapped.email);
-  assertLiveCommercialTrader(db,mapped.email);
+  // assertPilotBooking rechecks the current owner and trader or private evidence.
  }
  // Called ONLY inside the transaction that inserts a brand-new booking.
- function enrollNewBooking(id,email){
+ function enrollNewBooking(id,email,session){
   if(!db.inTransaction)fail('COMMERCIAL_NEW_BOOKING_TRANSACTION_REQUIRED');
   const b=row(id),r=newBookingRecipient(email);
   if(!b||!Number.isFinite(Date.parse(b.created_at))||Math.abs(now()-Date.parse(b.created_at))>30000)fail('COMMERCIAL_FRESH_BOOKING_REQUIRED');
   if(live||r.connect_api===LIVE_EXPRESS_V1)assertListingOwner(b.listing_id,r.email);
-  if(live&&assertPilotListing(b.listing_id)!==r.account_id)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+  if(live&&assertPilotListing(b.listing_id,{start:true,id,session,customer:b.customer_email,
+   bps:b.pricing_commission_bps,price:{rent:b.order_value,deposit:b.security_deposit_amount}})!==r.account_id)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
   if(!b||b.status!=='pending'||b.payment_status!=='unpaid'||b.stripe_payment_intent_id||
    (!depositEnabled&&Number(b.security_deposit_amount||0)!==0)||owned(id))fail('SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED');
   const cents=Math.round(b.order_value*100);
@@ -295,9 +321,9 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const canAuthorize=current=>current?.status==='confirmed'&&['unpaid','requires_payment_method','paid'].includes(current.payment_status)&&
    Math.round(Number(current.security_deposit_amount)*100)===amount&&!held(id);
   if(!Number.isSafeInteger(amount)||amount<50||!canAuthorize(booking))fail('SCT_DEPOSIT_NOT_READY');
-  if(!verifyExistingOnly)assertPaidBookingTrader(b);
+  if(!verifyExistingOnly)assertPaidBookingTrader(b,id);
   if(live)await bookingRecipientReady(b,{liveV1Only:true});
-  if(!verifyExistingOnly)assertPaidBookingTrader(b);
+  if(!verifyExistingOnly)assertPaidBookingTrader(b,id);
   const currentBeforeAuthorize=row(id);
   if(!canAuthorize(currentBeforeAuthorize))fail('SCT_DEPOSIT_NOT_READY');
   const metadata={purpose:'sct_security_deposit',bookingId:id,platformAccount:b.platformAccount};
@@ -330,7 +356,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    WHERE booking_id=? AND (security_deposit_payment_intent_id IS NULL OR security_deposit_payment_intent_id=?)`)
    .run(intent.id,intent.status,authorized?'authorized':'authorization_pending',id,intent.id);
   if(saved.changes!==1)fail('SCT_DEPOSIT_PROVIDER_BINDING_MISMATCH');
-  if(!verifyExistingOnly)assertPaidBookingTrader(b);
+  if(!verifyExistingOnly)assertPaidBookingTrader(b,id);
   return {paymentIntentId:intent.id,...(verifyExistingOnly?{}:{clientSecret:intent.client_secret}),amount:amount/100,currency:'eur',status:intent.status,depositStatus:authorized?'authorized':'authorization_pending'};
  }
  function cancellationDepositReady(booking){
@@ -566,7 +592,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  }
  async function createPayment(id,{sandboxPaymentCustomer}={}){
   validateLocal(id,'payment');const b=binding(id);
-  assertPaidBookingTrader(b);
+  assertPaidBookingTrader(b,id);
   if(depositEnabled&&Number(row(id).security_deposit_amount)>0){
    const deposit=await authorizeDeposit(id);
    if(deposit.depositStatus!=='authorized'){
@@ -578,11 +604,11 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   if(b.paymentIntentId){
    if(live)await bookingRecipientReady(b,{liveV1Only:true});
    const intent=await stripe.paymentIntents.retrieve(b.paymentIntentId);
-   assertPaidBookingTrader(b);
+   assertPaidBookingTrader(b,id);
    return savePayment(id,intent);
   }
   await bookingRecipientReady(b);
-  assertPaidBookingTrader(b);
+  assertPaidBookingTrader(b,id);
   const plan=planCommercialPaymentIntent(snapshot(id),live);if(plan.blocked)fail(plan.blocked);
   const includeCustomer=!live&&env.RENTINORBIT_CARD_WALLET_TEST_ENABLED==='true'&&
    /^cus_[A-Za-z0-9]+$/.test(sandboxPaymentCustomer||'');
@@ -590,7 +616,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const key=claim(id,'payment',payload);
   const pi=await stripe.paymentIntents.create(payload,{idempotencyKey:key});
   const saved=savePayment(id,await stripe.paymentIntents.retrieve(pi.id));
-  assertPaidBookingTrader(b);
+  assertPaidBookingTrader(b,id);
   return saved;
  }
  async function proof(id,expectedRefund,verifiedDamageTransfer){
@@ -933,12 +959,12 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   // Recheck holds after asynchronous reads and immediately before the same-key request.
   validateLocal(id,kind);
   if(mapped)bookingRecipient(b,{expected:mapped});
-  if(kind==='payment')assertPaidBookingTrader(b);
+  if(kind==='payment')assertPaidBookingTrader(b,id);
   const object=await stripe[collection].create(payload,{idempotencyKey:c.command_key});
   const verified=await stripe[collection].retrieve(object.id);
   if(kind!=='payment')return finish(id,kind,verified);
   const saved=savePayment(id,verified);
-  assertPaidBookingTrader(b);
+  assertPaidBookingTrader(b,id);
   return saved;
  }
  db.exec(`CREATE TABLE IF NOT EXISTS commercial_sct_hold_evidence(
