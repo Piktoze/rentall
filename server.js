@@ -1,3 +1,5 @@
+import Database from 'better-sqlite3';
+import {testCommissionEvidence} from './modules/test-commission-evidence.js';
 import {operatorSandboxAccess} from './modules/operator-sandbox-access.js';
 import {effectivePricingOffer} from './modules/pricing-offers.js';
 import {calculateSupplierPricing} from './modules/pricing-v194.js';
@@ -32,7 +34,7 @@ import {createSctSupplierOnboarding} from './modules/sct-supplier-onboarding.js'
 import {commercialSctNotifications} from './modules/commercial-sct-notifications.js';
 import {assertLiveCommercialTrader,LIVE_TRADER_REQUIRED} from './modules/commercial-live-trader-gate.js';
 import {listingBookingActionAvailable} from './modules/public-commercial-booking.js';
-import {createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
+import {COMMERCIAL_SANDBOX_RECIPIENT,createCommercialSctRuntime,createCommercialSandboxRuntime} from './modules/commercial-sct-runtime.js';
 import {createCommercialStripeClient} from './modules/commercial-sct-client.js';
 import {createIsolatedStripeTestClient} from './modules/isolated-stripe-test-client.js';
 import {recordStripeRentalDispute,hasStripeRentalDisputeHold} from './modules/stripe-rental-disputes.js';
@@ -4048,6 +4050,18 @@ app.get('/api/admin/rentals/:bookingId/evidence',requireRole('admin'),(req,res)=
  if(!evidence)return res.status(404).end();
  res.set('Cache-Control','no-store, private').attachment('rentinorbit-rental-evidence.json').json(evidence);
 });
+if (operatorSandbox && process.env.NODE_ENV === 'test' && stripeMode === 'test' &&
+    commercialRuntime?.mode === 'test' &&
+    db.name === '/data/operator-az-stripe-test-v1/commercial.sqlite') {
+  app.get('/api/admin/rentals/:bookingId/evidence/test-commission', requireRole('admin'),
+    testCommissionEvidence({
+      openReadOnly: () => new Database(db.name, {readonly: true, fileMustExist: true}),
+      operatorSandbox, environment: process.env.NODE_ENV, stripeMode, runtimeMode: commercialRuntime.mode,
+      supplierEmail: process.env.OPERATOR_SANDBOX_SUPPLIER_EMAIL,
+      sandboxRecipient: COMMERCIAL_SANDBOX_RECIPIENT,
+      bookingId: 'RB-1797680482149-szo70w',
+    }));
+}
 app.post('/api/admin/rentals/:bookingId/evidence/pdf',requireRole('admin'),async(req,res)=>{
  try{
   const id=String(req.params.bookingId),evidence=buildBookingEvidence(id);
