@@ -1583,8 +1583,7 @@ function renderHelpPage(lang){
 
 function catalogDocument(key){
   const confirmed=process.env.LEGAL_CATALOG_OPERATOR_CONFIRMED==='true';
-  const addressKey=publicListingIntake?'LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS':'LEGAL_OPERATOR_ADDRESS';
-  const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE',addressKey].map(k=>confirmed?String(process.env[k]||'').trim():'');
+  const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS'].map(k=>confirmed?String(process.env[k]||'').trim():'');
   const identity=values.every(Boolean)?values.join('; '):'Operatoriaus rekvizitai dar nepatvirtinti. Viešas katalogo paleidimas dar nebaigtas.';
   const contact='Kontaktas ir privatumo prašymai: info@rentinorbit.com.';
   const mode=publicListingIntake
@@ -1644,9 +1643,13 @@ function catalogDocument(key){
   return pages[key]||pages.terms;
 }
 
-function renderPolicyPage(lang,key){
-  const page=(catalogOnly||publicListingIntake)?catalogDocument(key):fullPlatformPolicy(getPolicyPage(lang,key),{key,lang});
-  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}</section>`).join('');
+function renderPolicyPage(lang,key,preview=false){
+  const approved=process.env.LEGAL_COMMERCIAL_TERMS_PUBLICATION_APPROVED==='true';
+  const page=!preview&&(catalogOnly||publicListingIntake)?catalogDocument(key):fullPlatformPolicy(getPolicyPage(lang,key),{key,lang});
+  const complaintTitle={lt:'Skundų nagrinėjimas',en:'Handling complaints',es:'Gestión de reclamaciones',de:'Beschwerdebearbeitung',ru:'Рассмотрение жалоб'}[lang];
+  const complaintLinks=approved&&key==='terms'&&(!catalogOnly&&!publicListingIntake||preview)
+    ? '<p><a href="https://vvtat.lrv.lt/lt/kaip-pateikti-prasyma/">VVTAT</a> · <a href="https://www.vtis.lt/">VTIS</a></p>' : '';
+  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}${title===complaintTitle?complaintLinks:''}</section>`).join('');
   const stagingSource={
     lt:['Staging versija','Šis tekstas yra informacinis produkto juodraštis. Prieš viešą komercinį paleidimą jį turi peržiūrėti teisės ir apskaitos specialistai.'],
     en:['Staging draft','This is a product-information draft. It must receive appropriate legal and accounting review before public commercial launch.'],
@@ -1670,12 +1673,34 @@ app.get('/help',(req,res)=>{
   const lang=pageLanguage(req),c=HELP_CENTER_COPY[lang]||HELP_CENTER_COPY.en;
   res.type('html').send(pageShell({req,title:`${c.pageTitle} | RentInOrbit`,description:c.intro,body:renderHelpPage(lang),canonicalPath:'/help'}));
 });
+function commercialTermsPreviewAllowed(){
+  return publicListingIntake&&!catalogOnly&&!commercialRuntime&&
+    process.env.STRIPE_MODE!=='live'&&process.env.COMMISSION_ISSUANCE_ENABLED!=='true'&&
+    process.env.LEGAL_COMMERCIAL_TERMS_PUBLICATION_APPROVED==='true';
+}
+
+app.get('/terms/commercial-preview',(req,res)=>{
+  res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex'});
+  if(!commercialTermsPreviewAllowed()) return res.status(404).end();
+  const lang=pageLanguage(req),page=getPolicyPage(lang,'terms');
+  const notice={
+    lt:'Komercinių taisyklių peržiūra. Rezervacijos ir mokėjimai dar išjungti.',
+    en:'Commercial terms preview. Bookings and payments are disabled.',
+    es:'Vista previa de las condiciones comerciales. Las reservas y los pagos están desactivados.',
+    de:'Vorschau der Geschäftsbedingungen. Buchungen und Zahlungen sind deaktiviert.',
+    ru:'Предварительный просмотр условий. Бронирования и платежи отключены.'
+  }[lang];
+  res.type('html').send(pageShell({req,title:page.title+' | RentInOrbit',description:notice,
+    body:'<p class="staging-note">'+escapeEmailHtml(notice)+'</p>'+renderPolicyPage(lang,'terms',true),
+    canonicalPath:'/terms/commercial-preview'}));
+});
+
 for(const [pathName,key] of [['/terms','terms'],['/privacy','privacy'],['/cookies','cookies'],['/fees','fees']]){
   app.get(pathName,(req,res)=>{
     if(publicListingIntake)markPublicCatalogHtml(req,res,pathName);
     if(catalogOnly||publicListingIntake)req.query.lang='lt';
     const lang=pageLanguage(req),page=(catalogOnly||publicListingIntake)?catalogDocument(key):getPolicyPage(lang,key);
-    res.type('html').send(pageShell({req,title:`${page.title} | RentInOrbit`,description:page.intro,body:renderPolicyPage(lang,key),canonicalPath:pathName}));
+    res.type('html').send(pageShell({req,title:`${page.title} | RentInOrbit`,description:page.intro,body:renderPolicyPage(lang,key)+(key==='terms'&&commercialTermsPreviewAllowed()?'<p class="legal-page"><a href="/terms/commercial-preview?lang=lt">Komercinių taisyklių peržiūra</a></p>':''),canonicalPath:pathName}));
   });
 }
 
@@ -1684,6 +1709,20 @@ function bookingRequestHash(body){
  const stable={listingId:Number(body?.listingId||0),startDate:String(body?.startDate||''),endDate:String(body?.endDate||''),quantity:Number(body?.quantity||1),customerEmail:String(body?.customerEmail||'').trim().toLowerCase(),fulfillment:String(body?.fulfillment||body?.deliveryMethod||'')};
  return crypto.createHash('sha256').update(JSON.stringify(stable)).digest('hex');
 }
+function requireLivePair(kind){
+  return (req,res,next)=>{
+    if(stripeMode!=='live'&&commercialRuntime?.mode!=='live')return next();
+    try{
+      if(stripeMode!=='live'||commercialRuntime?.mode!=='live')throw Error('LIVE_MODE_MISMATCH');
+      if(kind==='listing')commercialRuntime.assertPilotListing(req.body?.listingId);
+      else commercialRuntime.assertPilotBooking(req.body?.bookingId);
+    }catch{
+      return res.status(409).json({code:'COMMERCIAL_LIVE_PAIR_REQUIRED',error:'Šiam skelbimui mokėjimai dar neįjungti.'});
+    }
+    return next();
+  };
+}
+
 function bookingIdempotency(req,res,next){
  const key=String(req.get('idempotency-key')||'').trim();
  if(!key)return next();
@@ -3325,7 +3364,7 @@ function requireCheckoutEnabled(req,res,next){
  return next();
 }
 
-app.post('/api/payments/deposit-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:12,keyPrefix:'deposit-payment'}), requireStripe, async (req,res)=>{
+app.post('/api/payments/deposit-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:12,keyPrefix:'deposit-payment'}), requireLivePair('booking'), requireStripe, async (req,res)=>{
   try{
     const {bookingId,accessToken}=req.body||{}; if(!bookingId)return res.status(400).json({error:'bookingId is required'});
     const booking=getRentalBookingById(bookingId); if(!booking)return res.status(404).json({error:'Booking not found'});
@@ -3411,7 +3450,7 @@ const BOOKING_EXPIRY_SWEEP_MS=Math.max(60000,Number(process.env.BOOKING_EXPIRY_S
 const bookingExpiryTimer=(catalogOnly||listingIntakeOnly)?null:setInterval(()=>backupWrites.writer(()=>processExpiredBookings()).catch(err=>console.warn('Booking expiry sweep failed',err.message)),BOOKING_EXPIRY_SWEEP_MS);
 bookingExpiryTimer?.unref?.();
 
-app.post('/api/payments/create-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:20,keyPrefix:'payment'}), async (req,res)=>{
+app.post('/api/payments/create-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:20,keyPrefix:'payment'}), requireLivePair('booking'), async (req,res)=>{
   try{
     await processExpiredBookings();
     const {bookingId,paymentToken}=req.body||{};
@@ -3751,7 +3790,7 @@ app.get('/api/rentals/calendar', simpleRateLimit({windowMs:60000,max:60,keyPrefi
   }
 });
 
-app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPrefix:'booking-create'}), bookingIdempotency, (req, res) => {
+app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPrefix:'booking-create'}), requireLivePair('listing'), bookingIdempotency, (req, res) => {
   try {
     const {
       listingId, startDate, endDate, quantity = 1, status = 'pending',

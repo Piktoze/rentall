@@ -9,10 +9,18 @@ const COMPLAINTS_COPY={
  ru:['Рассмотрение жалоб','Напишите на info@rentinorbit.com, указав номер бронирования и ваше требование. Администратор RentInOrbit регистрирует и рассматривает жалобу. За окончательный ответ отвечает оператор. В применимых потребительских спорах мотивированный письменный ответ предоставляется в течение 14 дней.']
 };
 
+const APPROVED_COMPLAINTS_COPY={
+  "lt": "Dėl nuomos sutarties su verslo nuomotoju pirmiausia raštu kreipkitės į tą nuomotoją, o dėl RentInOrbit paslaugos – į RentInOrbit (info@rentinorbit.com). Nurodykite rezervacijos numerį ir reikalavimą. Kreipkitės per 3 mėnesius nuo tada, kai sužinojote arba turėjote sužinoti apie pažeidimą. Jei atsakingas verslininkas per 14 kalendorinių dienų nepateikia motyvuoto atsakymo, reikalavimą atmeta arba tenkina iš dalies, per vienus metus nuo kreipimosi galite pateikti ginčą VVTAT per VTIS. Pridėkite kreipimąsi, atsakymą, jei gautas, ir įrodymus.",
+  "en": "For a rental contract with a business supplier, first submit a written complaint to that supplier. For the RentInOrbit service, write to RentInOrbit (info@rentinorbit.com). Include the booking reference and your request. Contact the responsible business within three months of learning, or when you should have learned, of the issue. If there is no reasoned reply within 14 calendar days, or the request is rejected or only partly granted, you can bring the dispute to VVTAT through VTIS within one year of your complaint. Attach the complaint, any reply and supporting evidence.",
+  "es": "Si la reclamación se refiere al contrato de alquiler con un arrendador profesional, diríjase primero por escrito a ese arrendador. Para el servicio de RentInOrbit, escriba a info@rentinorbit.com. Indique la referencia de la reserva y su petición. Reclame en un plazo de tres meses desde que conoció o debió conocer la infracción. Si en 14 días naturales no recibe una respuesta motivada, o si se rechaza o solo se acepta en parte su petición, puede acudir a VVTAT mediante VTIS en el plazo de un año desde la reclamación. Adjunte la reclamación, la respuesta si existe y las pruebas.",
+  "de": "Bei Beschwerden zum Mietvertrag mit einem gewerblichen Vermieter wenden Sie sich zunächst schriftlich an diesen Vermieter. Bei Beschwerden über den Dienst von RentInOrbit schreiben Sie an info@rentinorbit.com. Geben Sie die Buchungsnummer und Ihr Anliegen an. Wenden Sie sich innerhalb von drei Monaten ab Kenntnis oder möglicher Kenntnis des Verstoßes an das verantwortliche Unternehmen. Erfolgt innerhalb von 14 Kalendertagen keine begründete Antwort oder wird Ihr Anliegen ganz oder teilweise abgelehnt, können Sie den Streit innerhalb eines Jahres nach Ihrer Beschwerde über VTIS bei VVTAT einreichen. Fügen Sie Ihre Beschwerde, eine etwaige Antwort und Nachweise bei.",
+  "ru": "По договору аренды с предпринимателем сначала направьте письменную претензию этому арендодателю. По услугам RentInOrbit пишите на info@rentinorbit.com. Укажите номер бронирования и требование. Подайте претензию в течение трёх месяцев с момента, когда вы узнали или должны были узнать о нарушении. Если в течение 14 календарных дней нет мотивированного ответа или требование отклонено полностью либо частично, спор можно передать в VVTAT через VTIS в течение года после обращения. Приложите претензию, ответ при наличии и доказательства."
+};
+
 export function fullPlatformPolicy(page,{key,lang='lt',env=process.env}={}){
  const result=platformPolicy(page,{key,lang,env});
  const complaints=COMPLAINTS_COPY[lang];
- if(key==='terms'&&complaints)result.sections.push([complaints[0],[complaints[1]]]);
+ if(key==='terms'&&complaints)result.sections.push([complaints[0],[env.LEGAL_COMMERCIAL_TERMS_PUBLICATION_APPROVED==='true'?APPROVED_COMPLAINTS_COPY[lang]:complaints[1]]]);
  return result;
 }
 
@@ -21,7 +29,7 @@ function platformPolicy(page,{key,lang,env}){
  if(['es','de','ru'].includes(lang))return extendedLocalizedPolicy(page,{key,lang,env});
  if(lang!=='lt')return page;
  const result=structuredClone(page),contact='info@rentinorbit.com';
- const identity=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].map(k=>String(env[k]||'').trim());
+ const identity=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS'].map(k=>String(env[k]||'').trim());
  const operator=identity.every(Boolean)?`${identity[0]}, individualios veiklos pažyma Nr. ${identity[1]}, korespondencijos adresas: ${identity[2]}.`:'Operatoriaus rekvizitai nepatvirtinti – komercinis paleidimas blokuojamas.';
  const tax=operatorTaxProfile(env);
  const vat=tax.vatMode==='not_vat_registered'?'Operatorės pateiktas dabartinis statusas – ne PVM mokėtoja. Prievolės dėl užsienio paslaugų vertinamos atskirai; šis statusas nėra pažadas, kad registracijos nereikės ateityje.':'Operatorės PVM statusas šiai redakcijai dar turi būti patvirtintas.';
@@ -119,7 +127,7 @@ function platformPolicy(page,{key,lang,env}){
  // English commercial review draft: preserve the selected language and existing policy structure.
 function englishPlatformPolicy(page,{key,env}){
  const result=structuredClone(page);
- const identity=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].map(k=>String(env[k]||'').trim());
+ const identity=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS'].map(k=>String(env[k]||'').trim());
  const tax=operatorTaxProfile(env);
  const vat=tax.vatMode==='not_vat_registered'?'The operator reports that she is not currently VAT registered. Obligations arising from foreign services require separate assessment.':'The operator’s VAT status remains subject to confirmation.';
  result.sections.unshift(['Operator and scope',[
@@ -218,7 +226,7 @@ const COMMERCIAL_LOCALIZED_REVIEW={
 };
 function extendedLocalizedPolicy(page,{key,lang,env}){
  const result=structuredClone(page),copy=COMMERCIAL_LOCALIZED_REVIEW[lang];
- const identity=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_OPERATOR_ADDRESS'].map(k=>String(env[k]||'').trim());
+ const identity=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS'].map(k=>String(env[k]||'').trim());
  const vat=copy.vat[operatorTaxProfile(env).vatMode==='not_vat_registered'?0:1];
  result.sections.unshift([copy.operator,[identity.every(Boolean)?identity[0]+', '+copy.certificate+' '+identity[1]+', '+copy.address+': '+identity[2]+'.':copy.missing,vat,copy.revision]]);
  if(key==='terms')result.sections.push(...structuredClone(copy.terms));
