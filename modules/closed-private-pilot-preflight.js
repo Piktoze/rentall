@@ -44,8 +44,11 @@ export async function inspectClosedPrivatePilot({db,env=process.env,makeClient=c
  const payments=makeClient(paymentKey),connect=makeClient(connectKey);
  try{
   const a=await payments.accounts.retrieve();
-  result.paymentsPlatformReady=a?.id===platform&&a.charges_enabled===true&&a.payouts_enabled===true&&a.details_submitted===true&&a.capabilities?.card_payments==='active'&&
-   !a.requirements?.disabled_reason&&Array.isArray(a.requirements?.currently_due)&&a.requirements.currently_due.length===0&&Array.isArray(a.requirements?.past_due)&&a.requirements.past_due.length===0;
+  result.paymentPlatformChecks={accountMatches:a?.id===platform,chargesEnabled:a?.charges_enabled===true,payoutsEnabled:a?.payouts_enabled===true,
+   detailsSubmitted:a?.details_submitted===true,cardPaymentsActive:a?.capabilities?.card_payments==='active',disabledReasonClear:!a?.requirements?.disabled_reason,
+   currentlyDuePresent:Array.isArray(a?.requirements?.currently_due),currentlyDueEmpty:Array.isArray(a?.requirements?.currently_due)&&a.requirements.currently_due.length===0,
+   pastDuePresent:Array.isArray(a?.requirements?.past_due),pastDueEmpty:Array.isArray(a?.requirements?.past_due)&&a.requirements.past_due.length===0};
+  result.paymentsPlatformReady=Object.values(result.paymentPlatformChecks).every(Boolean);
   result.paymentBalanceLive=(await payments.balance.retrieve()).livemode===true;
  }catch{}
  try{
