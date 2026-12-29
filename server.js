@@ -1583,8 +1583,7 @@ function renderHelpPage(lang){
 
 function catalogDocument(key){
   const confirmed=process.env.LEGAL_CATALOG_OPERATOR_CONFIRMED==='true';
-  const addressKey=publicListingIntake?'LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS':'LEGAL_OPERATOR_ADDRESS';
-  const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE',addressKey].map(k=>confirmed?String(process.env[k]||'').trim():'');
+  const values=['LEGAL_OPERATOR_NAME','LEGAL_IV_CERTIFICATE','LEGAL_PUBLIC_CORRESPONDENCE_ADDRESS'].map(k=>confirmed?String(process.env[k]||'').trim():'');
   const identity=values.every(Boolean)?values.join('; '):'Operatoriaus rekvizitai dar nepatvirtinti. Viešas katalogo paleidimas dar nebaigtas.';
   const contact='Kontaktas ir privatumo prašymai: info@rentinorbit.com.';
   const mode=publicListingIntake
@@ -1644,9 +1643,13 @@ function catalogDocument(key){
   return pages[key]||pages.terms;
 }
 
-function renderPolicyPage(lang,key){
-  const page=(catalogOnly||publicListingIntake)?catalogDocument(key):fullPlatformPolicy(getPolicyPage(lang,key),{key,lang});
-  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}</section>`).join('');
+function renderPolicyPage(lang,key,preview=false){
+  const approved=process.env.LEGAL_COMMERCIAL_TERMS_PUBLICATION_APPROVED==='true';
+  const page=!preview&&(catalogOnly||publicListingIntake)?catalogDocument(key):fullPlatformPolicy(getPolicyPage(lang,key),{key,lang});
+  const complaintTitle={lt:'Skundų nagrinėjimas',en:'Handling complaints',es:'Gestión de reclamaciones',de:'Beschwerdebearbeitung',ru:'Рассмотрение жалоб'}[lang];
+  const complaintLinks=approved&&key==='terms'&&(!catalogOnly&&!publicListingIntake||preview)
+    ? '<p><a href="https://vvtat.lrv.lt/lt/kaip-pateikti-prasyma/">VVTAT</a> · <a href="https://www.vtis.lt/">VTIS</a></p>' : '';
+  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}${title===complaintTitle?complaintLinks:''}</section>`).join('');
   const stagingSource={
     lt:['Staging versija','Šis tekstas yra informacinis produkto juodraštis. Prieš viešą komercinį paleidimą jį turi peržiūrėti teisės ir apskaitos specialistai.'],
     en:['Staging draft','This is a product-information draft. It must receive appropriate legal and accounting review before public commercial launch.'],
@@ -1670,12 +1673,34 @@ app.get('/help',(req,res)=>{
   const lang=pageLanguage(req),c=HELP_CENTER_COPY[lang]||HELP_CENTER_COPY.en;
   res.type('html').send(pageShell({req,title:`${c.pageTitle} | RentInOrbit`,description:c.intro,body:renderHelpPage(lang),canonicalPath:'/help'}));
 });
+function commercialTermsPreviewAllowed(){
+  return publicListingIntake&&!catalogOnly&&!commercialRuntime&&
+    process.env.STRIPE_MODE!=='live'&&process.env.COMMISSION_ISSUANCE_ENABLED!=='true'&&
+    process.env.LEGAL_COMMERCIAL_TERMS_PUBLICATION_APPROVED==='true';
+}
+
+app.get('/terms/commercial-preview',(req,res)=>{
+  res.set({'Cache-Control':'no-store','X-Robots-Tag':'noindex'});
+  if(!commercialTermsPreviewAllowed()) return res.status(404).end();
+  const lang=pageLanguage(req),page=getPolicyPage(lang,'terms');
+  const notice={
+    lt:'Komercinių taisyklių peržiūra. Rezervacijos ir mokėjimai dar išjungti.',
+    en:'Commercial terms preview. Bookings and payments are disabled.',
+    es:'Vista previa de las condiciones comerciales. Las reservas y los pagos están desactivados.',
+    de:'Vorschau der Geschäftsbedingungen. Buchungen und Zahlungen sind deaktiviert.',
+    ru:'Предварительный просмотр условий. Бронирования и платежи отключены.'
+  }[lang];
+  res.type('html').send(pageShell({req,title:page.title+' | RentInOrbit',description:notice,
+    body:'<p class="staging-note">'+escapeEmailHtml(notice)+'</p>'+renderPolicyPage(lang,'terms',true),
+    canonicalPath:'/terms/commercial-preview'}));
+});
+
 for(const [pathName,key] of [['/terms','terms'],['/privacy','privacy'],['/cookies','cookies'],['/fees','fees']]){
   app.get(pathName,(req,res)=>{
     if(publicListingIntake)markPublicCatalogHtml(req,res,pathName);
     if(catalogOnly||publicListingIntake)req.query.lang='lt';
     const lang=pageLanguage(req),page=(catalogOnly||publicListingIntake)?catalogDocument(key):getPolicyPage(lang,key);
-    res.type('html').send(pageShell({req,title:`${page.title} | RentInOrbit`,description:page.intro,body:renderPolicyPage(lang,key),canonicalPath:pathName}));
+    res.type('html').send(pageShell({req,title:`${page.title} | RentInOrbit`,description:page.intro,body:renderPolicyPage(lang,key)+(key==='terms'&&commercialTermsPreviewAllowed()?'<p class="legal-page"><a href="/terms/commercial-preview?lang=lt">Komercinių taisyklių peržiūra</a></p>':''),canonicalPath:pathName}));
   });
 }
 
