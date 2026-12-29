@@ -230,8 +230,32 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   bookingRecipient(bound,{expected:mapping});
   return mapping;
  }
+ // Local checks only. Never infer the permitted pair from the first booking.
+ function assertPilotListing(listingId){
+  if(!live)return;
+  const supplier=env.COMMERCIAL_SCT_LIVE_SUPPLIER_USER_ID;
+  const exact=value=>typeof value==='string'&&/^[A-Za-z0-9_-]+$/.test(value);
+  if(!exact(supplier)||!exact(listingId)||listingId!==env.COMMERCIAL_SCT_LIVE_LISTING_ID)
+   fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+  const listing=db.prepare(`SELECT owner_email FROM rental_listings WHERE listing_id=?
+   AND moderation_status='active' AND lifecycle_status='active'
+   AND NOT EXISTS (SELECT 1 FROM supplier_onboarding WHERE email=owner_email COLLATE NOCASE AND status='suspended')`).get(listingId);
+  if(!listing||userFor(listing.owner_email)?.user_id!==supplier)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+  assertLiveCommercialTrader(db,listing.owner_email);
+  const mapped=newBookingRecipient(listing.owner_email);
+  if(mapped.connect_api!==LIVE_EXPRESS_V1)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+  return mapped.account_id;
+ }
+ function assertPilotBooking(id){
+  if(!live)return;
+  if(typeof id!=='string'||!id)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+  const bound=binding(id);
+  if(row(id)?.listing_id!==bound.listingId||assertPilotListing(bound.listingId)!==bound.destination)
+   fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
+ }
  function assertPaidBookingTrader(bound){
   if(!live)return;
+  if(assertPilotListing(bound.listingId)!==bound.destination)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
   const mapped=bookingRecipient(bound);
   assertListingOwner(bound.listingId,mapped.email);
   assertLiveCommercialTrader(db,mapped.email);
@@ -242,7 +266,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
   const b=row(id),r=newBookingRecipient(email);
   if(!b||!Number.isFinite(Date.parse(b.created_at))||Math.abs(now()-Date.parse(b.created_at))>30000)fail('COMMERCIAL_FRESH_BOOKING_REQUIRED');
   if(live||r.connect_api===LIVE_EXPRESS_V1)assertListingOwner(b.listing_id,r.email);
-  if(live)assertLiveCommercialTrader(db,r.email);
+  if(live&&assertPilotListing(b.listing_id)!==r.account_id)fail('COMMERCIAL_LIVE_PAIR_REQUIRED');
   if(!b||b.status!=='pending'||b.payment_status!=='unpaid'||b.stripe_payment_intent_id||
    (!depositEnabled&&Number(b.security_deposit_amount||0)!==0)||owned(id))fail('SCT_NEW_UNPAID_NO_DEPOSIT_BOOKING_REQUIRED');
   const cents=Math.round(b.order_value*100);
@@ -264,6 +288,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
  // The TEST path has its own intent and idempotency key. The rent binding
  // continues to hold only the rent amount and its original fee snapshot.
  async function authorizeDeposit(id,{verifyExistingOnly=false}={}){
+  if(!verifyExistingOnly)assertPilotBooking(id);
   if(!depositEnabled)fail('SCT_DEPOSIT_NOT_ENABLED');
   const b=binding(id), booking=row(id);
   const amount=Math.round(Number(booking.security_deposit_amount)*100);
@@ -468,6 +493,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    eligible:()=>Boolean(damageCompletion(id))});
  }
  function validateLocal(id,kind){
+  if(kind==='payment')assertPilotBooking(id);
   binding(id);const b=row(id),e=enrollment(id);
   const damaged=kind==='transfer'&&damageCompletion(id);
   if(!b||held(id,{allowResolvedRentalDisputes:Boolean(damaged)})||e.deadline_ms<=now())fail('SCT_FINANCIAL_HOLD');
@@ -1018,7 +1044,7 @@ function createRuntime({db,stripe,env,now=Date.now,onPaymentSettled=()=>{},onRef
    return {results};
   }finally{sweeping=false;}
  }
- const runtime={commission,mode,owned,depositEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,reconcileRefundCredit,settleDispute,cancelUnpaid,recover,retryUncertain,setHold,sweep};
+ const runtime={commission,mode,assertPilotListing,assertPilotBooking,owned,depositEnabled,damage,registerRecipient,newBookingRecipient,enrollNewBooking,createPayment,authorizeDeposit,releaseDeposit,captureDeposit,settle,transfer,refund,reconcileRefundCredit,settleDispute,cancelUnpaid,recover,retryUncertain,setHold,sweep};
  runtime.handleVerifiedEvent=createCommercialWebhookHandler({db,stripe,runtime,platformAccount:env.COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID,live});
  return runtime;
 }

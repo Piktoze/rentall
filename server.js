@@ -1684,6 +1684,20 @@ function bookingRequestHash(body){
  const stable={listingId:Number(body?.listingId||0),startDate:String(body?.startDate||''),endDate:String(body?.endDate||''),quantity:Number(body?.quantity||1),customerEmail:String(body?.customerEmail||'').trim().toLowerCase(),fulfillment:String(body?.fulfillment||body?.deliveryMethod||'')};
  return crypto.createHash('sha256').update(JSON.stringify(stable)).digest('hex');
 }
+function requireLivePair(kind){
+  return (req,res,next)=>{
+    if(stripeMode!=='live'&&commercialRuntime?.mode!=='live')return next();
+    try{
+      if(stripeMode!=='live'||commercialRuntime?.mode!=='live')throw Error('LIVE_MODE_MISMATCH');
+      if(kind==='listing')commercialRuntime.assertPilotListing(req.body?.listingId);
+      else commercialRuntime.assertPilotBooking(req.body?.bookingId);
+    }catch{
+      return res.status(409).json({code:'COMMERCIAL_LIVE_PAIR_REQUIRED',error:'Šiam skelbimui mokėjimai dar neįjungti.'});
+    }
+    return next();
+  };
+}
+
 function bookingIdempotency(req,res,next){
  const key=String(req.get('idempotency-key')||'').trim();
  if(!key)return next();
@@ -3325,7 +3339,7 @@ function requireCheckoutEnabled(req,res,next){
  return next();
 }
 
-app.post('/api/payments/deposit-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:12,keyPrefix:'deposit-payment'}), requireStripe, async (req,res)=>{
+app.post('/api/payments/deposit-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:12,keyPrefix:'deposit-payment'}), requireLivePair('booking'), requireStripe, async (req,res)=>{
   try{
     const {bookingId,accessToken}=req.body||{}; if(!bookingId)return res.status(400).json({error:'bookingId is required'});
     const booking=getRentalBookingById(bookingId); if(!booking)return res.status(404).json({error:'Booking not found'});
@@ -3411,7 +3425,7 @@ const BOOKING_EXPIRY_SWEEP_MS=Math.max(60000,Number(process.env.BOOKING_EXPIRY_S
 const bookingExpiryTimer=(catalogOnly||listingIntakeOnly)?null:setInterval(()=>backupWrites.writer(()=>processExpiredBookings()).catch(err=>console.warn('Booking expiry sweep failed',err.message)),BOOKING_EXPIRY_SWEEP_MS);
 bookingExpiryTimer?.unref?.();
 
-app.post('/api/payments/create-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:20,keyPrefix:'payment'}), async (req,res)=>{
+app.post('/api/payments/create-intent', requireCheckoutEnabled, simpleRateLimit({windowMs:60000,max:20,keyPrefix:'payment'}), requireLivePair('booking'), async (req,res)=>{
   try{
     await processExpiredBookings();
     const {bookingId,paymentToken}=req.body||{};
@@ -3751,7 +3765,7 @@ app.get('/api/rentals/calendar', simpleRateLimit({windowMs:60000,max:60,keyPrefi
   }
 });
 
-app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPrefix:'booking-create'}), bookingIdempotency, (req, res) => {
+app.post('/api/rentals/bookings', simpleRateLimit({windowMs:60000,max:12,keyPrefix:'booking-create'}), requireLivePair('listing'), bookingIdempotency, (req, res) => {
   try {
     const {
       listingId, startDate, endDate, quantity = 1, status = 'pending',
