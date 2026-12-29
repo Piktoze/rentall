@@ -1,22 +1,30 @@
+import {createHash} from 'node:crypto';
+
 export function testCommissionEvidence({openReadOnly, operatorSandbox, environment, stripeMode,
   runtimeMode, supplierEmail, sandboxRecipient, bookingId}) {
   return (req, res) => {
-    res.set('Cache-Control', 'private, no-store');
+    res.set({'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer'});
     if (!operatorSandbox || environment !== 'test' || stripeMode !== 'test' ||
         runtimeMode !== 'test' || !supplierEmail || !sandboxRecipient ||
         req.params.bookingId !== bookingId) return res.status(404).end();
     if (req.appUser?.role !== 'admin' || !operatorSandbox.allowedUser(req.appUser)) {
       return res.status(403).end();
     }
-    const reference = req.get('x-test-transfer-reference');
-    if (!/^tr_[A-Za-z0-9]{6,80}$/.test(reference || '')) return res.status(400).end();
+    const digest = req.query.transferDigest;
+    if (typeof digest !== 'string' || !/^[0-9a-fA-F]{64}$/.test(digest)) return res.status(400).end();
     let db;
     try {
       db = openReadOnly();
+      db.function('test_transfer_sha256', {deterministic: true}, value =>
+        typeof value === 'string' && /^tr_[A-Za-z0-9]{6,80}$/.test(value)
+          ? createHash('sha256').update(value, 'utf8').digest('hex') : null);
       const row = db.prepare(`
         WITH original AS (
           SELECT number, amount_cents, snapshot FROM commission_documents
           WHERE booking_id = @booking AND kind = 'invoice'
+        ), completedTransfer AS (
+          SELECT provider_id, payload_json FROM commercial_sct_commands
+          WHERE booking_id = @booking AND kind = 'transfer' AND status = 'done'
         )
         SELECT
           (SELECT count(*) = 1 FROM original) AS oneOriginal,
@@ -33,13 +41,13 @@ export function testCommissionEvidence({openReadOnly, operatorSandbox, environme
               AND CASE WHEN json_valid(d.snapshot) THEN
                 json_extract(d.snapshot, '$.bookingId') = @booking AND
                 json_extract(d.snapshot, '$.recipientUserId') = u.user_id ELSE 0 END) AS linked,
-          EXISTS(SELECT 1 FROM commercial_sct_commands c
-            WHERE c.booking_id = @booking AND c.kind = 'transfer' AND c.status = 'done'
-              AND c.provider_id = @reference AND CASE WHEN json_valid(c.payload_json) THEN
+          ((SELECT count(*) FROM completedTransfer) = 1 AND
+            EXISTS(SELECT 1 FROM completedTransfer c
+            WHERE test_transfer_sha256(c.provider_id) = @digest AND CASE WHEN json_valid(c.payload_json) THEN
                 json_extract(c.payload_json, '$.destination') = @recipient AND
                 json_extract(c.payload_json, '$.amount') = 8500 AND
-                json_extract(c.payload_json, '$.transfer_group') = @booking ELSE 0 END) AS transferMatches
-      `).get({booking: bookingId, supplier: supplierEmail, recipient: sandboxRecipient, reference});
+                json_extract(c.payload_json, '$.transfer_group') = @booking ELSE 0 END)) AS transferMatches
+      `).get({booking: bookingId, supplier: supplierEmail, recipient: sandboxRecipient, digest: digest.toLowerCase()});
       return res.json(Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value === 1])));
     } catch {
       return res.status(503).end();
