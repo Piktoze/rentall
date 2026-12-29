@@ -1649,7 +1649,7 @@ function renderPolicyPage(lang,key,preview=false){
   const complaintTitle={lt:'Skundų nagrinėjimas',en:'Handling complaints',es:'Gestión de reclamaciones',de:'Beschwerdebearbeitung',ru:'Рассмотрение жалоб'}[lang];
   const complaintLinks=approved&&key==='terms'&&(!catalogOnly&&!publicListingIntake||preview)
     ? '<p><a href="https://vvtat.lrv.lt/lt/kaip-pateikti-prasyma/">VVTAT</a> · <a href="https://www.vtis.lt/">VTIS</a></p>' : '';
-  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}${title===complaintTitle?complaintLinks:''}</section>`).join('');
+  const sections=(page.sections||[]).map(([title,paras])=>`<section class="policy-section"><h2>${escapeEmailHtml(title)}</h2>${paras.map(p=>`<p>${escapeEmailHtml(p)}</p>`).join('')}${title===complaintTitle?complaintLinks:''}${title===page.withdrawalForm?.title?`<p><a href="/contract-withdrawal?lang=${encodeURIComponent(lang)}">${escapeEmailHtml(page.withdrawalForm.label)}</a></p>`:''}</section>`).join('');
   const stagingSource={
     lt:['Staging versija','Šis tekstas yra informacinis produkto juodraštis. Prieš viešą komercinį paleidimą jį turi peržiūrėti teisės ir apskaitos specialistai.'],
     en:['Staging draft','This is a product-information draft. It must receive appropriate legal and accounting review before public commercial launch.'],

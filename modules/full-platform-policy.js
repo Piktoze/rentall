@@ -17,9 +17,52 @@ const APPROVED_COMPLAINTS_COPY={
   "ru": "По договору аренды с предпринимателем сначала направьте письменную претензию этому арендодателю. По услугам RentInOrbit пишите на info@rentinorbit.com. Укажите номер бронирования и требование. Подайте претензию в течение трёх месяцев с момента, когда вы узнали или должны были узнать о нарушении. Если в течение 14 календарных дней нет мотивированного ответа или требование отклонено полностью либо частично, спор можно передать в VVTAT через VTIS в течение года после обращения. Приложите претензию, ответ при наличии и доказательства."
 };
 
+const WITHDRAWAL_COPY={
+  "lt": [
+    "Sutarties atsisakymas",
+    "Kai taikoma vartotojo teisė atsisakyti nuotolinės paslaugų sutarties, jos galima atsisakyti be priežasties per 14 dienų nuo sudarymo. Tai vertinama atskirai verslo nuomotojo nuomai ir RentInOrbit paslaugai. Teisė savaime netaikoma privačių asmenų tarpusavio nuomai arba sutartims verslo tikslais.",
+    "Taikomos įstatymo išimtys, pavyzdžiui, konkrečiai datai ar laikotarpiui užsakyta automobilio nuoma ar laisvalaikio paslauga. Vien nustatyta data kitų daiktų nuomai išimties nesukuria. Jei aiškiai paprašėte patvariojoje laikmenoje anksčiau pradėti mokamą paslaugą ir buvote informuoti apie mokestį, atsisakius gali tekti proporcingai sumokėti už suteiktą dalį. Visiškai suteikus mokamą paslaugą teisė prarandama tik jei iš anksto aiškiai sutikote pradėti ir pripažinote, kad visiškai įvykdžius sutartį šios teisės neteksite.",
+    "Iki termino pabaigos naudokite formą arba pateikite aiškų pareiškimą atsakingam verslininkui. Formoje pasirinkite nuomos arba platformos sutartį. Nuomos atveju nurodykite rezervacijos numerį. Pavyzdys: „Pranešu, kad atsisakau sutarties dėl [paslauga], sudarytos [data]. [Vardas, pavardė, adresas, data ir parašas, jei pateikiama popieriuje].“",
+    "Atverti atsisakymo formą"
+  ],
+  "en": [
+    "Withdrawal from the contract",
+    "Where the statutory consumer right applies to a distance service contract, you may withdraw without giving a reason within 14 days of conclusion. This is assessed separately for a rental with a business supplier and for the RentInOrbit service. The right does not automatically apply to rentals between private individuals or business contracts.",
+    "Statutory exceptions apply, including car rental or leisure services for a specified date or period. A date alone does not exclude other item rentals. If you expressly asked on a durable medium for a paid service to start early and were informed of the charge, withdrawal may require proportionate payment for what was supplied. The right is lost on full performance of a paid service only if you expressly agreed in advance to start and acknowledged the loss of the right on full performance.",
+    "Before the deadline, use the form or send an unequivocal statement to the responsible trader. Select rental or platform contract and include the booking reference for rental. Example: “I give notice that I withdraw from the contract for [service], concluded on [date]. [Name, address, date and signature if on paper].”",
+    "Open the withdrawal form"
+  ],
+  "es": [
+    "Desistimiento del contrato",
+    "Cuando se aplique el derecho legal del consumidor, puede desistir del contrato de servicios a distancia sin indicar motivo en los 14 días siguientes a su celebración. Se valora por separado para el alquiler con un profesional y el servicio de RentInOrbit. No se aplica automáticamente entre particulares ni a contratos profesionales.",
+    "Se aplican excepciones legales, como el alquiler de coches o los servicios de ocio para una fecha o período determinados. La fecha por sí sola no excluye los demás alquileres. Si pidió expresamente en un soporte duradero iniciar antes un servicio de pago y se le informó del coste, al desistir puede corresponder un pago proporcional a lo prestado. Tras la ejecución completa de un servicio de pago, el derecho solo se pierde si consintió expresamente el inicio y reconoció de antemano la pérdida del derecho al completarse.",
+    "Antes de vencer el plazo, utilice el formulario o envíe una declaración inequívoca al profesional responsable. Elija alquiler o plataforma e indique la referencia del alquiler. Ejemplo: «Comunico que desisto del contrato de [servicio] celebrado el [fecha]. [Nombre, domicilio, fecha y firma si se presenta en papel]».",
+    "Abrir el formulario de desistimiento"
+  ],
+  "de": [
+    "Widerruf des Vertrags",
+    "Soweit das gesetzliche Verbraucherrecht gilt, können Sie den Fernabsatz-Dienstleistungsvertrag binnen 14 Tagen nach Vertragsschluss ohne Begründung widerrufen. Dies wird für den gewerblichen Mietvertrag und den RentInOrbit-Dienst getrennt beurteilt. Bei Privatvermietung oder geschäftlichen Verträgen gilt es nicht automatisch.",
+    "Es gelten gesetzliche Ausnahmen, etwa für Autovermietung oder Freizeitdienstleistungen zu einem bestimmten Termin oder Zeitraum. Ein Termin allein schließt andere Sachmietverträge nicht aus. Wurde der vorzeitige Beginn einer entgeltlichen Leistung ausdrücklich auf einem dauerhaften Datenträger verlangt und über die Kosten informiert, kann beim Widerruf ein anteiliger Betrag fällig werden. Das Recht erlischt bei vollständiger Erfüllung einer entgeltlichen Leistung nur nach vorheriger ausdrücklicher Zustimmung und Kenntnisbestätigung dieses Rechtsverlusts.",
+    "Nutzen Sie vor Fristablauf das Formular oder senden Sie dem zuständigen Unternehmen eine eindeutige Erklärung. Wählen Sie Miet- oder Plattformvertrag und geben Sie bei Miete die Buchungsnummer an. Beispiel: „Hiermit widerrufe ich den Vertrag über [Leistung], geschlossen am [Datum]. [Name, Anschrift, Datum und Unterschrift bei Papierform].“",
+    "Widerrufsformular öffnen"
+  ],
+  "ru": [
+    "Отказ от договора",
+    "Если закон предусматривает право потребителя на отказ, от дистанционного договора услуг можно отказаться без объяснения причин в течение 14 дней со дня заключения. Это оценивается отдельно для аренды у предпринимателя и услуги RentInOrbit. Право не применяется автоматически к аренде между частными лицами или договорам в коммерческих целях.",
+    "Действуют исключения, например для аренды автомобиля или услуг досуга на конкретную дату или период. Дата сама по себе не исключает право при аренде других вещей. Если вы прямо попросили на долговечном носителе начать платную услугу досрочно и были уведомлены о плате, при отказе может начисляться пропорциональная плата за оказанную часть. После полного оказания платной услуги право утрачивается только при предварительном явном согласии на её начало и подтверждении утраты права после полного исполнения.",
+    "До истечения срока используйте форму или направьте однозначное заявление ответственному предпринимателю. Выберите аренду или услугу платформы и укажите номер бронирования для аренды. Пример: «Сообщаю об отказе от договора на [услуга], заключённого [дата]. [Имя, адрес, дата, подпись при подаче на бумаге]».",
+    "Открыть форму отказа"
+  ]
+};
+
 export function fullPlatformPolicy(page,{key,lang='lt',env=process.env}={}){
  const result=platformPolicy(page,{key,lang,env});
  const complaints=COMPLAINTS_COPY[lang];
+ const withdrawal=WITHDRAWAL_COPY[lang];
+ if(key==='terms'&&withdrawal){
+  result.sections.push([withdrawal[0],withdrawal.slice(1,4)]);
+  result.withdrawalForm={title:withdrawal[0],label:withdrawal[4]};
+ }
  if(key==='terms'&&complaints)result.sections.push([complaints[0],[env.LEGAL_COMMERCIAL_TERMS_PUBLICATION_APPROVED==='true'?APPROVED_COMPLAINTS_COPY[lang]:complaints[1]]]);
  return result;
 }
