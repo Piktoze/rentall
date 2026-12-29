@@ -28,6 +28,17 @@ export function isProductionListingIntake(env){
   [env.STRIPE_MODE,env.STRIPE_SECRET_KEY,env.STRIPE_PUBLISHABLE_KEY].every(value=>!String(value||'').trim());
 }
 
+// Canonical exact production host binding for the single private reviewer pilot.
+export function isProductionPrivatePilotHost(env){
+ return env.NODE_ENV==='production'&&env.RAILWAY_PROJECT_ID===projectId&&
+  env.RAILWAY_SERVICE_ID===serviceId&&env.RAILWAY_ENVIRONMENT_ID===productionId&&
+  env.RENTINORBIT_STAGING==='false'&&env.APP_URL==='https://rentinorbit.com'&&
+  env.PUBLIC_BASE_URL===env.APP_URL&&env.RENTINORBIT_LISTING_INTAKE_ONLY==='false'&&
+  env.COMMERCIAL_SCT_RUNTIME_ENABLED==='true'&&env.STRIPE_MODE==='live'&&
+  ['PRIVATE_TEST_ENABLED','PRIVATE_TEST_REQUIRED','RENTINORBIT_SCT_TEST_RUNTIME','RENTINORBIT_COMMERCIAL_SANDBOX',
+   'CONNECT_ONBOARDING_ONLY_ENABLED','CONNECT_ACCOUNTS_V1_GENERAL_ENABLED'].every(k=>env[k]!=='true');
+}
+
 function listingIntakePaths(env){
  const stagingIntake=env.RENTINORBIT_LISTING_INTAKE_ONLY==='true'&&env.RENTINORBIT_STAGING==='true'&&
  env.RAILWAY_PROJECT_ID===projectId&&env.RAILWAY_ENVIRONMENT_ID===stagingId&&env.RAILWAY_SERVICE_ID===serviceId&&

@@ -5,6 +5,7 @@ import {closedLaunchInventory} from './closed-launch-inventory.js';
 import {createCommercialStripeClient} from './commercial-sct-client.js';
 import {readLiveExpressRecipientReadiness} from './connect-readiness.js';
 import {assertPlatformCostConfiguration} from './platform-cost-policy.js';
+import {inspectPrivatePilotReviewerProof,restrictedOwnPlatformCoreReady} from './private-pilot-platform-proof.js';
 
 const sha=s=>createHash('sha256').update(s).digest('hex');
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -34,7 +35,8 @@ function platformReadEvidence(account,platform){
   pendingVerificationPresent:Array.isArray(r?.pending_verification),
   pendingVerificationEmpty:Array.isArray(r?.pending_verification)&&r.pending_verification.length===0,
   errorsPresent:Array.isArray(r?.errors),
-  errorsEmpty:Array.isArray(r?.errors)&&r.errors.length===0
+  errorsEmpty:Array.isArray(r?.errors)&&r.errors.length===0,
+  coreAndNoExplicitRequirementsConflict:restrictedOwnPlatformCoreReady(account,platform)
  };
 }
 async function explicitPlatformReadEvidence(client,platform,own){
@@ -130,6 +132,15 @@ export async function inspectClosedPrivatePilot({db,env=process.env,makeClient=c
   return list[0];
  };
  result.renterMatch=Boolean(renter());
+ const review=inspectPrivatePilotReviewerProof({env,platform,tupleDigest:pin,renterDigest,now,closed:true});
+ result.reviewerPlatformProof=review.checks;
+ result.reviewerPlatformProof.restrictedReadsCorroborate=result.paymentBalanceLive&&result.renterMatch&&
+  Object.values(result.candidatePlatformReads).every(r=>r?.coreAndNoExplicitRequirementsConflict===true);
+ result.reviewerPlatformProof.reviewerReadEvidenceReady=Boolean(review.proof&&result.reviewerPlatformProof.restrictedReadsCorroborate);
+ // The ordinary direct provider guard remains the default. This alternative
+ // exists only for this single closed approved private pilot, with separately
+ // authenticated reviewer proof and both restricted provider reads.
+ result.privatePilotPaymentsReady=review.checks.enabled?result.reviewerPlatformProof.reviewerReadEvidenceReady:result.paymentsPlatformReady;
  if(table(db,'private_sct_pilot_v1'))result.approvalRowExists=Boolean(db.prepare("SELECT 1 FROM private_sct_pilot_v1 WHERE slot=1").get());
  // All actual approval inputs must be explicitly provided by the authorized operator/reviewer.
  // Readiness alone never produces a provider approval or verifies two persons.
@@ -140,7 +151,7 @@ export async function inspectClosedPrivatePilot({db,env=process.env,makeClient=c
  if(a.approved!==true||a.providerAllowsPrivateNoIV!==true||a.distinctPersonVerified!==true||
     a.tupleDigest!==pin||a.renterDigest!==renterDigest||refs.some(x=>!digest(x))||new Set(refs).size!==3||
     !Number.isSafeInteger(a.expiresMs)||a.expiresMs<=now()||a.expiresMs>now()+7*86400000||
-    !result.renterMatch||!result.recipientReady||!result.paymentsPlatformReady||!result.paymentBalanceLive)throw deny();
+    !result.renterMatch||!result.recipientReady||!result.privatePilotPaymentsReady||!result.paymentBalanceLive)throw deny();
  // One row only. Never replace/extend an existing approval, including a used one.
  db.transaction(()=>{
   const again=readLocal(),customer=renter();
