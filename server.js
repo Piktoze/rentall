@@ -17,6 +17,7 @@ import {stagingCapacityReview} from './modules/staging-capacity-review.js';
 import {installTestCommissionExamples} from './modules/test-commission-routes.js';
 import {sweepExpiredAuth} from './modules/expired-auth-retention.js';
 import {closedLaunchInventory} from './modules/closed-launch-inventory.js';
+import {reconcileClosedPrivateRecipient} from './modules/closed-private-recipient-mirror.js';
 import {inspectPasswordRecovery} from './modules/password-recovery-diagnostic.js';
 import {CLOSED_PRODUCTION_ORIGIN,isProductionListingIntake} from './modules/listing-intake-storage.js';
 import {frozenCatalogRequestAllowed} from './modules/commercial-cutover-freeze.js';
@@ -455,6 +456,10 @@ if(publicListingIntake){
 const initialCommissionSeries=process.env.NODE_ENV==='test'?null:prepareInitialCommissionSeries({db,env:process.env});
 if(initialCommissionSeries)console.log(JSON.stringify({type:'initial_commission_series',...initialCommissionSeries}));
 if(isProductionListingIntake(process.env)){
+ if(process.env.CLOSED_PRIVATE_RECIPIENT_MIRROR_DIGEST){
+  try{console.info(JSON.stringify({type:'production_private_recipient_mirror',...await reconcileClosedPrivateRecipient({db,env:process.env})}));}
+  catch{console.warn(JSON.stringify({type:'production_private_recipient_mirror',state:'blocked'}));}
+ }
  console.info(JSON.stringify({type:'production_commission_series_readback',...inspectCommissionSeries({db})}));
  try{
   console.info(JSON.stringify({type:'production_closed_launch_inventory',...closedLaunchInventory(db,process.env)}));
