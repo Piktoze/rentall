@@ -107,7 +107,7 @@ export function installPrivatePilotReviewerAdmission(db){
 export function recordPrivatePilotReviewerAdmission(db,{id,scope,proof,now}){
  const t=now();
  if(!db.inTransaction||!proof||!Number.isSafeInteger(t)||t<proof.verifiedAt||t>=proof.expiresAt||
-    scope.p.booking_id!==null||!id||proof.platform!==scope.p.platform_id||proof.tupleDigest!==scope.tupleDigest||
+    scope.p.booking_id!==null||t>=scope.p.expires_ms||!id||proof.platform!==scope.p.platform_id||proof.tupleDigest!==scope.tupleDigest||
     proof.renterDigest!==scope.renterDigest)fail();
  if(db.prepare('SELECT booking_id FROM private_sct_pilot_v1 WHERE slot=1').get()?.booking_id!==id)fail();
  db.prepare(`INSERT INTO ${admissionTable} VALUES(?,?,?,?,?,?,?,?,?)`)
@@ -150,7 +150,7 @@ export function openPrivatePilotReviewerGuard({db,env,platform,paymentAccount,co
  const {proof}=inspectPrivatePilotReviewerProof({env,platform,tupleDigest:scope.tupleDigest,renterDigest:scope.renterDigest,now});
  if(scope.p.booking_id!==null)verifyPrivatePilotReviewerRecovery(db,{env,scope,platform,now});
  else if(!proof||scope.p.expires_ms<=now())fail();
- const fresh=()=>Boolean(proof&&Number.isSafeInteger(now())&&now()>=proof.verifiedAt&&now()<proof.expiresAt);
+ const fresh=()=>{const t=now();return Boolean(proof&&Number.isSafeInteger(t)&&t>=proof.verifiedAt&&t<proof.expiresAt&&t<scope.p.expires_ms);};
  return Object.freeze({
   assertFresh(){if(!fresh())fail();},
   fresh,

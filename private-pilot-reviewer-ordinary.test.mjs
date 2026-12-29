@@ -1,0 +1,61 @@
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import http from 'node:http';import https from 'node:https';import {syncBuiltinESMExports} from 'node:module';import {createHash} from 'node:crypto';import assert from 'node:assert/strict';
+let networkCalls=0;for(const lib of [http,https]){lib.request=()=>{networkCalls++;throw Error('NETWORK_PROHIBITED');};lib.get=lib.request;}syncBuiltinESMExports();
+// Run from the repository root, against a synthetic in-memory SQLite fixture.
+if(process.env.RAILWAY_ENVIRONMENT_ID||process.env.NODE_ENV==='production'||process.env.DATABASE_URL)throw Error('SYNTHETIC_ISOLATION_REQUIRED');
+process.env.NODE_ENV='test';process.env.DB_PATH=':memory:';process.env.RENTINORBIT_DB_PATH=':memory:';process.env.RENTINORBIT_LISTING_INTAKE_ONLY='false';
+
+const root='/tmp/rio-private-pilot-synthetic';
+const {db,closeDatabase}=await import('./db.js');if(db.name!==':memory:')throw Error('SYNTHETIC_SQLITE_REQUIRED');
+const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+const moduleBase=new URL('./modules/',import.meta.url).href;
+const hostUrl=data(fs.readFileSync('./modules/listing-intake-storage.js','utf8'));
+const helperUrl=data(fs.readFileSync('./modules/private-pilot-platform-proof.js','utf8').replace("from './listing-intake-storage.js'","from '"+hostUrl+"'"));
+const fsMock=`import fs from 'node:fs';const root='/tmp/rio-private-pilot-synthetic',file=root+'/commercial.sqlite',marker=root+'/.rentinorbit-commercial.json';export default {...fs,realpathSync(p){return p===':memory:'?file:p===file||p===marker?p:fs.realpathSync(p)},lstatSync(p){return [root,file,marker].includes(p)?{isSymbolicLink:()=>false}:fs.lstatSync(p)},readFileSync(p,...args){return p===marker?JSON.stringify(globalThis.__proofMarker):fs.readFileSync(p,...args)}};`;
+const runtimeUrl=data(fs.readFileSync('./modules/commercial-sct-runtime.js','utf8').replace("from './private-pilot-platform-proof.js'","from '"+helperUrl+"'").replace("import fs from 'node:fs';","import fs from '"+data(fsMock)+"';").replaceAll("from './","from '"+moduleBase));
+
+const {createCommercialSctRuntime}=await import(runtimeUrl);const {createCommercialStripeClient}=await import('./modules/commercial-sct-client.js');const {LIVE_EXPRESS_V1_CONNECT_API}=await import('./modules/connect-readiness.js');
+const platform='acct_SYNTHETICPLATFORM',destination='acct_SYNTHETICDEST',owner='USR-1234567890123-aaaaaaaa',renter='USR-1234567890123-bbbbbbbb',listing='synthetic-listing',sellerEmail='seller@example.invalid',buyerEmail='buyer@example.invalid',id='RB-SYNTHETIC-PRIVATE',hash=x=>createHash('sha256').update(x).digest('hex');
+const key='sk_live_SYNTHETIC_DO_NOT_USE_NOT_REAL';
+globalThis.__proofMarker={version:1,purpose:'fresh-commercial-live',platformAccount:platform,policy:'sct-a-15-85-v1'};
+const env={NODE_ENV:'test',COMMERCIAL_SCT_RUNTIME_ENABLED:'true',STRIPE_MODE:'live',STRIPE_SECRET_KEY:key,COMMERCIAL_SCT_POLICY_VERSION:'sct-a-15-85-v1',COMMERCIAL_STRIPE_PLATFORM_ACCOUNT_ID:platform,COMMERCIAL_SCT_STORAGE_ROOT:root,SCT_STRIPE_FEE_PAYER:'platform',COMMERCIAL_SCT_LIVE_SUPPLIER_USER_ID:owner,COMMERCIAL_SCT_LIVE_LISTING_ID:listing,COMMISSION_ISSUANCE_ENABLED:'false',CONNECT_ACCOUNTS_V1_GENERAL_ENABLED:'true',COMMERCIAL_SCT_LIVE_DEPOSIT_APPROVED:'true'};
+const stripe=createCommercialStripeClient(key);stripe.accounts.retrieve=async()=>({id:platform,charges_enabled:true,payouts_enabled:true,details_submitted:true,capabilities:{card_payments:'active'},requirements:{currently_due:[],past_due:[]}});stripe.balance.retrieve=async()=>({livemode:true});
+for(const c of ['paymentIntents','transfers','refunds','payouts'])if(stripe[c])stripe[c].create=async()=>{throw Error('PROVIDER_WRITE_PROHIBITED')};
+const runtime=await createCommercialSctRuntime({db,stripe,env});
+const date=new Date().toISOString();
+for(const [uid,email,role,status] of [[owner,sellerEmail,'supplier','private'],[renter,buyerEmail,'customer','undeclared']])db.prepare("INSERT INTO app_users (user_id,email,password_salt,password_hash,role,created_at,updated_at,marketplace_trader_status,marketplace_trader_declared_at) VALUES (?,?,?,?,?,?,?,?,?)").run(uid,email,'synthetic','synthetic',role,date,date,status,date);
+db.prepare("INSERT INTO rental_listings (listing_id,owner_email,title,total_quantity,moderation_status,lifecycle_status) VALUES (?,?,?,?,?,?)").run(listing,sellerEmail,'synthetic',1,'active','active');
+let start={start:true,session:{userId:renter,email:buyerEmail,role:'customer'},price:{rent:2,deposit:5}};
+let count=0;function check(fn){fn();count++;}
+check(()=>assert.throws(()=>runtime.assertPilotListing(listing,start),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+db.exec("CREATE TABLE private_sct_pilot_v1(slot INTEGER PRIMARY KEY CHECK(slot=1),owner_id TEXT,listing_id TEXT,platform_id TEXT,recipient_id TEXT,renter_id TEXT,operator_approved INTEGER,lt_no_iv_sct_allowed INTEGER,distinct_person_verified INTEGER,operator_ref TEXT,provider_ref TEXT,review_ref TEXT,expires_ms INTEGER,booking_id TEXT UNIQUE,rent_cents INTEGER,deposit_cents INTEGER)");
+check(()=>assert.throws(()=>runtime.assertPilotListing(listing,start),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+db.prepare("INSERT INTO private_sct_pilot_v1 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(1,owner,listing,platform,destination,renter,1,1,1,'a'.repeat(64),'b'.repeat(64),'c'.repeat(64),Date.now()+3600000,null,null,null);
+check(()=>assert.throws(()=>runtime.assertPilotListing(listing,start),{code:'SCT_VERIFIED_RECIPIENT_REQUIRED'}));
+const src=fs.readFileSync('./modules/sct-supplier-onboarding.js','utf8'),table='sct_supplier_onboarding',startSql=src.indexOf('CREATE TABLE IF NOT EXISTS '+table+'('),endSql=src.indexOf(');',startSql);db.exec(src.slice(startSql,endSql+2));
+const payload=JSON.stringify({email:sellerEmail,country:'LT',business_type:'individual',metadata:{rentinorbitUserId:owner,platformAccount:platform,paymentFlow:'separate_charges_and_transfers',rentinorbitOnboardingApi:'v1'}});
+db.prepare("INSERT INTO sct_supplier_onboarding VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(owner,sellerEmail,'live',platform,'individual',payload,hash(payload),'sct-recipient-accounts-v1:live:'+platform+':'+owner+':v1',Date.now()-4000,destination,'created');
+db.prepare("INSERT INTO stripe_connections (user_id,user_email,stripe_account_id,created_at,updated_at,connect_api,transfer_capability_status,requirements_json) VALUES (?,?,?,?,?,?,?,?)").run(owner,sellerEmail,destination,date,date,LIVE_EXPRESS_V1_CONNECT_API,'active','[]');
+db.prepare("INSERT INTO commercial_sct_recipients (email,account_id,entity_type,connect_api) VALUES (?,?,?,?)").run(sellerEmail,destination,'individual',LIVE_EXPRESS_V1_CONNECT_API);
+check(()=>assert.equal(runtime.assertPilotListing(listing,start),destination));
+check(()=>assert.throws(()=>runtime.assertPilotListing(listing,{...start,session:null}),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+check(()=>assert.throws(()=>runtime.assertPilotListing(listing,{...start,price:{rent:2.01,deposit:5}}),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+check(()=>assert.throws(()=>runtime.assertPilotListing(listing,{...start,session:{userId:owner,email:sellerEmail,role:'supplier'}}),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+function addBooking(bid,rent=2){db.prepare("INSERT INTO rental_bookings (booking_id,listing_id,start_date,end_date,quantity,status,created_at,payment_status,customer_email,order_value,security_deposit_amount,pricing_commission_bps) VALUES(?,?,?,?,?,'pending',?,'unpaid',?,?,?,?)").run(bid,listing,'2027-01-01','2027-01-02',1,new Date().toISOString(),buyerEmail,rent,5,1500)}
+check(()=>assert.throws(()=>db.transaction(()=>{addBooking('RB-BAD',2.01);runtime.enrollNewBooking('RB-BAD',sellerEmail,start.session);})(),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+check(()=>assert.equal(db.prepare("SELECT booking_id FROM private_sct_pilot_v1").get().booking_id,null));
+db.transaction(()=>{addBooking(id);runtime.enrollNewBooking(id,sellerEmail,start.session);})();
+check(()=>assert.equal(db.prepare("SELECT booking_id FROM private_sct_pilot_v1").get().booking_id,id));
+check(()=>assert.equal(db.prepare("SELECT rent_cents FROM private_sct_pilot_v1").get().rent_cents,200));
+check(()=>assert.doesNotThrow(()=>runtime.assertPilotBooking(id,start.session)));
+check(()=>assert.throws(()=>runtime.assertPilotBooking(id,{userId:owner,email:sellerEmail,role:'supplier'}),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+check(()=>assert.throws(()=>db.transaction(()=>{addBooking('RB-SECOND');runtime.enrollNewBooking('RB-SECOND',sellerEmail,start.session);})(),{code:'COMMERCIAL_LIVE_PAIR_REQUIRED'}));
+check(()=>assert.equal(db.prepare("SELECT count(*) n FROM commercial_sct_enrollments").get().n,1));
+check(()=>assert.equal(db.prepare("SELECT count(*) n FROM commercial_sct_commands").get().n,0));
+check(()=>assert.equal(networkCalls,0));
+db.prepare("UPDATE app_users SET marketplace_trader_status='trader',marketplace_trader_verified_at=? WHERE user_id=?").run(date,owner);
+db.prepare("INSERT INTO marketplace_trader_profiles(user_id,legal_name,contact_address,contact_phone,contact_email,eu_compliance_certified,submitted_at,verified_at) VALUES(?,?,?,?,?,1,?,?)").run(owner,'Synthetic Trader','Synthetic Address','Synthetic Phone',sellerEmail,date,date);
+db.prepare("INSERT INTO marketplace_trader_review_audit VALUES(?,?,?,?,?,?,?,?)").run('synthetic-review',owner,renter,'approved',date,'synthetic-reference','synthetic note',date);
+check(()=>assert.equal(runtime.assertPilotListing(listing,{start:true,session:null}),destination));
+db.prepare("UPDATE marketplace_trader_profiles SET eu_compliance_certified=0 WHERE user_id=?").run(owner);
+check(()=>assert.throws(()=>runtime.assertPilotListing(listing,{start:true,session:null}),{code:'COMMERCIAL_VERIFIED_TRADER_REQUIRED'}));
+closeDatabase(); console.log(JSON.stringify({checks:count,sqliteReal:true,providerNetworkCalls:networkCalls,actualStripeOperations:0,syntheticOnly:true}));
